@@ -52,15 +52,12 @@ export default function Loader({ onLoaded }) {
   return (
     isLoading && (
       <div className="loading-container" ref={loaderRef}>
-        <img
+        <h1
           ref={logoRef}
-          src="./temp/DeYou3logo2.png"
-          className="logo"
-          loop
-          autoPlay
-          muted
-          playsInline
-        />
+          className="loader-brand"
+        >
+          Seu Estilo!
+        </h1>
 
         {/* Loading Bar */}
         <div className="loading-bar-container">
@@ -68,7 +65,7 @@ export default function Loader({ onLoaded }) {
         </div>
         {/* Loading Text (without percentage) */}
         <p className="loading-text" ref={textRef}>
-          Loading...
+          Carregando...
         </p>
       </div>
     )

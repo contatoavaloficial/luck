@@ -1,60 +1,22 @@
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import "./CSS/htmll.css";
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState } from "react";
 
 export default function Html({
-  introFinished,
   onSettingsChange,
   cameraPosition: initialCameraPosition = "front",
   roughness: initialRoughness = 0.5,
   metalness: initialMetalness = 0.5,
   texture: initialTexture = 0.5,
-  textureType: initialTextureType = "cotton",
 }) {
   const [cameraPosition, setCameraPosition] = useState(initialCameraPosition);
   const [roughness, setRoughness] = useState(initialRoughness);
   const [metalness, setMetalness] = useState(initialMetalness);
   const [texture, setTexture] = useState(initialTexture);
-  const [modelType, setModelType] = useState("t-shirt");
-  const [textureType, setTextureType] = useState(initialTextureType);
   const [color, setColor] = useState("#ffffff");
   const [bgColor, setBgColor] = useState("#ffffff");
-
-  const customModelInputRef = useRef(null);
+  const [hasDesign, setHasDesign] = useState(false);
   const designImageRef = useRef(null);
-
-  // Handle custom model file selection
-  function handleCustomModel(modelValue) {
-    setModelType(modelValue);
-
-    if (customModelInputRef.current) {
-      if (modelValue === "c-shert") {
-        customModelInputRef.current.style.display = "flex";
-      } else {
-        customModelInputRef.current.style.display = "none";
-      }
-    }
-
-    // Update parent component
-    onSettingsChange({
-      modelType:
-        modelValue === "c-shert"
-          ? "custom"
-          : modelValue === "s-shert"
-          ? "sweatshirt"
-          : modelValue === "f-shert"
-          ? "football"
-          : "t-shirt",
-    });
-  }
-
-  // Handle texture type selection
-  function handleTextureType(textureValue) {
-    setTextureType(textureValue);
-
-    // Update parent component
-    onSettingsChange({ textureType: textureValue });
-  }
 
   // Handle camera position change
   function handleCamera(position) {
@@ -96,76 +58,48 @@ export default function Html({
   function handleDesignUpload(event) {
     const file = event.target.files[0];
     if (file) {
+      setHasDesign(true);
       onSettingsChange({ designImage: file });
     }
   }
 
-  // Handle custom model upload
-  function handleCustomModelUpload(event) {
-    const file = event.target.files[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      onSettingsChange({ customModelUrl: url });
-    }
+  function handleClearDesign() {
+    if (designImageRef.current) designImageRef.current.value = "";
+    setHasDesign(false);
+    onSettingsChange({ designImage: null });
   }
 
   return (
     <div className="main">
       <div className="header">
-        <img
-          className="deImage"
-          src="./temp/DeYou3logo2.png"
-          alt="DeYou3Logo"
-        />
+        <h1 className="brand-title">Seu Estilo!</h1>
       </div>
       <div className="centeral">
-        <label htmlFor="design">Upload Your Design:</label>
-        <input
-          type="file"
-          accept=".png,.jpg,.jpeg"
-          name="design"
-          id="design"
-          onChange={handleDesignUpload}
-          ref={designImageRef}
-        />
+        <div className="design-controls">
+          <input
+            ref={designImageRef}
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            name="design"
+            id="design"
+            onChange={handleDesignUpload}
+          />
+          <label className="design-upload-button" htmlFor="design">
+            Coloque sua camisa aqui
+          </label>
+          <button
+            className="reset-design-button"
+            type="button"
+            onClick={handleClearDesign}
+            disabled={!hasDesign}
+          >
+            Resetar arte
+          </button>
+        </div>
 
-        <label htmlFor="modelType">Select Your Model:</label>
-        <select
-          name="modelType"
-          id="modelType"
-          onChange={(event) => handleCustomModel(event.target.value)}
-          value={modelType}
-        >
-          <option value="t-shert">t-shirt</option>
-          <option value="s-shert">sweat shirt</option>
-          <option value="f-shert">football shirt</option>
-          <option value="c-shert">custom model</option>
-        </select>
-
-        <input
-          ref={customModelInputRef}
-          type="file"
-          accept=".glb,.gltf"
-          name="Cmodel"
-          id="Cmodel"
-          style={{ display: "none" }}
-          onChange={handleCustomModelUpload}
-        />
-
-        <label htmlFor="textureType">Select Texture Type:</label>
-        <select
-          name="textureType"
-          id="textureType"
-          onChange={(event) => handleTextureType(event.target.value)}
-          value={textureType}
-        >
-          <option value="cotton">Cotton</option>
-          <option value="polyester">Polyester</option>
-          <option value="wool">Wool</option>
-          <option value="denim">Denim</option>
-        </select>
         <div className="colors">
-          <label htmlFor="color">Color:</label>
+          <label htmlFor="color">Cor:</label>
           <input
             type="color"
             name="color"
@@ -173,7 +107,7 @@ export default function Html({
             value={color}
             onChange={(e) => handleColorChange(e.target.value)}
           />
-          <label htmlFor="bgColor">Background:</label>
+          <label htmlFor="bgColor">Fundo:</label>
           <input
             type="color"
             name="bgColor"
@@ -182,49 +116,49 @@ export default function Html({
             onChange={(e) => handleBgColorChange(e.target.value)}
           />
         </div>
-        <label htmlFor="camera-positions">Camera Position:</label>
+        <label htmlFor="camera-positions">Ângulo da câmera:</label>
         <div className="cameta-positions">
           <button
             onClick={() => handleCamera("front")}
             className={cameraPosition === "front" ? "active" : ""}
           >
-            Front
+            Frente
           </button>
           <button
             onClick={() => handleCamera("back")}
             className={cameraPosition === "back" ? "active" : ""}
           >
-            Back
+            Costas
           </button>
           <button
             onClick={() => handleCamera("left")}
             className={cameraPosition === "left" ? "active" : ""}
           >
-            Left
+            Esquerda
           </button>
           <button
             onClick={() => handleCamera("right")}
             className={cameraPosition === "right" ? "active" : ""}
           >
-            Right
+            Direita
           </button>
           <button
             onClick={() => handleCamera("top")}
             className={cameraPosition === "top" ? "active" : ""}
           >
-            Top
+            Cima
           </button>
           <button
             onClick={() => handleCamera("bottom")}
             className={cameraPosition === "bottom" ? "active" : ""}
           >
-            Bottom
+            Baixo
           </button>
         </div>
 
         <div className="Matrials">
           <div>
-            <label htmlFor="roughness">Roughness:</label>
+            <label htmlFor="roughness">Rugosidade:</label>
             <input
               type="range"
               max={1}
@@ -237,7 +171,7 @@ export default function Html({
             />
           </div>
           <div>
-            <label htmlFor="metalness">Metalness:</label>
+            <label htmlFor="metalness">Metallicidade:</label>
             <input
               type="range"
               max={1}
@@ -250,7 +184,7 @@ export default function Html({
             />
           </div>
           <div>
-            <label htmlFor="texture">Details:</label>
+            <label htmlFor="texture">Detalhes:</label>
             <input
               type="range"
               max={1}

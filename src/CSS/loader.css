@@ -21,18 +21,13 @@
   font-size: 30px;
 }
 
-.logo {
-  width: 420px;
-  height: auto;
-}
-/* Apply glow effect to logo */
-.logo {
-  width: 320px;
-  height: auto;
+.loader-brand {
   margin-bottom: 70px;
   color: #777bff;
-  /* Glow effect using drop-shadow */
-  filter: drop-shadow(0 0 50px rgba(255, 255, 255, 0.243));
+  font-size: clamp(3rem, 8vw, 5rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  filter: drop-shadow(0 0 24px rgba(40, 121, 254, 0.5));
 }
 
 /* Loading Bar Container */

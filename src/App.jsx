@@ -4,9 +4,7 @@ import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import Loader from "./Loader";
 import TShirtModel from "./TShirtModel.jsx";
-import UVEditor from "./UVEditor.jsx";
 import "./CSS/index.css";
-import "./CSS/uvEditor.css";
 import Html from "./Html.jsx";
 
 // New component to handle taking screenshots
@@ -26,7 +24,7 @@ const ScreenshotHandler = ({ screenshotRef }) => {
         // Create a link element and trigger download
         const link = document.createElement("a");
         link.href = dataURL;
-        link.download = `tshirt-design-${new Date()
+        link.download = `mockup-camiseta-${new Date()
           .toISOString()
           .slice(0, 10)}.png`;
         document.body.appendChild(link);
@@ -40,21 +38,19 @@ const ScreenshotHandler = ({ screenshotRef }) => {
 };
 
 export default function App() {
-  const uvPort = useRef(null);
-  const viewPort = useRef(null);
   const takeScreenshotRef = useRef(null);
+  const designReaderRef = useRef(null);
+  const contactTriggerRef = useRef(null);
+  const contactCloseRef = useRef(null);
 
-  // Model state
-  const [modelType, setModelType] = useState("t-shirt");
-  const [customModelUrl, setCustomModelUrl] = useState(null);
   const [cameraPosition, setCameraPosition] = useState("front");
   const [roughness, setRoughness] = useState(0.5);
   const [metalness, setMetalness] = useState(0.5);
   const [texture, setTexture] = useState(0.5);
-  const [textureType, setTextureType] = useState("cotton");
   const [designTexture, setDesignTexture] = useState(null);
   const [color, setColor] = useState("#ffffff");
   const [bgColor, setBgColor] = useState("#ffffff");
+  const [contactOpen, setContactOpen] = useState(false);
 
   // Load status
   const [loaded, setLoaded] = useState(false);
@@ -66,80 +62,67 @@ export default function App() {
     }
   };
 
-  // Switch between view and UV modes
-  function handleView(view) {
-    if (uvPort.current && viewPort.current) {
-      if (view === 1) {
-        uvPort.current.style.display = "none";
-        viewPort.current.style.display = "flex";
-      } else {
-        uvPort.current.style.display = "flex";
-        viewPort.current.style.display = "none";
-      }
-    }
-  }
-
-  // Initialize with view mode
   useEffect(() => {
-    if (uvPort.current && viewPort.current) {
-      uvPort.current.style.display = "none";
-      viewPort.current.style.display = "flex";
-    }
-  }, [uvPort, viewPort]);
+    const contactTrigger = contactTriggerRef.current;
+    if (!contactOpen) return undefined;
+    contactCloseRef.current?.focus();
 
-  // Function to update the model type and properties from HTML controls
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setContactOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      contactTrigger?.focus();
+    };
+  }, [contactOpen]);
+
+  // Update the model properties from the controls
   const updateModelSettings = (settings) => {
-    if (settings.modelType) setModelType(settings.modelType);
-    if (settings.customModelUrl) setCustomModelUrl(settings.customModelUrl);
     if (settings.cameraPosition) setCameraPosition(settings.cameraPosition);
     if (settings.roughness !== undefined) setRoughness(settings.roughness);
     if (settings.metalness !== undefined) setMetalness(settings.metalness);
     if (settings.texture !== undefined) setTexture(settings.texture);
-    if (settings.textureType) setTextureType(settings.textureType);
     if (settings.color) setColor(settings.color);
     if (settings.bgColor) setBgColor(settings.bgColor);
 
-    if (settings.designImage) {
+    if (Object.prototype.hasOwnProperty.call(settings, "designImage")) {
+      designReaderRef.current?.abort();
+      if (!settings.designImage) {
+        designReaderRef.current = null;
+        setDesignTexture(null);
+        return;
+      }
+
       const reader = new FileReader();
-      reader.onload = (event) => {
-        setDesignTexture(event.target.result);
+      designReaderRef.current = reader;
+      reader.onload = () => {
+        if (designReaderRef.current !== reader) return;
+        setDesignTexture(reader.result);
+        designReaderRef.current = null;
+      };
+      reader.onerror = () => {
+        if (designReaderRef.current !== reader) return;
+        console.error("Não foi possível ler a imagem enviada:", reader.error);
+        designReaderRef.current = null;
       };
       reader.readAsDataURL(settings.designImage);
     }
-  };
-
-  // Handle texture updates from the UV editor
-  const handleTextureUpdate = (textureDataUrl) => {
-    setDesignTexture(textureDataUrl);
   };
 
   return (
     <>
       {!loaded && <Loader onLoaded={() => setLoaded(true)} />}
       <div className="scenes">
-        <div className="head-btn-cont">
-          <button onClick={() => handleView(1)} className="view-btn head-btn">
-            View
-          </button>
-          <button onClick={() => handleView(0)} className="uv-btn head-btn">
-            UV
-          </button>
-        </div>
-        <div ref={uvPort} className="uvWrapping">
-          <UVEditor
-            modelType={modelType}
-            customModelUrl={customModelUrl}
-            onTextureUpdate={handleTextureUpdate}
-          />
-        </div>
         <button
-          title="download screen shot"
+          title="Baixar imagem do mockup"
+          aria-label="Baixar imagem do mockup"
           className="icon-screenshot"
           onClick={handleScreenshot}
         >
           <i className="fa fa-download"></i>
         </button>
-        <div ref={viewPort} className="viewPort">
+        <div className="viewPort">
           <Canvas
             style={{
               width: "100%",
@@ -149,8 +132,8 @@ export default function App() {
             gl={{
               toneMapping: THREE.ACESFilmicToneMapping,
               toneMappingExposure: 1.5,
-              outputEncoding: THREE.sRGBEncoding,
-              shadowMapType: THREE.PCFSoftShadowMap,
+              outputColorSpace: THREE.SRGBColorSpace,
+              shadowMap: { type: THREE.PCFSoftShadowMap },
               antialias: true,
               preserveDrawingBuffer: true, // Important for screenshots
             }}
@@ -168,39 +151,75 @@ export default function App() {
               roughness={roughness}
               metalness={metalness}
               texture={texture}
-              textureType={textureType}
               designImage={designTexture}
               cameraPosition={cameraPosition}
-              modelType={modelType}
-              customModelUrl={customModelUrl}
             />
           </Canvas>
         </div>
       </div>
       <Html
-        introFinished={loaded}
         onSettingsChange={updateModelSettings}
         cameraPosition={cameraPosition}
         roughness={roughness}
         metalness={metalness}
         texture={texture}
-        textureType={textureType}
       />
-      {/* Contact section */}
       <div className="footer">
-        <div className="copyright-icons">
-          © 2025 Amr Khamis. All rights reserved.
-        </div>
-        <div className="contact-icons">
-          <a
-            href="mailto:khamisamr90@gmail.com"
-            className="contact-link"
-            aria-label="Email Contact"
-          >
-            Contact Me
-          </a>
-        </div>
+        <button
+          ref={contactTriggerRef}
+          type="button"
+          className="contact-trigger"
+          onClick={() => setContactOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={contactOpen}
+        >
+          Contato
+        </button>
       </div>
+      {contactOpen && (
+        <div
+          className="contact-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setContactOpen(false);
+          }}
+        >
+          <section
+            className="contact-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="contact-title"
+          >
+            <button
+              ref={contactCloseRef}
+              type="button"
+              className="contact-close"
+              onClick={() => setContactOpen(false)}
+              aria-label="Fechar contato"
+            >
+              &times;
+            </button>
+            <h2 id="contact-title">Entre em contato</h2>
+            <a
+              className="contact-option"
+              href="https://wa.me/5593984102544"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <i className="fab fa-whatsapp" aria-hidden="true"></i>
+              <span>WhatsApp</span>
+              <span className="contact-detail">+55 93 98410-2544</span>
+            </a>
+            <a
+              className="contact-option"
+              href="mailto:luckfrost100@gmail.com"
+            >
+              <i className="fa fa-envelope" aria-hidden="true"></i>
+              <span>E-mail</span>
+              <span className="contact-detail">luckfrost100@gmail.com</span>
+            </a>
+          </section>
+        </div>
+      )}
     </>
   );
 }

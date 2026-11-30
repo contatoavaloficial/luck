@@ -1,8 +1,17 @@
-import { useRef, useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
-import { TextureLoader } from "three/src/loaders/TextureLoader";
-import * as THREE from "three";
+import { TextureLoader, Box3, Vector3, SRGBColorSpace } from "three";
+
+function cloneModelMaterial(material) {
+  if (!material) return material;
+
+  const copy = material.clone();
+  copy.userData.isTrim = (material.name || "").toLowerCase().includes("04");
+  copy.userData.baseMap = material.map;
+  if (copy.userData.isTrim) copy.color.set("#151515");
+  return copy;
+}
 
 export default function TShirtModel({
   color = "#ffffff",
@@ -11,221 +20,160 @@ export default function TShirtModel({
   texture = 0.5,
   designImage = null,
   cameraPosition = "front",
-  modelType = "t-shirt",
-  textureType = "cotton",
-  customModelUrl = null,
 }) {
   const groupRef = useRef();
-  const materialRef = useRef();
   const [model, setModel] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load the appropriate model based on modelType
+  const modelUrl = "/models/tshirt.glb";
+
   useEffect(() => {
+    let active = true;
     setIsLoading(true);
+    setModel(null);
 
-    let modelUrl;
-    if (modelType === "custom" && customModelUrl) {
-      modelUrl = customModelUrl;
-    } else {
-      // Use predefined models based on type
-      switch (modelType) {
-        case "sweatshirt":
-          modelUrl = "/models/sweatshirt.glb"; // You would need to create these models
-          break;
-        case "football":
-          modelUrl = "/models/football.glb";
-          break;
-        default:
-          modelUrl = "/models/tshirt.glb";
-          break;
-      }
-    }
-
-    // Load the model
-    const loader = new GLTFLoader();
-    loader.load(
+    new GLTFLoader().load(
       modelUrl,
       (gltf) => {
-        // Apply materials to all meshes in the model
-        gltf.scene.traverse((node) => {
-          if (node.isMesh) {
-            // Create a new material or clone the existing one
-            const newMaterial = new THREE.MeshStandardMaterial();
+        if (!active) return;
 
-            // Copy some properties from the original material if needed
-            if (node.material) {
-              //   if (node.material.map) newMaterial.map = node.material.map;
-              if (node.material.normalMap)
-                newMaterial.normalMap = node.material.normalMap;
-            }
+        const scene = gltf.scene;
+        const bounds = new Box3();
+        const nodeBounds = new Box3();
 
-            // Apply our custom properties
-            newMaterial.color = new THREE.Color(color);
-            newMaterial.roughness = roughness;
-            newMaterial.metalness = metalness;
-            // newMaterial.normalScale = new THREE.Vector2(texture, texture);
-
-            // Apply the design texture if provided
-            if (designImage) {
-              const textureLoader = new TextureLoader();
-              const designTexture = textureLoader.load(designImage);
-              designTexture.wrapS = THREE.RepeatWrapping;
-              designTexture.wrapT = THREE.RepeatWrapping;
-              designTexture.flipY = false;
-              designTexture.encoding = THREE.sRGBEncoding;
-
-              newMaterial.map = designTexture;
-            }
-
-            // Store a reference to the first material for future updates
-            if (!materialRef.current) {
-              materialRef.current = newMaterial;
-            }
-
-            // Apply the new material to the mesh
-            node.material = newMaterial;
+        scene.updateMatrixWorld(true);
+        scene.traverse((node) => {
+          if (!node.isMesh) return;
+          if (node.name.toLowerCase() === "plane") {
+            node.visible = false;
+            return;
           }
+
+          node.castShadow = true;
+          node.receiveShadow = true;
+          node.material = Array.isArray(node.material)
+            ? node.material.map(cloneModelMaterial)
+            : cloneModelMaterial(node.material);
+
+          node.geometry.computeBoundingBox();
+          nodeBounds.setFromObject(node);
+          bounds.union(nodeBounds);
         });
 
-        setModel(gltf.scene);
+        if (!bounds.isEmpty()) {
+          const center = bounds.getCenter(new Vector3());
+          const size = bounds.getSize(new Vector3());
+          const scale = 3.2 / Math.max(size.x, size.y, size.z);
+          scene.scale.setScalar(scale);
+          scene.position.copy(center).multiplyScalar(-scale);
+        }
+
+        setModel(scene);
         setIsLoading(false);
       },
       undefined,
       (error) => {
+        if (!active) return;
         console.error("An error occurred loading the model:", error);
         setIsLoading(false);
       }
     );
-  }, [
-    modelType,
-    customModelUrl,
-    color,
-    roughness,
-    metalness,
-    texture,
-    designImage,
-  ]);
 
-  // Update camera position
+    return () => {
+      active = false;
+    };
+  }, [modelUrl]);
+
   useEffect(() => {
-    if (groupRef.current) {
-      // Reset rotation
-      groupRef.current.rotation.set(0, 0, 0);
+    if (!groupRef.current) return;
 
-      // Apply rotation based on selected camera position
-      switch (cameraPosition) {
-        case "back":
-          groupRef.current.rotation.y = Math.PI;
-          break;
-        case "left":
-          groupRef.current.rotation.y = Math.PI / 2;
-          break;
-        case "right":
-          groupRef.current.rotation.y = -Math.PI / 2;
-          break;
-        case "top":
-          groupRef.current.rotation.x = -Math.PI / 2;
-          break;
-        case "bottom":
-          groupRef.current.rotation.x = Math.PI / 2;
-          break;
-        default:
-          // Front is default, no rotation needed
-          break;
-      }
+    groupRef.current.rotation.set(0, 0, 0);
+    switch (cameraPosition) {
+      case "back":
+        groupRef.current.rotation.y = Math.PI;
+        break;
+      case "left":
+        groupRef.current.rotation.y = Math.PI / 2;
+        break;
+      case "right":
+        groupRef.current.rotation.y = -Math.PI / 2;
+        break;
+      case "top":
+        groupRef.current.rotation.x = -Math.PI / 2;
+        break;
+      case "bottom":
+        groupRef.current.rotation.x = Math.PI / 2;
+        break;
+      default:
+        break;
     }
-  }, [cameraPosition]);
+  }, [cameraPosition, model]);
 
-  // Add a subtle rotation animation
-  useFrame((state, delta) => {
+  useFrame((state) => {
     if (groupRef.current && !isLoading) {
-      // Add a very subtle hovering motion
       groupRef.current.position.y =
         Math.sin(state.clock.elapsedTime * 0.5) * 0.05;
     }
   });
 
-  // Update materials when props change
   useEffect(() => {
-    if (model) {
-      model.traverse((node) => {
-        if (node.isMesh && node.material) {
-          node.material.color = new THREE.Color(color);
-          node.material.roughness = roughness;
-          node.material.metalness = metalness;
+    if (!model) return undefined;
 
-          if (node.material.normalScale) {
-            node.material.normalScale.set(texture, texture);
-          }
-
-          node.material.needsUpdate = true;
-        }
-      });
-    }
-  }, [model, color, roughness, metalness, texture]);
-
-  // Apply design texture if provided (after model changes)
-  useEffect(() => {
-    if (model && designImage) {
-      const textureLoader = new TextureLoader();
-      const designTexture = textureLoader.load(designImage);
-      const normals = textureLoader.load("./temp/normal.png");
-      normals.repeat.x = 9;
-      normals.repeat.y = 9;
-      normals.wrapS = THREE.RepeatWrapping;
-      normals.wrapT = THREE.RepeatWrapping;
-      designTexture.wrapS = THREE.RepeatWrapping;
-      designTexture.wrapT = THREE.RepeatWrapping;
+    let designTexture;
+    if (designImage) {
+      designTexture = new TextureLoader().load(designImage);
+      designTexture.colorSpace = SRGBColorSpace;
       designTexture.flipY = false;
-
-      model.traverse((node) => {
-        if (node.isMesh && node.material) {
-          node.material.map = designTexture;
-          node.material.side = THREE.DoubleSide;
-          node.material.normalMap = normals;
-          node.material.needsUpdate = true;
-        }
-      });
     }
-  }, [model, designImage]);
 
-  // Fallback loading representation
+    model.traverse((node) => {
+      if (!node.isMesh || !node.visible || !node.material) return;
+      const materials = Array.isArray(node.material)
+        ? node.material
+        : [node.material];
+
+      materials.forEach((material) => {
+        if (!material) return;
+        material.roughness = roughness;
+        material.metalness = metalness;
+        if (!material.userData.isTrim) {
+          material.color.set(color);
+          material.normalScale?.set(texture, texture);
+          material.map = designTexture || material.userData.baseMap;
+          material.transparent = Boolean(designTexture);
+          material.alphaTest = designTexture ? 0.01 : 0;
+          material.depthWrite = !designTexture;
+        }
+        material.needsUpdate = true;
+      });
+    });
+
+    return () => designTexture?.dispose();
+  }, [model, color, roughness, metalness, texture, designImage]);
+
   if (isLoading) {
     return (
-      <mesh position={[0, 0, 0]}>
+      <mesh>
         <boxGeometry args={[1, 1.5, 0.2]} />
-        <meshStandardMaterial side={THREE.DoubleSide} color="#cccccc" />
+        <meshStandardMaterial color="#cccccc" />
       </mesh>
     );
   }
 
   return (
     <group ref={groupRef}>
-      {model ? (
+      {model && (
         <primitive
           object={model}
-          scale={1}
-          onPointerOver={(e) => {
-            e.stopPropagation();
+          onPointerOver={(event) => {
+            event.stopPropagation();
             document.body.style.cursor = "grab";
           }}
-          onPointerOut={(e) => {
-            e.stopPropagation();
+          onPointerOut={(event) => {
+            event.stopPropagation();
             document.body.style.cursor = "auto";
           }}
         />
-      ) : (
-        // Fallback when model fails to load
-        <mesh>
-          <boxGeometry args={[2, 3, 0.2]} />
-          <meshStandardMaterial
-            ref={materialRef}
-            color={color}
-            roughness={roughness}
-            metalness={metalness}
-          />
-        </mesh>
       )}
     </group>
   );

@@ -1,9 +1,9 @@
 {
-  "name": "deyou3",
+  "name": "luck",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "homepage": "https://amrkhamis1.github.io/deyou3",
+  "homepage": "https://amrkhamis1.github.io/LUCK",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
