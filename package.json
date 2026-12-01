@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "homepage": "https://amrkhamis1.github.io/LUCK",
+  "homepage": "https://luckfrost100-wq.github.io/LUCK",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
