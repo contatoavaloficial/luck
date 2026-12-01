@@ -8,12 +8,14 @@ This React application allows users to create mockups for t-shirt designs using 
 - Design image upload
 - Material property customization (roughness, metalness, texture details)
 - Multiple camera angles (front, back, left, right, top, bottom)
-- One bundled t-shirt mockup
+- Two shirt styles: the bundled classic shirt and a Lakers basketball top
+- Uniform color on both models, with optional uploaded artwork
+- Share a client-only 3D viewer link with the current settings (uploaded artwork is not included)
 
 ## How It Works
 
-The application displays one 3D t-shirt mockup. Users can upload a design,
-adjust its material properties, and view the result from different angles.
+The application displays two selectable 3D shirt styles. Users can upload a
+design, adjust its material properties, and view the result from different angles.
 
 ## Components
 
@@ -28,8 +30,11 @@ Contains the control panel for uploading a design and adjusting the mockup.
 
 ## Technical Implementation
 
-The bundled `public/models/tshirt.glb` model is loaded with Three.js GLTFLoader.
-Uploaded designs and material settings are applied to the model in the 3D view.
+The bundled models in `public/models/masc/`, `public/models/fem/`
+(`manga.glb`, `polo.glb`, `longa.glb`) and `public/models/lakers-short-sleeve.fbx` are loaded with Three.js GLTFLoader and FBXLoader, respectively. Uploaded
+designs and material settings are applied to the selected model in the 3D view.
+Uploaded artwork is projected once across the shirt instead of repeating on
+each garment panel.
 
 ### Material Properties
 Users can adjust various material properties:
@@ -41,10 +46,14 @@ Users can adjust various material properties:
 ## Adding New Models
 
 To add new models:
-1. Create or obtain a 3D model in .glb or .gltf format
+1. Create or obtain a 3D model in .glb, .gltf, or .fbx format
 2. Ensure the model has proper UV mapping
 3. Place the model in the `/public/models/` directory
-4. Add a model selector when additional mockups are ready
+4. Add the model to the selector in `src/Html.jsx` and `src/TShirtModel.jsx`
+
+The `.sproj` file from the supplied folder is a proprietary project archive and
+cannot be loaded directly by Three.js. Export it to `.glb`, `.gltf`, or `.fbx`
+before adding it.
 
 ## Workflow
 
@@ -86,7 +95,8 @@ To add new models:
 
 /public
   /models
-    tshirt.glb      # Bundled default 3D t-shirt model
+    /masc /fem      # manga.glb, polo.glb, longa.glb per gender
+    lakers-short-sleeve.fbx # Lakers basketball top
 ```
 
 

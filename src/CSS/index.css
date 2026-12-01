@@ -5,6 +5,16 @@
   display: flex;
   flex-direction: row;
 }
+.app-shell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.client-view-only .scenes {
+  width: 100vw;
+  height: 100vh;
+  padding: 0;
+}
 body {
   overflow-x: hidden;
   overflow-y: hidden;
@@ -43,4 +53,105 @@ canvas {
 .icon-screenshot:hover {
   background-color: #2879fe;
   color: black;
+}
+
+@media (max-width: 760px) {
+  #root {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .app-shell {
+    flex-direction: column;
+    width: 100%;
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .app-shell:not(.client-view-only) .scenes {
+    position: relative;
+    order: 0;
+    width: 100%;
+    height: 54svh;
+    min-height: 340px;
+    max-height: 620px;
+    padding: 0;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .app-shell:not(.client-view-only) .viewPort {
+    height: 100%;
+  }
+
+  .client-view-only {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .client-view-only .scenes {
+    width: 100%;
+    height: 100dvh;
+    min-height: 100dvh;
+    padding: 0;
+  }
+
+  .icon-screenshot {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top));
+    left: 12px;
+    margin: 0;
+    background: rgba(13, 16, 23, 0.78);
+    backdrop-filter: blur(12px);
+  }
+}
+
+/* Fundo atrás do 3D: cor escolhida + manchas de luz desfocadas */
+.viewPort {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  transition: background 0.3s ease;
+}
+
+.client-view-only .viewPort {
+  border-radius: 0;
+}
+
+.viewPort > div:last-child {
+  position: relative;
+  z-index: 1;
+}
+
+.bg-blobs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--blob-opacity, 0.6);
+  filter: blur(var(--blob-blur, 50px));
+  transition: opacity 0.3s ease, filter 0.3s ease;
+}
+
+.bg-blob {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.bg-blob-light {
+  width: 60%;
+  height: 60%;
+  left: 20%;
+  top: 8%;
+  background: var(--blob-light);
+}
+
+.bg-blob-dark {
+  width: 70%;
+  height: 40%;
+  left: 15%;
+  bottom: -12%;
+  background: var(--blob-dark);
 }

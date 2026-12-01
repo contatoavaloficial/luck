@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Backups e configurações locais (não publicar)
+backp/
+.claude/
