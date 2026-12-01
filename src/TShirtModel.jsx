@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useThree } from "@react-three/fiber";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
-import { Box3, Vector3 } from "three";
+import { Box3, MeshStandardMaterial, Vector3 } from "three";
 import { buildPartTexture, prepareShirtParts } from "./shirtParts.js";
 
 const BASE = import.meta.env.BASE_URL;
@@ -20,228 +20,235 @@ export function getModelSource(gender, style) {
   return { url: `${BASE}models/${folder}/${file}.glb`, format: "gltf" };
 }
 
-export default function TShirtModel({
-  color = "#ffffff",
-  trimColor = "#ffffff",
-  roughness = 0.5,
-  metalness = 0.5,
-  texture = 0.5,
-  cameraPosition = "front",
-  shirtStyle = "manga",
-  gender = "masc",
-  spinning = false,
-  partArts = {},
-  showHanger = true,
-  paintHanger = true,
-  onPartsReady,
-}) {
-  const groupRef = useRef();
-  const [model, setModel] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const modelUrl = getModelSource(gender, shirtStyle).url;
+/* ---------- Cache de modelos: trocar de modelo e voltar não baixa nem prepara de novo ---------- */
 
-  useEffect(() => {
-    let active = true;
-    setIsLoading(true);
-    setModel(null);
-    onPartsReady?.({ parts: [], hasHanger: false, hasTrim: false });
+const MAX_CACHED_MODELS = 3;
+const modelCache = new Map(); // url -> Promise<{ scene, info }>
 
-    const modelSource = getModelSource(gender, shirtStyle);
-    const loader =
-      modelSource.format === "fbx" ? new FBXLoader() : new GLTFLoader();
+function disposeScene(scene) {
+  scene.traverse((node) => {
+    if (!node.isMesh) return;
+    node.geometry?.dispose();
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    materials.forEach((material) => {
+      if (!material) return;
+      Object.values(material).forEach((value) => value?.isTexture && value.dispose());
+      material.dispose();
+    });
+  });
+}
+
+const fabricCache = new WeakMap();
+
+function toFabricMaterial(material) {
+  if (!material || material.isMeshStandardMaterial) return material;
+  if (fabricCache.has(material)) return fabricCache.get(material);
+  const fabric = new MeshStandardMaterial({
+    name: material.name,
+    color: material.color,
+    map: material.map,
+    normalMap: material.normalMap,
+    alphaMap: material.alphaMap,
+    transparent: material.transparent,
+    opacity: material.opacity,
+    alphaTest: material.alphaTest,
+    side: material.side,
+    roughness: 0.82,
+    metalness: 0,
+  });
+  fabricCache.set(material, fabric);
+  material.dispose();
+  return fabric;
+}
+
+function loadModel({ url, format }) {
+  if (modelCache.has(url)) {
+    // Move para o fim: é o usado mais recentemente.
+    const cached = modelCache.get(url);
+    modelCache.delete(url);
+    modelCache.set(url, cached);
+    return cached;
+  }
+
+  const promise = new Promise((resolve, reject) => {
+    const loader = format === "fbx" ? new FBXLoader() : new GLTFLoader();
     loader.load(
-      modelSource.url,
-      (loadedModel) => {
-        if (!active) return;
-
-        const scene =
-          modelSource.format === "fbx" ? loadedModel : loadedModel.scene;
+      url,
+      (loaded) => {
+        const scene = format === "fbx" ? loaded : loaded.scene;
         scene.traverse((node) => {
-          if (node.isMesh && node.name.toLowerCase() === "plane") {
-            node.visible = false;
-          }
+          if (!node.isMesh) return;
+          if (node.name.toLowerCase() === "plane") node.visible = false;
+          // O FBX vem com material antigo (Phong), que fica com cara de plástico:
+          // troca por material de tecido, mantendo as texturas originais.
+          node.material = Array.isArray(node.material)
+            ? node.material.map(toFabricMaterial)
+            : toFabricMaterial(node.material);
         });
         const info = prepareShirtParts(scene);
 
+        // Centraliza na origem e normaliza o tamanho (maior lado = 3.2).
         const bounds = new Box3();
         const nodeBounds = new Box3();
         scene.traverse((node) => {
           if (!node.isMesh || !node.visible) return;
           node.castShadow = true;
           node.receiveShadow = true;
-          node.geometry.computeBoundingBox();
           nodeBounds.setFromObject(node);
           bounds.union(nodeBounds);
         });
-
+        const size = new Vector3(3.2, 3.2, 3.2);
         if (!bounds.isEmpty()) {
           const center = bounds.getCenter(new Vector3());
-          const size = bounds.getSize(new Vector3());
+          bounds.getSize(size);
           const scale = 3.2 / Math.max(size.x, size.y, size.z);
-          scene.scale.setScalar(scale);
+          scene.scale.multiplyScalar(scale);
           scene.position.copy(center).multiplyScalar(-scale);
+          size.multiplyScalar(scale);
         }
-
-        onPartsReady?.(info);
-        setModel(scene);
-        setIsLoading(false);
+        resolve({ scene, info: { ...info, size: size.toArray() } });
       },
       undefined,
-      (error) => {
-        if (!active) return;
-        console.error("An error occurred loading the model:", error);
-        setIsLoading(false);
-      },
+      reject,
     );
+  });
+
+  modelCache.set(url, promise);
+  promise.catch(() => modelCache.delete(url));
+  return promise;
+}
+
+function trimCache(keepUrl) {
+  while (modelCache.size > MAX_CACHED_MODELS) {
+    const oldest = [...modelCache.keys()].find((url) => url !== keepUrl);
+    if (!oldest) break;
+    const entry = modelCache.get(oldest);
+    modelCache.delete(oldest);
+    entry.then(({ scene }) => disposeScene(scene)).catch(() => {});
+  }
+}
+
+export default function TShirtModel({
+  gender = "masc",
+  shirtStyle = "manga",
+  colors,
+  partArts = {},
+  textureSize = 1024,
+  onReady,
+  onLoadingChange,
+}) {
+  const invalidate = useThree((state) => state.invalidate);
+  const [model, setModel] = useState(null);
+  const textures = useRef(new Map()); // parte -> { key, texture }
+  const modelUrl = getModelSource(gender, shirtStyle).url;
+
+  useEffect(() => {
+    let active = true;
+    onLoadingChange?.(true);
+
+    loadModel(getModelSource(gender, shirtStyle))
+      .then(({ scene, info }) => {
+        if (!active) return;
+        trimCache(modelUrl);
+        setModel(scene);
+        onReady?.(info);
+        onLoadingChange?.(false);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Não foi possível carregar o modelo:", error);
+        onLoadingChange?.(false, error);
+      });
 
     return () => {
       active = false;
     };
-    // onPartsReady é só um aviso; recarregar o modelo por causa dele não faz sentido.
+    // Os avisos (onReady/onLoadingChange) não devem recarregar o modelo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelUrl]);
 
+  // Aplica cores e artes. Cada textura só é refeita quando algo dela muda.
   useEffect(() => {
-    if (!groupRef.current) return;
+    if (!model) return;
+    const cache = textures.current;
+    const used = new Set();
 
-    groupRef.current.rotation.set(0, 0, 0);
-    if (spinning) return;
-    switch (cameraPosition) {
-      case "back":
-        groupRef.current.rotation.y = Math.PI;
-        break;
-      case "left":
-        groupRef.current.rotation.y = Math.PI / 2;
-        break;
-      case "right":
-        groupRef.current.rotation.y = -Math.PI / 2;
-        break;
-      case "top":
-        groupRef.current.rotation.x = -Math.PI / 2;
-        break;
-      case "bottom":
-        groupRef.current.rotation.x = Math.PI / 2;
-        break;
-      default:
-        break;
-    }
-  }, [cameraPosition, model, spinning]);
-
-  useFrame((state, delta) => {
-    if (groupRef.current && !isLoading) {
-      groupRef.current.position.y =
-        Math.sin(state.clock.elapsedTime * 0.5) * 0.05;
-      // "Girar": a camisa dá voltas sozinha.
-      if (spinning) groupRef.current.rotation.y += delta * 0.8;
-    }
-  });
-
-  useEffect(() => {
-    if (!model) return undefined;
-
-    // Uma textura por peça, compartilhada entre as malhas da mesma peça.
-    const textures = new Map();
-    const textureFor = (part) => {
+    const textureFor = (part, fill) => {
       const art = partArts[part.name];
       if (!art?.img) return null;
-      if (!textures.has(part.name)) {
-        textures.set(part.name, buildPartTexture(part, art, color));
-      }
-      return textures.get(part.name);
+      const key = [
+        model.uuid, art.id, art.zoom, art.ox, art.oy, fill, textureSize, part.cw, part.ch,
+      ].join("|");
+      used.add(part.name);
+      const current = cache.get(part.name);
+      if (current?.key === key) return current.texture;
+      current?.texture.dispose();
+      const texture = buildPartTexture(part, art, fill, textureSize);
+      cache.set(part.name, { key, texture });
+      return texture;
     };
 
     const paint = (material, tint, map) => {
-      material.roughness = roughness;
-      material.metalness = metalness;
       material.color.set(tint);
-      material.normalScale?.set(texture, texture);
-      material.map = map;
+      if (material.map !== map) {
+        material.map = map;
+        material.needsUpdate = true;
+      }
       material.transparent = false;
       material.alphaTest = 0;
       material.depthWrite = true;
-      material.needsUpdate = true;
     };
+
+    const bodyColor = colors.Frente;
 
     model.traverse((node) => {
       if (!node.isMesh || !node.material) return;
       const { kind, slots } = node.userData;
 
       if (kind === "hanger") {
-        node.visible = showHanger;
-        const material = node.material;
-        material.roughness = roughness;
-        material.metalness = metalness;
-        if (paintHanger) material.color.set(color);
-        else material.color.copy(node.userData.originalColor);
-        material.needsUpdate = true;
+        node.material.color.set(bodyColor);
         return;
       }
-
-      // Logo original do modelo de basquete: some quando há arte na frente.
-      if (kind === "logo") {
-        node.visible = !partArts.Frente;
-        return;
-      }
-
       if (!slots) return;
-      const materials = Array.isArray(node.material)
-        ? node.material
-        : [node.material];
 
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
       materials.forEach((material, index) => {
         const slot = slots[index] || slots[0];
         if (slot.kind === "art") {
-          const map = textureFor(slot.part);
-          paint(material, map ? "#ffffff" : color, map);
+          const fill = colors[slot.part.name] || bodyColor;
+          const map = textureFor(slot.part, fill);
+          paint(material, map ? "#ffffff" : fill, map);
         } else if (slot.kind === "trim") {
-          paint(material, trimColor, null);
+          paint(material, colors.trim, null);
         } else if (slot.kind === "stitch") {
           // Costura: mantém a textura original da linha, só muda a cor.
-          material.color.set(slot.trim ? trimColor : color);
-          material.needsUpdate = true;
+          material.color.set(slot.trim ? colors.trim : bodyColor);
         } else {
-          paint(material, color, null);
+          paint(material, bodyColor, null);
         }
       });
     });
 
-    return () => textures.forEach((map) => map.dispose());
-  }, [
-    model,
-    color,
-    trimColor,
-    roughness,
-    metalness,
-    texture,
-    partArts,
-    showHanger,
-    paintHanger,
-  ]);
+    // Libera da GPU as texturas de artes removidas.
+    cache.forEach((entry, name) => {
+      if (!used.has(name)) {
+        entry.texture.dispose();
+        cache.delete(name);
+      }
+    });
 
-  if (isLoading) {
-    return (
-      <mesh>
-        <boxGeometry args={[1, 1.5, 0.2]} />
-        <meshStandardMaterial color="#cccccc" />
-      </mesh>
-    );
-  }
+    invalidate();
+  }, [model, colors, partArts, textureSize, invalidate]);
 
-  return (
-    <group ref={groupRef}>
-      {model && (
-        <primitive
-          object={model}
-          onPointerOver={(event) => {
-            event.stopPropagation();
-            document.body.style.cursor = "grab";
-          }}
-          onPointerOut={(event) => {
-            event.stopPropagation();
-            document.body.style.cursor = "auto";
-          }}
-        />
-      )}
-    </group>
-  );
+  // Ao fechar o visualizador, libera todas as texturas de arte.
+  useEffect(() => {
+    const cache = textures.current;
+    return () => {
+      cache.forEach((entry) => entry.texture.dispose());
+      cache.clear();
+    };
+  }, []);
+
+  if (!model) return null;
+  return <primitive object={model} />;
 }

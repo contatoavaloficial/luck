@@ -29,6 +29,67 @@ export const PART_CAMERA = {
   "Manga dir.": "right",
 };
 
+/*
+ * Peças de produção: além de pintar o 3D, cada modelo informa a lista das suas
+ * peças reais (as que vão para a gráfica), com o contorno do molde quando houver.
+ *   { id, label, file, kind: "art" | "color", part?, colorKey, aspect?, shape? }
+ * "part" é o nome usado nas artes e cores do editor; "colorKey" é a cor que vale
+ * para a peça; "shape" traz os triângulos e o contorno no espaço da arte (0..1).
+ */
+const ART_PIECES = {
+  Frente: { id: "frente", label: "Frente", file: "FRENTE" },
+  Verso: { id: "costas", label: "Costas", file: "COSTAS" },
+  "Manga esq.": { id: "manga-esq", label: "Manga esquerda", file: "MANGA_ESQUERDA" },
+  "Manga dir.": { id: "manga-dir", label: "Manga direita", file: "MANGA_DIREITA" },
+};
+
+const artPiece = (name, s, shape) => ({
+  ...ART_PIECES[name],
+  kind: "art",
+  part: name,
+  colorKey: name,
+  aspect: s.cw / s.ch,
+  shape,
+});
+
+const colorPiece = (id, label, file, colorKey) => ({ id, label, file, kind: "color", colorKey });
+
+/**
+ * Contorno do molde de uma peça, lido do UV já normalizado da malha:
+ * triângulos (para recortar a arte no formato da peça) e arestas de borda.
+ */
+function pieceShape(geometry, tris) {
+  const uv = geometry.attributes.uv;
+  const count = Math.floor(tris.length / 3);
+  const triangles = new Float32Array(count * 6);
+  const edges = new Map();
+  const key = (i) => `${Math.round(uv.getX(i) * 2e4)},${Math.round(uv.getY(i) * 2e4)}`;
+
+  for (let t = 0; t < count; t += 1) {
+    const ids = [tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]];
+    ids.forEach((id, k) => {
+      triangles[t * 6 + k * 2] = uv.getX(id);
+      triangles[t * 6 + k * 2 + 1] = uv.getY(id);
+    });
+    for (let k = 0; k < 3; k += 1) {
+      const a = ids[k];
+      const b = ids[(k + 1) % 3];
+      const ka = key(a);
+      const kb = key(b);
+      if (ka === kb) continue;
+      const id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const edge = edges.get(id);
+      if (edge) edge.count += 1;
+      else edges.set(id, { count: 1, line: [uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b)] });
+    }
+  }
+
+  // Aresta usada por um único triângulo = borda da peça.
+  const outline = [];
+  edges.forEach((edge) => edge.count === 1 && outline.push(...edge.line));
+  return { triangles, outline: new Float32Array(outline) };
+}
+
 const ART = (part) => ({ kind: "art", part });
 const BODY = { kind: "body" };
 const TRIM = { kind: "trim" };
@@ -350,6 +411,11 @@ function splitByUvIslands(shirt) {
   geometry.computeBoundingSphere();
   shirt.geometry = geometry;
   setSlots(shirt, slots);
+  shirt.userData.pieces = slots.map((slot) =>
+    slot.kind === "art"
+      ? artPiece(slot.part.name, slot.part, null)
+      : colorPiece("gola", "Gola", "GOLA", "trim"),
+  );
   return true;
 }
 
@@ -389,6 +455,7 @@ function hideOutsideFace(mesh, center) {
 }
 
 function prepareNamedParts(scene) {
+  const pieces = [];
   const meshes = [];
   scene.traverse((node) => node.isMesh && meshes.push(node));
 
@@ -407,6 +474,7 @@ function prepareNamedParts(scene) {
     const name = mesh.name.toLowerCase();
     if (name.includes("neck")) {
       setSlots(mesh, [TRIM]);
+      pieces.push(colorPiece("gola", "Gola", "GOLA", "trim"));
       return;
     }
     // Botões da polo: mantêm o material original (cor própria).
@@ -416,6 +484,14 @@ function prepareNamedParts(scene) {
       setSlots(mesh, [BODY]);
       // Forros internos ("back_inside", "front_inside", "front_interior"...).
       if (/inside|interior/.test(name)) hideOutsideFace(mesh, center);
+      // Vista (carcela) dos botões da polo: são duas peças, a de fora e a de dentro.
+      else if (name.startsWith("button_op")) {
+        pieces.push(
+          /behind|back/.test(name)
+            ? colorPiece("vista-interna", "Vista dos botões (interna)", "VISTA_BOTOES_INTERNA", "Frente")
+            : colorPiece("vista-externa", "Vista dos botões (externa)", "VISTA_BOTOES_EXTERNA", "Frente"),
+        );
+      }
       return;
     }
     const s = analyze(worldData(mesh), mesh.geometry.attributes.uv, meshTris(mesh.geometry), center);
@@ -426,7 +502,9 @@ function prepareNamedParts(scene) {
         : "Verso";
     applyRemap(mesh, s);
     setSlots(mesh, [ART({ name: partName, cw: s.cw, ch: s.ch })]);
+    pieces.push(artPiece(partName, s, pieceShape(mesh.geometry, meshTris(mesh.geometry))));
   });
+  return pieces;
 }
 
 /* ---------------- Basquete (lakers-short-sleeve.fbx) ---------------- */
@@ -438,6 +516,7 @@ function prepareNamedParts(scene) {
  * Gola e vivos das cavas usam a cor de acabamento; as barras seguem a camisa.
  */
 function prepareBasketball(scene) {
+  const pieces = [];
   const patterns = [];
   const all = [];
   scene.traverse((node) => {
@@ -473,10 +552,17 @@ function prepareBasketball(scene) {
 
   analyzed.forEach(({ mesh, s }, i) => {
     applyRemap(mesh, s);
-    const art = ART({ name: i === 0 ? "Frente" : "Verso", cw: s.cw, ch: s.ch });
+    const partName = i === 0 ? "Frente" : "Verso";
+    const art = ART({ name: partName, cw: s.cw, ch: s.ch });
     const groups = Math.max(1, mesh.geometry.groups.length);
     setSlots(mesh, Array.from({ length: groups }, (_, g) => (g === 0 ? art : BODY)));
+    const outer = mesh.geometry.groups[0];
+    const tris = outer ? rangeTris(outer.start, outer.count) : meshTris(mesh.geometry);
+    pieces.push(artPiece(partName, s, pieceShape(mesh.geometry, tris)));
   });
+
+  const width = Math.max(...patterns.map((mesh) => info.get(mesh).box.max.x)) -
+    Math.min(...patterns.map((mesh) => info.get(mesh).box.min.x)) || 1;
 
   all.forEach((mesh) => {
     if (bodies.includes(mesh)) return;
@@ -487,8 +573,29 @@ function prepareBasketball(scene) {
       return;
     }
     if (mesh.name.startsWith("Pattern_")) {
-      const slot = isLow(info.get(mesh).box) ? BODY : TRIM;
-      setSlots(mesh, Array.from({ length: groups }, () => slot));
+      const { box } = info.get(mesh);
+      const low = isLow(box);
+      setSlots(mesh, Array.from({ length: groups }, () => (low ? BODY : TRIM)));
+
+      // Peça de produção: barra (segue a camisa), gola ou viés de uma das cavas.
+      const cx = (box.min.x + box.max.x) / 2 - center.x;
+      const front = (box.min.z + box.max.z) / 2 > center.z;
+      const where = front ? "frente" : "costas";
+      if (low) {
+        pieces.push(colorPiece(`barra-${where}`, `Barra (${where})`, `BARRA_${where.toUpperCase()}`, "Frente"));
+      } else if (Math.abs(cx) < width * 0.2) {
+        pieces.push(colorPiece("gola", "Gola", "GOLA", "trim"));
+      } else {
+        const side = cx < 0 ? "esq" : "dir";
+        pieces.push(
+          colorPiece(
+            `vies-cava-${where}-${side}`,
+            `Viés da cava (${where}, ${side}.)`,
+            `VIES_CAVA_${where.toUpperCase()}_${side.toUpperCase()}`,
+            "trim",
+          ),
+        );
+      }
       return;
     }
     // Costuras: seguem a peça onde estão (barra = camisa, resto = acabamento).
@@ -497,6 +604,7 @@ function prepareBasketball(scene) {
     const stitch = { kind: "stitch", trim: !isLow(box) };
     setSlots(mesh, Array.from({ length: groups }, () => stitch));
   });
+  return pieces;
 }
 
 /** Prepara o modelo e devolve as peças que aceitam arte (na ordem do painel). */
@@ -511,9 +619,21 @@ export function prepareShirtParts(scene) {
     if (node.name.startsWith("Pattern_")) hasPatterns = true;
     if (node.name.toLowerCase() === "front") hasNamed = true;
   });
-  if (hasPatterns) prepareBasketball(scene);
-  else if (hasNamed) prepareNamedParts(scene);
-  else prepareClassic(scene);
+  let pieces = [];
+  if (hasPatterns) pieces = prepareBasketball(scene);
+  else if (hasNamed) pieces = prepareNamedParts(scene);
+  else {
+    prepareClassic(scene);
+    scene.traverse((node) => node.userData.pieces && pieces.push(...node.userData.pieces));
+  }
+
+  // Ordem do mapa de produção: peças com arte primeiro, depois gola e acabamentos.
+  const artOrder = Object.values(ART_PIECES).map((piece) => piece.id);
+  const rank = (piece) => (piece.kind === "art" ? artOrder.indexOf(piece.id) : artOrder.length);
+  const seen = new Set();
+  pieces = pieces
+    .filter((piece) => !seen.has(piece.id) && seen.add(piece.id))
+    .sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
 
   const names = new Set();
   let hasHanger = false;
@@ -527,6 +647,7 @@ export function prepareShirtParts(scene) {
   });
   return {
     parts: PART_ORDER.filter((name) => names.has(name)),
+    pieces,
     hasHanger,
     hasTrim,
   };
@@ -536,19 +657,25 @@ export function prepareShirtParts(scene) {
  * Desenha a arte da peça sobre a cor da camisa (modo "cover" + zoom/deslocamento).
  * Sem transparência: evita partes que somem ao girar.
  */
-export function buildPartTexture(part, art, color) {
+export function buildPartTexture(part, art, color, maxSize = 1024) {
+  const k = maxSize / 1024;
+  const width = Math.max(2, Math.round(part.cw * k));
+  const height = Math.max(2, Math.round(part.ch * k));
   const canvas = document.createElement("canvas");
-  canvas.width = part.cw;
-  canvas.height = part.ch;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = color;
-  ctx.fillRect(0, 0, part.cw, part.ch);
+  ctx.fillRect(0, 0, width, height);
 
   const { img, zoom = 1, ox = 0, oy = 0 } = art;
-  const scale = Math.max(part.cw / img.width, part.ch / img.height) * zoom;
-  const dw = img.width * scale;
-  const dh = img.height * scale;
-  ctx.drawImage(img, (part.cw - dw) / 2 + ox * part.cw, (part.ch - dh) / 2 + oy * part.ch, dw, dh);
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const scale = Math.max(width / iw, height / ih) * zoom;
+  const dw = iw * scale;
+  const dh = ih * scale;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, (width - dw) / 2 + ox * width, (height - dh) / 2 + oy * height, dw, dh);
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;

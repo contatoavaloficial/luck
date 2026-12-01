@@ -1,383 +1,379 @@
-import { useCallback, useEffect, useState, useRef } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
-import * as THREE from "three";
-import Loader from "./Loader";
-import TShirtModel from "./TShirtModel.jsx";
-import "./CSS/index.css";
-import Html from "./Html.jsx";
+import { useCallback, useEffect, useRef, useState } from "react";
+import "@fontsource-variable/inter";
+import "@fortawesome/fontawesome-free/css/all.min.css";
+import "./CSS/app.css";
+import Viewer from "./Viewer.jsx";
+import ViewBar from "./ViewBar.jsx";
+import Editor from "./Editor.jsx";
+import ClientView from "./ClientView.jsx";
+import { COMPANY, DEFAULT_DESIGN } from "./config.js";
+import { buildClientLink, buildCloudLink, normalizeMockup, parseClientLink } from "./link.js";
+import { loadRemoteArt } from "./artFiles.js";
+import { cloudReady, fetchMockup, publishMockup } from "./cloud.js";
 
-const CAMERA_POSITIONS = ["front", "back", "left", "right", "top", "bottom"];
-const SHIRT_STYLES = ["manga", "polo", "longa", "lakers"];
-const GENDERS = ["masc", "fem"];
+/* ---------- Estado compartilhado entre o editor e a página do cliente ---------- */
 
-// Cores e acabamento padrão (o painel não tem mais seletor de cor da camisa).
-const DEFAULT_SHIRT_COLOR = "#ffffff";
-const DEFAULT_TRIM_COLOR = "#1f1f1f";
-const DEFAULT_BG = { color: "#e9edf5", blur: 0.6 };
+/** Ângulo atual, giro automático e ações da câmera. */
+function useViewControls(initialView = "front", initialSpin = false) {
+  const viewerRef = useRef(null);
+  const [view, setViewState] = useState(initialView);
+  const [viewNonce, setViewNonce] = useState(0);
+  const [viewActive, setViewActive] = useState(true);
+  const [spinning, setSpinning] = useState(initialSpin);
 
-function getClientViewSettings() {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get("view") !== "client") return null;
-
-  const getColor = (name, fallback) => {
-    const value = params.get(name);
-    return value && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
-  };
-  const getAmount = (name, fallback) => {
-    const value = Number(params.get(name));
-    return params.has(name) && Number.isFinite(value)
-      ? Math.min(1, Math.max(0, value))
-      : fallback;
-  };
-  const pick = (name, list, fallback) =>
-    list.includes(params.get(name)) ? params.get(name) : fallback;
-
-  return {
-    gender: pick("gender", GENDERS, "masc"),
-    shirtStyle: pick("shirt", SHIRT_STYLES, "manga"),
-    cameraPosition: pick("camera", CAMERA_POSITIONS, "front"),
-    spinning: params.get("spin") === "1",
-    roughness: getAmount("roughness", 0.8),
-    metalness: getAmount("metalness", 0),
-    texture: getAmount("texture", 0.5),
-    bgColor: getColor("bgColor", DEFAULT_BG.color),
-    bgBlur: getAmount("bgBlur", DEFAULT_BG.blur),
-  };
-}
-
-/**
- * Fundo atrás do 3D: a cor escolhida com manchas de luz desfocadas.
- * blur = 0 deixa o fundo liso; quanto maior, mais suave e espalhado.
- */
-function backgroundStyle(color, blur) {
-  const base = new THREE.Color(color);
-  const light = base.clone().lerp(new THREE.Color("#ffffff"), 0.55).getStyle();
-  const dark = base.clone().lerp(new THREE.Color("#000000"), 0.25).getStyle();
-  const spread = 30 + blur * 45;
-  return {
-    background: `radial-gradient(circle at 50% 35%, ${light} 0%, ${color} ${spread}%, ${dark} 100%)`,
-    "--blob-light": light,
-    "--blob-dark": dark,
-    "--blob-blur": `${Math.round(blur * 90)}px`,
-    "--blob-opacity": blur,
-  };
-}
-
-// New component to handle taking screenshots
-const ScreenshotHandler = ({ screenshotRef, bgColor }) => {
-  const { gl, scene, camera } = useThree();
-
-  useEffect(() => {
-    if (screenshotRef) {
-      screenshotRef.current = () => {
-        // Render the scene
-        gl.render(scene, camera);
-
-        // Get the canvas element and create a download link
-        // O canvas é transparente (o fundo é CSS): pinta a cor do fundo na imagem.
-        const source = gl.domElement;
-        const canvas = document.createElement("canvas");
-        canvas.width = source.width;
-        canvas.height = source.height;
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = bgColor;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(source, 0, 0);
-        const dataURL = canvas.toDataURL("image/png");
-
-        // Create a link element and trigger download
-        const link = document.createElement("a");
-        link.href = dataURL;
-        link.download = `mockup-camiseta-${new Date()
-          .toISOString()
-          .slice(0, 10)}.png`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      };
-    }
-  }, [gl, scene, camera, screenshotRef, bgColor]);
-
-  return null;
-};
-
-export default function App() {
-  const takeScreenshotRef = useRef(null);
-  const contactTriggerRef = useRef(null);
-  const contactCloseRef = useRef(null);
-  const [clientViewSettings] = useState(getClientViewSettings);
-  const isClientView = clientViewSettings !== null;
-
-  const [gender, setGender] = useState(clientViewSettings?.gender ?? "masc");
-  const [cameraPosition, setCameraPosition] = useState(
-    clientViewSettings?.cameraPosition ?? "front",
-  );
-  const [spinning, setSpinning] = useState(
-    clientViewSettings?.spinning ?? false,
-  );
-  const [roughness, setRoughness] = useState(
-    clientViewSettings?.roughness ?? 0.8,
-  );
-  const [metalness, setMetalness] = useState(
-    clientViewSettings?.metalness ?? 0,
-  );
-  const [texture, setTexture] = useState(clientViewSettings?.texture ?? 0.5);
-  const [shirtStyle, setShirtStyle] = useState(
-    clientViewSettings?.shirtStyle ?? "manga",
-  );
-  const [bgColor, setBgColor] = useState(
-    clientViewSettings?.bgColor ?? DEFAULT_BG.color,
-  );
-  const [bgBlur, setBgBlur] = useState(
-    clientViewSettings?.bgBlur ?? DEFAULT_BG.blur,
-  );
-  const [contactOpen, setContactOpen] = useState(false);
-  const [partsInfo, setPartsInfo] = useState({
-    parts: [],
-    hasHanger: false,
-    hasTrim: false,
-  });
-  const [partArts, setPartArts] = useState({});
-  const [showHanger, setShowHanger] = useState(true);
-  const [paintHanger, setPaintHanger] = useState(true);
-
-  // Ao trocar de modelo as peças mudam, então as artes começam do zero.
-  const handlePartsReady = useCallback((info) => {
-    setPartsInfo(info);
-    setPartArts({});
+  const setView = useCallback((id) => {
+    setViewState(id);
+    setViewNonce((n) => n + 1); // clicar no mesmo ângulo re-centraliza
+    setViewActive(true);
+    setSpinning(false);
   }, []);
 
-  // Arte de cada peça: { img, src, zoom, ox, oy }
-  const updatePartArt = (name, change) => {
-    if (change === null) {
-      setPartArts((current) => {
-        const next = { ...current };
-        delete next[name];
-        return next;
-      });
-      return;
-    }
-
-    if (change instanceof File) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () =>
-          setPartArts((current) => ({
-            ...current,
-            [name]: { img, src: reader.result, zoom: 1, ox: 0, oy: 0 },
-          }));
-        img.src = reader.result;
-      };
-      reader.onerror = () =>
-        console.error("Não foi possível ler a imagem enviada:", reader.error);
-      reader.readAsDataURL(change);
-      return;
-    }
-
-    setPartArts((current) =>
-      current[name]
-        ? { ...current, [name]: { ...current[name], ...change } }
-        : current,
-    );
+  return {
+    viewerRef,
+    view,
+    viewNonce,
+    viewActive,
+    spinning,
+    setView,
+    toggleSpin: useCallback(() => setSpinning((s) => !s), []),
+    setSpinning,
+    reset: useCallback(() => setView("front"), [setView]),
+    zoom: useCallback((factor) => viewerRef.current?.zoomBy(factor), []),
+    onInteract: useCallback(() => setViewActive(false), []),
   };
+}
 
-  // Load status
-  const [loaded, setLoaded] = useState(false);
+/** Modo apresentação: esconde a interface e tenta usar a tela cheia do navegador. */
+function usePresenting() {
+  const [presenting, setPresenting] = useState(false);
+  const current = useRef(false);
 
-  // Function to take screenshot
-  const handleScreenshot = () => {
-    if (takeScreenshotRef.current) {
-      takeScreenshotRef.current();
+  const set = useCallback((next) => {
+    current.current = next;
+    setPresenting(next);
+    if (next) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
     }
-  };
-
-  const createClientLink = () => {
-    const url = new URL(window.location.href);
-    url.search = "";
-    url.searchParams.set("view", "client");
-    url.searchParams.set("gender", gender);
-    url.searchParams.set("shirt", shirtStyle);
-    url.searchParams.set("camera", cameraPosition);
-    url.searchParams.set("spin", spinning ? "1" : "0");
-    url.searchParams.set("roughness", String(roughness));
-    url.searchParams.set("metalness", String(metalness));
-    url.searchParams.set("texture", String(texture));
-    url.searchParams.set("bgColor", bgColor);
-    url.searchParams.set("bgBlur", String(bgBlur));
-    return url.toString();
-  };
+  }, []);
 
   useEffect(() => {
-    const contactTrigger = contactTriggerRef.current;
-    if (!contactOpen) return undefined;
-    contactCloseRef.current?.focus();
-
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") setContactOpen(false);
+    const onChange = () => {
+      if (!document.fullscreenElement && current.current) set(false);
     };
-    window.addEventListener("keydown", handleKeyDown);
+    const onKey = (event) => {
+      if (event.key === "Escape" && current.current) set(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      contactTrigger?.focus();
+      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("keydown", onKey);
     };
-  }, [contactOpen]);
+  }, [set]);
 
-  // Update the model properties from the controls
-  const updateModelSettings = (settings) => {
-    if (settings.cameraPosition) {
-      setCameraPosition(settings.cameraPosition);
-      setSpinning(false);
+  return [presenting, useCallback(() => set(!current.current), [set])];
+}
+
+function useToast() {
+  const [toast, setToast] = useState(null);
+  const timer = useRef(null);
+  const show = useCallback((message, type = "info") => {
+    clearTimeout(timer.current);
+    setToast({ message, type, key: Date.now() });
+    timer.current = setTimeout(() => setToast(null), 3200);
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return [toast, show];
+}
+
+function Toast({ toast }) {
+  if (!toast) return null;
+  return (
+    <div key={toast.key} className={`toast toast-${toast.type}`} role="status">
+      {toast.message}
+    </div>
+  );
+}
+
+const slug = (text) =>
+  (text || "mockup")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase() || "mockup";
+
+/* ---------------------------------- Editor ---------------------------------- */
+
+function EditorApp() {
+  const controls = useViewControls();
+  const [presenting, togglePresenting] = usePresenting();
+  const [toast, showToast] = useToast();
+
+  const [name, setName] = useState("");
+  const [design, setDesign] = useState(DEFAULT_DESIGN);
+  const [arts, setArts] = useState({});
+  const [partsInfo, setPartsInfo] = useState({ parts: [], pieces: [], hasTrim: false });
+  const [openSpinning, setOpenSpinning] = useState(true); // o link abre girando 360°
+
+  // Envio para o cliente: idle | working | done | error
+  const [share, setShare] = useState({ status: "idle" });
+  const [changes, setChanges] = useState(0); // conta as alterações, para saber se o link ficou velho
+  const touch = useCallback(() => setChanges((count) => count + 1), []);
+
+  async function publish() {
+    if (share.status === "working") return;
+    // Só vão as artes das partes que existem no modelo atual.
+    const usedArts = Object.fromEntries(
+      Object.entries(arts).filter(([part]) => partsInfo.parts.includes(part)),
+    );
+    const payload = { name, design, view: controls.view, spinning: openSpinning, arts: usedArts };
+    const at = changes;
+
+    if (!cloudReady) {
+      setShare({ status: "done", url: buildClientLink(payload), withArts: false, at });
+      return;
     }
-    if (settings.spinning !== undefined) setSpinning(settings.spinning);
-    if (settings.gender) setGender(settings.gender);
-    if (settings.bgBlur !== undefined) setBgBlur(settings.bgBlur);
-    if (settings.roughness !== undefined) setRoughness(settings.roughness);
-    if (settings.metalness !== undefined) setMetalness(settings.metalness);
-    if (settings.texture !== undefined) setTexture(settings.texture);
-    if (settings.shirtStyle) setShirtStyle(settings.shirtStyle);
-    if (settings.bgColor) setBgColor(settings.bgColor);
-    if (settings.showHanger !== undefined) setShowHanger(settings.showHanger);
-    if (settings.paintHanger !== undefined) setPaintHanger(settings.paintHanger);
+
+    setShare({ status: "working", done: 0, total: Object.keys(usedArts).length + 1 });
+    try {
+      const id = await publishMockup(payload, (done, total) =>
+        setShare({ status: "working", done, total }),
+      );
+      setShare({
+        status: "done",
+        url: buildCloudLink(id),
+        withArts: true,
+        artCount: Object.keys(usedArts).length,
+        at,
+      });
+      showToast("Link pronto para enviar.", "success");
+    } catch (error) {
+      console.error("Falha ao publicar o mockup:", error);
+      setShare({ status: "error", message: error.message });
+    }
+  }
+
+  const actions = {
+    rename(value) {
+      setName(value);
+      touch();
+    },
+    updateDesign(patch) {
+      setDesign((current) => ({ ...current, ...patch }));
+      touch();
+    },
+    setArt(part, art) {
+      setArts((current) => {
+        const next = { ...current };
+        if (art) next[part] = art;
+        else delete next[part];
+        return next;
+      });
+      touch();
+    },
+    adjustArt(part, patch) {
+      setArts((current) =>
+        current[part] ? { ...current, [part]: { ...current[part], ...patch } } : current,
+      );
+      touch();
+    },
+    setOpenSpinning(value) {
+      setOpenSpinning(value);
+      touch();
+    },
+    publish,
+    async copyLink(url) {
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("Link copiado.", "success");
+      } catch {
+        showToast("Não foi possível copiar. Selecione o link e copie.", "error");
+      }
+    },
+    async shareLink(url) {
+      if (!navigator.share) return actions.copyLink(url);
+      try {
+        await navigator.share({ title: `${name || "Mockup 3D"} — ${COMPANY.name}`, url });
+      } catch (error) {
+        if (error.name !== "AbortError") actions.copyLink(url);
+      }
+      return undefined;
+    },
+    toast: showToast,
+    download() {
+      const dataUrl = controls.viewerRef.current?.capture();
+      if (!dataUrl) return showToast("A imagem ainda não está pronta.", "error");
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = `${slug(name)}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return undefined;
+    },
   };
 
   return (
-    <div className={`app-shell${isClientView ? " client-view-only" : ""}`}>
-      {!loaded && <Loader onLoaded={() => setLoaded(true)} />}
-      <div className="scenes">
-        {!isClientView && (
-          <button
-            title="Baixar imagem do mockup"
-            aria-label="Baixar imagem do mockup"
-            className="icon-screenshot"
-            onClick={handleScreenshot}
-          >
-            <i className="fa fa-download"></i>
-          </button>
-        )}
-        <div className="viewPort" style={backgroundStyle(bgColor, bgBlur)}>
-          <div className="bg-blobs" aria-hidden="true">
-            <span className="bg-blob bg-blob-light" />
-            <span className="bg-blob bg-blob-dark" />
-          </div>
-          <Canvas
-            style={{
-              width: "100%",
-              height: "100%",
-            }}
-            shadows
-            gl={{
-              toneMapping: THREE.ACESFilmicToneMapping,
-              toneMappingExposure: 1.5,
-              outputColorSpace: THREE.SRGBColorSpace,
-              shadowMap: { type: THREE.PCFSoftShadowMap },
-              antialias: true,
-              alpha: true,
-              preserveDrawingBuffer: true, // Important for screenshots
-            }}
-            camera={{
-              fov: 50,
-            }}
-          >
-            <ScreenshotHandler screenshotRef={takeScreenshotRef} bgColor={bgColor} />
-            <OrbitControls />
-            <ambientLight intensity={0.5} />
-            <directionalLight position={[10, 10, 5]} intensity={1} castShadow />
-            <TShirtModel
-              color={DEFAULT_SHIRT_COLOR}
-              trimColor={DEFAULT_TRIM_COLOR}
-              gender={gender}
-              spinning={spinning}
-              roughness={roughness}
-              metalness={metalness}
-              texture={texture}
-              cameraPosition={cameraPosition}
-              shirtStyle={shirtStyle}
-              partArts={partArts}
-              showHanger={showHanger}
-              paintHanger={paintHanger}
-              onPartsReady={handlePartsReady}
-            />
-          </Canvas>
-        </div>
-      </div>
-      {!isClientView && (
-        <>
-          <Html
-            onSettingsChange={updateModelSettings}
-            onShare={createClientLink}
-            shirtStyle={shirtStyle}
-            gender={gender}
-            cameraPosition={cameraPosition}
-            spinning={spinning}
-            bgColor={bgColor}
-            bgBlur={bgBlur}
-            parts={partsInfo.parts}
-            hasHanger={partsInfo.hasHanger}
-            partArts={partArts}
-            onPartArtChange={updatePartArt}
-            showHanger={showHanger}
-            paintHanger={paintHanger}
-          />
-          <div className="footer">
-            <button
-              ref={contactTriggerRef}
-              type="button"
-              className="contact-trigger"
-              onClick={() => setContactOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={contactOpen}
-            >
-              Contato
-            </button>
-          </div>
-        </>
-      )}
-      {!isClientView && contactOpen && (
-        <div
-          className="contact-overlay"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setContactOpen(false);
-          }}
+    <div className={`app app-editor${presenting ? " is-presenting" : ""}`}>
+      <Editor
+        name={name}
+        design={design}
+        arts={arts}
+        partsInfo={partsInfo}
+        share={share}
+        shareStale={share.status === "done" && share.at !== changes}
+        openSpinning={openSpinning}
+        cloudReady={cloudReady}
+        controls={controls}
+        presenting={presenting}
+        onPresent={togglePresenting}
+        actions={actions}
+      >
+        <Viewer
+          ref={controls.viewerRef}
+          gender={design.gender}
+          shirtStyle={design.style}
+          colors={design.colors}
+          partArts={arts}
+          bg={design.bg}
+          lighting={design.lighting}
+          view={controls.view}
+          viewNonce={controls.viewNonce}
+          spinning={controls.spinning}
+          onReady={setPartsInfo}
+          onInteract={controls.onInteract}
         >
-          <section
-            className="contact-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="contact-title"
-          >
-            <button
-              ref={contactCloseRef}
-              type="button"
-              className="contact-close"
-              onClick={() => setContactOpen(false)}
-              aria-label="Fechar contato"
-            >
-              &times;
-            </button>
-            <h2 id="contact-title">Entre em contato</h2>
-            <a
-              className="contact-option"
-              href="https://wa.me/5593984102544"
-              target="_blank"
-              rel="noreferrer"
-            >
-              <i className="fab fa-whatsapp" aria-hidden="true"></i>
-              <span>WhatsApp</span>
-              <span className="contact-detail">+55 93 98410-2544</span>
-            </a>
-            <a
-              className="contact-option"
-              href="mailto:luckfrost100@gmail.com"
-            >
-              <i className="fa fa-envelope" aria-hidden="true"></i>
-              <span>E-mail</span>
-              <span className="contact-detail">luckfrost100@gmail.com</span>
-            </a>
-          </section>
-        </div>
-      )}
+          <ViewBar
+            view={controls.view}
+            viewActive={controls.viewActive}
+            spinning={controls.spinning}
+            presenting={presenting}
+            onView={controls.setView}
+            onSpin={controls.toggleSpin}
+            onZoom={controls.zoom}
+            onReset={controls.reset}
+            onPresent={togglePresenting}
+          />
+        </Viewer>
+      </Editor>
+      <Toast toast={toast} />
     </div>
   );
+}
+
+/* ----------------------------- Página do cliente ----------------------------- */
+
+const THUMB_ANGLES = ["front", "back", "left", "right"];
+const NO_ARTS = {};
+
+function ClientMockup({ mockup, remoteArts }) {
+  const controls = useViewControls(mockup.view, mockup.spinning);
+  const [presenting, togglePresenting] = usePresenting();
+  const [arts, setArts] = useState(NO_ARTS);
+  const [modelReady, setModelReady] = useState(false);
+  const [thumbs, setThumbs] = useState({});
+  const { design } = mockup;
+  const { viewerRef, setSpinning, onInteract } = controls;
+
+  useEffect(() => {
+    document.title = `${mockup.name || "Mockup 3D"} — ${COMPANY.name}`;
+  }, [mockup.name]);
+
+  // As artes entram uma a uma, conforme chegam: a camisa aparece antes delas.
+  useEffect(() => {
+    let active = true;
+    Object.entries(remoteArts || {}).forEach(([part, remote]) => {
+      loadRemoteArt(remote)
+        .then((art) => active && setArts((current) => ({ ...current, [part]: art })))
+        .catch(() => console.warn(`Não foi possível carregar a arte de ${part}.`));
+    });
+    return () => {
+      active = false;
+    };
+  }, [remoteArts]);
+
+  // Miniaturas de frente, costas e laterais, refeitas quando uma arte chega.
+  useEffect(() => {
+    if (!modelReady) return undefined;
+    const timer = setTimeout(() => {
+      setThumbs(viewerRef.current?.captureAngles(THUMB_ANGLES) ?? {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [modelReady, arts, viewerRef]);
+
+  // O giro automático para assim que a pessoa toca na camisa.
+  const handleInteract = useCallback(() => {
+    setSpinning(false);
+    onInteract();
+  }, [setSpinning, onInteract]);
+
+  return (
+    <div className={`app app-client${presenting ? " is-presenting" : ""}`}>
+      <ClientView name={mockup.name} design={design}>
+        <Viewer
+          ref={viewerRef}
+          gender={design.gender}
+          shirtStyle={design.style}
+          colors={design.colors}
+          partArts={arts}
+          bg={design.bg}
+          lighting={design.lighting}
+          view={controls.view}
+          viewNonce={controls.viewNonce}
+          spinning={controls.spinning}
+          onReady={() => setModelReady(true)}
+          onInteract={handleInteract}
+        >
+          <ViewBar
+            view={controls.view}
+            viewActive={controls.viewActive}
+            spinning={controls.spinning}
+            presenting={presenting}
+            thumbs={thumbs}
+            onView={controls.setView}
+            onSpin={controls.toggleSpin}
+            onZoom={controls.zoom}
+            onReset={controls.reset}
+            onPresent={togglePresenting}
+          />
+        </Viewer>
+      </ClientView>
+    </div>
+  );
+}
+
+/** Busca no servidor o mockup de um link curto (?m=...). */
+function CloudClient({ id }) {
+  const [state, setState] = useState({ status: "loading" });
+
+  useEffect(() => {
+    let active = true;
+    fetchMockup(id)
+      .then((raw) => {
+        if (active) setState({ status: "ready", mockup: normalizeMockup(raw), arts: raw.arts });
+      })
+      .catch((error) => active && setState({ status: "error", reason: error.message }));
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  if (state.status === "ready") {
+    return <ClientMockup mockup={state.mockup} remoteArts={state.arts} />;
+  }
+  return (
+    <div className="app app-client">
+      <ClientView status={state.status} reason={state.reason} />
+    </div>
+  );
+}
+
+export default function App() {
+  const [client] = useState(parseClientLink);
+  if (!client) return <EditorApp />;
+  if (client.cloudId) return <CloudClient id={client.cloudId} />;
+  return <ClientMockup mockup={client.mockup} />;
 }
