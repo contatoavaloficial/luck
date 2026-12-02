@@ -6,6 +6,7 @@ import { downloadBlob, makePdf, makeZip } from "./files.js";
 import {
   DEFAULT_SIZE,
   SIZES,
+  clearTyped,
   getMeasure,
   getTyped,
   loadLocalMeasurements,
@@ -95,7 +96,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
     () =>
       pieces.map((piece) => {
         const art = piece.kind === "art" ? arts[piece.part] || null : null;
-        const measure = getMeasure(local, key, size, piece.id);
+        const measure = getMeasure(local, key, size, piece);
         const warnings = [];
         if (measure && aspectMismatch(piece, measure) > MISMATCH_LIMIT) {
           warnings.push(
@@ -113,7 +114,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
           art,
           color: design.colors[piece.colorKey] || design.colors.Frente,
           measure,
-          typed: getTyped(local, key, size, piece.id),
+          typed: getTyped(local, key, size, piece),
           selected: !skipped.has(piece.id),
           warnings,
         };
@@ -144,12 +145,28 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
     blocker = `Faltam medidas de: ${missing.map((row) => row.piece.label).join(", ")}. Cadastre ou desmarque essas peças.`;
   }
 
-  function typeMeasure(pieceId, index, value) {
+  // Há medidas de teste (tabelas de lojas) entre as peças selecionadas?
+  const usesTest = selected.some((row) => row.measure?.source === "test");
+  const hasTyped = Boolean(local[key]?.[size]);
+
+  function typeMeasure(piece, index, value) {
     setLocal((current) => {
-      const next = setTyped(current, key, size, pieceId, index, value);
+      const next = setTyped(current, key, size, piece, index, value);
       saveLocalMeasurements(next);
       return next;
     });
+  }
+
+  function restoreMeasures() {
+    setLocal((current) => {
+      const next = clearTyped(current, key, size);
+      saveLocalMeasurements(next);
+      return next;
+    });
+  }
+
+  function skipMissing() {
+    setSkipped((current) => new Set([...current, ...missing.map((row) => row.piece.id)]));
   }
 
   function toggle(pieceId) {
@@ -182,7 +199,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
 
   function previewMap() {
     try {
-      const map = buildMap({ ...meta(), items: mapItems(selected.filter((row) => row.measure)) });
+      const map = buildMap({ ...meta(), test: usesTest, items: mapItems(selected.filter((row) => row.measure)) });
       setLightbox({ title: `Mapa técnico · escala 1:${map.scale}`, src: map.canvas.toDataURL("image/jpeg", 0.85) });
     } catch (problem) {
       onToast(problem.message, "error");
@@ -233,7 +250,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
       const info = meta();
 
       await step("Montando o mapa técnico…");
-      const map = buildMap({ ...info, items });
+      const map = buildMap({ ...info, items, test: usesTest });
       const mapJpg = await canvasToJpeg(map.canvas, 300);
       const mapPage = {
         jpeg: mapJpg,
@@ -263,6 +280,11 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
         "Esquerda e direita consideram a camisa vista de frente.",
         `Medidas cadastradas para o tamanho ${size}. Sangria e margem de costura não são acrescentadas: confira com o molde antes de produzir.`,
       ];
+      if (usesTest) {
+        notes.unshift(
+          "ATENÇÃO: este pacote usa MEDIDAS DE TESTE, tiradas de tabelas de peça pronta de lojas na internet. Não são as medidas do molde desta malharia: não usar em produção.",
+        );
+      }
       if (items.some((item) => item.png)) {
         notes.push("Os arquivos PNG trazem só a arte, com fundo transparente, na mesma posição e no mesmo tamanho do JPG.");
       }
@@ -272,7 +294,16 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
       if (left.length) notes.push(`Peças não incluídas neste pacote: ${left.map((row) => row.piece.label).join(", ")}.`);
 
       const listed = [...files, { name: "MAPA_TECNICO.pdf" }, { name: "FICHA_TECNICA.pdf" }];
-      const sheet = buildSheet({ ...info, items, files: listed, mockups, dpi: usedDpi, mapScale: map.scale, notes });
+      const sheet = buildSheet({
+        ...info,
+        items,
+        files: listed,
+        mockups,
+        dpi: usedDpi,
+        mapScale: map.scale,
+        notes,
+        test: usesTest,
+      });
       const sheetPage = {
         jpeg: await canvasToJpeg(sheet.canvas, 200),
         widthPx: sheet.canvas.width,
@@ -288,7 +319,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
       });
 
       await step("Compactando o pacote…");
-      const folder = `PRODUCAO_${fileSlug(name)}_${size}`;
+      const folder = `PRODUCAO_${usesTest ? "TESTE_" : ""}${fileSlug(name)}_${size}`;
       const zip = await makeZip(files.map((file) => ({ name: `${folder}/${file.name}`, blob: file.blob })));
       downloadBlob(zip, `${folder}.zip`);
       setResult({ folder, zip, files, dpi: usedDpi });
@@ -310,6 +341,16 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
             Cada peça sai num arquivo próprio, em tamanho real, redesenhada a partir da arte original.
           </p>
         </header>
+        {rows.some((row) => row.measure?.source === "test") && (
+          <p className="notice notice-test">
+            <i className="fa-solid fa-flask" aria-hidden="true" />
+            <span>
+              <strong>Medidas de teste carregadas.</strong> Vêm de tabelas de peça pronta de lojas na
+              internet, só para experimentar. Não são do seu molde: não use em produção. Digite as suas
+              medidas por cima para substituir.
+            </span>
+          </p>
+        )}
         <div className="prod-meta">
           <span>
             <i className="fa-solid fa-shirt" aria-hidden="true" /> {styleLabel} · {audience}
@@ -347,6 +388,11 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
           <p>Digite a largura e a altura reais de cada peça (o retângulo que envolve o molde).</p>
         </header>
 
+        {hasTyped && (
+          <button type="button" className="btn btn-small" onClick={restoreMeasures}>
+            <i className="fa-solid fa-rotate-left" aria-hidden="true" /> Apagar o que digitei no tamanho {size}
+          </button>
+        )}
         {pieces.length === 0 ? (
           <p className="muted">Carregando as peças do modelo…</p>
         ) : (
@@ -403,19 +449,24 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
                       id={`${inputId}-w`}
                       label="Largura"
                       value={row.typed[0]}
-                      onChange={(value) => typeMeasure(piece.id, 0, value)}
+                      onChange={(value) => typeMeasure(piece, 0, value)}
                     />
                     <CmInput
                       id={`${inputId}-h`}
                       label="Altura"
                       value={row.typed[1]}
-                      onChange={(value) => typeMeasure(piece.id, 1, value)}
+                      onChange={(value) => typeMeasure(piece, 1, value)}
                     />
                   </div>
 
                   {measure ? (
                     <p className="prod-info">
                       {formatSize(measure)} = {cmToPx(measure.w, dpi)} × {cmToPx(measure.h, dpi)} px em {dpi} DPI
+                      {measure.source === "test" && (
+                        <span className="test-tag">
+                          Teste{measure.derived ? " · largura pela proporção do modelo 3D" : ""}
+                        </span>
+                      )}
                     </p>
                   ) : (
                     <p className="notice notice-warn">
@@ -492,6 +543,11 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
             <i className="fa-solid fa-lock" aria-hidden="true" />
             {blocker}
           </p>
+        )}
+        {missing.length > 0 && !busy && (
+          <button type="button" className="btn btn-small" onClick={skipMissing}>
+            <i className="fa-solid fa-square-minus" aria-hidden="true" /> Desmarcar as peças sem medida
+          </button>
         )}
         {error && (
           <p className="notice notice-error" role="alert">

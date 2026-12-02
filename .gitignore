@@ -26,3 +26,8 @@ dist-ssr
 # Backups e configurações locais (não publicar)
 backp/
 .claude/
+
+# Comercial: vídeos renderizados e dependências do script (arquivos grandes)
+publicidade-luck/renders/
+publicidade-luck/final/
+publicidade-luck/scenes/

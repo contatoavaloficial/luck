@@ -370,7 +370,21 @@ function dimensionLine(ctx, x1, y1, x2, y2, label, vertical) {
  * Mapa técnico: todas as peças lado a lado, na mesma escala, com medidas e identificação.
  * items: [{ piece, art, color, measure, fileName, px: [w, h], dpi }]
  */
-export function buildMap({ title, model, size, date, items }) {
+/** Faixa vermelha que identifica um material feito com medidas de teste. */
+function testBanner(ctx, x, y, width, height) {
+  ctx.fillStyle = "#d92d2d";
+  roundRect(ctx, x, y, width, height, height * 0.22);
+  ctx.fill();
+  text(ctx, "MEDIDAS DE TESTE — NÃO USAR EM PRODUÇÃO", x + width / 2, y + height * 0.68, {
+    size: height * 0.5,
+    weight: 800,
+    color: "#fff",
+    align: "center",
+    spacing: height * 0.04,
+  });
+}
+
+export function buildMap({ title, model, size, date, items, test }) {
   const surface = makeCanvas(MAP.width, MAP.height);
   if (!surface) throw new Error("Não foi possível montar o mapa técnico neste aparelho.");
   const { canvas, ctx } = surface;
@@ -392,7 +406,9 @@ export function buildMap({ title, model, size, date, items }) {
   ctx.fillRect(margin, 300, MAP.width - margin * 2, 4);
 
   // Peças na mesma escala
-  const area = { x: margin, y: 370, width: MAP.width - margin * 2, height: MAP.height - 370 - 170 };
+  const top = test ? 450 : 370;
+  if (test) testBanner(ctx, margin, 326, MAP.width - margin * 2, 76);
+  const area = { x: margin, y: top, width: MAP.width - margin * 2, height: MAP.height - top - 170 };
   const fullScale = MAP.dpi / INCH_CM; // pixels por cm em 1:1
   let scale = MAP_SCALES[MAP_SCALES.length - 1];
   let layout = layoutMap(items, fullScale / scale, area);
@@ -487,7 +503,20 @@ const SHEET = { width: 1654, height: 2339 }; // A4 em pé a 200 DPI
  * Página 1 da ficha técnica: cabeçalho, mockup, informações técnicas,
  * tabela de peças e arquivos, e observações de produção.
  */
-export function buildSheet({ title, model, audience, size, date, items, files, mockups, dpi, mapScale, notes }) {
+export function buildSheet({
+  title,
+  model,
+  audience,
+  size,
+  date,
+  items,
+  files,
+  mockups,
+  dpi,
+  mapScale,
+  notes,
+  test,
+}) {
   const surface = makeCanvas(SHEET.width, SHEET.height);
   if (!surface) throw new Error("Não foi possível montar a ficha técnica neste aparelho.");
   const { canvas, ctx } = surface;
@@ -506,6 +535,10 @@ export function buildSheet({ title, model, audience, size, date, items, files, m
 
   // Dados do projeto
   let y = 270;
+  if (test) {
+    testBanner(ctx, m, 226, width, 50);
+    y += 56;
+  }
   text(ctx, "PROJETO", m, y, { size: 19, weight: 700, color: GREY, spacing: 2 });
   text(ctx, fitText(ctx, title, width, { size: 46, weight: 800 }), m, y + 54, { size: 46, weight: 800 });
   y += 110;

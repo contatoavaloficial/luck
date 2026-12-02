@@ -72,6 +72,16 @@ O modelo 3D não está em escala real, então **as medidas em centímetros não 
 - Para valer em todos os aparelhos, preencha a tabela `OFFICIAL_MEASUREMENTS` em [`src/production/measurements.js`](src/production/measurements.js).
 - Peça sem medida não é exportada, e o botão de gerar fica bloqueado até cadastrar ou desmarcar a peça.
 
+#### Medidas de teste
+
+Para experimentar o sistema antes de ter a tabela da malharia, há um conjunto de **medidas de teste** em `TEST_MEASUREMENTS` (mesmo arquivo). São medidas de peça pronta publicadas por lojas na internet (largura × comprimento e, em alguns casos, comprimento da manga), não do molde. Quando elas estão em uso:
+
+- a tela mostra um aviso vermelho e marca cada peça com "Teste";
+- o mapa técnico e a ficha saem com a faixa "MEDIDAS DE TESTE — NÃO USAR EM PRODUÇÃO";
+- a pasta do pacote se chama `PRODUCAO_TESTE_…`.
+
+Gola, vistas, barras e vieses não têm medida publicada e ficam sem cadastro. Digitar uma medida por cima, ou preencher a tabela oficial, substitui a de teste. Para desligar tudo, troque `USE_TEST_MEASUREMENTS` para `false`.
+
 A tela também avisa quando a proporção digitada difere da peça do modelo 3D e quando a arte fica com poucos DPI no tamanho real.
 
 ### O que vem no pacote
