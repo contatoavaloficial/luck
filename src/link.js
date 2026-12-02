@@ -29,6 +29,20 @@ function baseUrl() {
   return url;
 }
 
+/** Link de aprovação de um pedido: leva só o código secreto (?p=...). */
+export function buildApprovalLink(token) {
+  const url = baseUrl();
+  url.searchParams.set("p", token);
+  return url.toString();
+}
+
+/** Endereço de um pedido no Painel de Aprovações (usado nos avisos à gráfica). */
+export function buildPanelLink(orderId) {
+  const url = baseUrl();
+  url.hash = `#/aprovacoes/${orderId}`;
+  return url.toString();
+}
+
 export function buildCloudLink(id) {
   const url = baseUrl();
   url.searchParams.set("m", id);
@@ -94,13 +108,15 @@ export function buildClientLink({ name, design, view, spinning }) {
 
 /**
  * Lê o endereço atual.
- * - null: é o editor.
- * - { cloudId }: mockup publicado no Supabase.
+ * - null: é a área da gráfica (editor e painel).
+ * - { approvalToken }: página de aprovação de um pedido.
+ * - { cloudId }: link de apresentação publicado no Supabase.
  * - { mockup }: link com tudo nos parâmetros (inclui os links antigos:
  *   color, trimColor, shirt=classic...).
  */
 export function parseClientLink() {
   const p = new URLSearchParams(window.location.search);
+  if (p.get("p")) return { approvalToken: p.get("p") };
   if (p.get("m")) return { cloudId: p.get("m") };
   if (p.get("view") !== "client") return null;
 

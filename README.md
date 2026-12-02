@@ -1,16 +1,16 @@
 # LUCK — Seu Estilo!
 
-Mockup 3D de camisas para malharias e gráficas. A malharia aplica as artes prontas num modelo 3D e manda um link para o cliente ver e aprovar.
+Mockup 3D de camisas para malharias e gráficas. A gráfica aplica as artes prontas num modelo 3D, envia o projeto para o cliente aprovar e acompanha as respostas num painel.
 
 ## Como funciona
 
-1. A malharia abre o editor e escolhe o modelo da camisa.
-2. Envia as artes prontas, uma para cada parte.
-3. Ajusta cores e posição quando precisar.
-4. Gera um link e manda para o cliente (WhatsApp, por exemplo).
-5. O cliente abre o link, vê o mockup em 3D e aprova ou pede ajuste.
+1. A gráfica entra com a conta dela, abre o editor e escolhe o modelo da camisa.
+2. Envia as artes prontas, uma para cada parte, e ajusta cores e posição.
+3. Clica em **Enviar para aprovação**, informa o cliente e o nome do projeto, e manda o link gerado.
+4. O cliente abre o link (sem conta), vê o projeto em 3D e **aprova** ou **solicita alteração** no próprio site.
+5. A gráfica acompanha tudo no **Painel de Aprovações**. Se algo mudar, envia uma nova versão pelo mesmo link.
 
-O LUCK não é um editor de desenho: ele só aplica artes prontas no mockup.
+O LUCK não é um editor de desenho nem um sistema de produção: ele aplica artes prontas no mockup e controla a aprovação delas.
 
 ## Editor
 
@@ -25,28 +25,80 @@ O painel tem seis seções:
 - **Cores** — combinações prontas (Azul esportivo, Preto e dourado, Vermelho esportivo, Branco e azul, Preto e branco) e a cor de cada parte, incluindo gola e acabamentos.
 - **Visualização** — ângulos da câmera, Girar 360°, Centralizar, iluminação (Estúdio, Suave, Contraste), fundo com desfoque, tela cheia e baixar imagem.
 - **Produção** — arquivos para a gráfica: cada peça em tamanho real, mapa técnico e ficha em PDF (veja abaixo).
-- **Enviar** — nome do mockup, opção de abrir girando, e o botão que gera o link do cliente (com atalho para mandar pelo WhatsApp).
+- **Enviar** — nome do mockup, opção de abrir girando, o envio para aprovação e o link de apresentação.
 
 No celular, o visualizador fica em destaque e as seções abrem numa gaveta na parte de baixo.
 
-O editor não salva projetos: ao recarregar a página, o mockup em edição é perdido. O que fica guardado é o que foi publicado ao gerar o link.
+O editor não guarda rascunhos: ao recarregar a página, o mockup em edição é perdido. O que fica guardado é o que foi enviado. Um pedido já enviado pode ser aberto de novo no editor pelo painel (**Criar nova versão**).
 
-## Link do cliente
+## Aprovação de pedidos
 
-Ao clicar em **Gerar link**, as artes e a configuração são enviadas para o Supabase e o site devolve um link curto, do tipo `…/?m=abc123`.
+### Enviar para aprovação
 
-- Cada link é uma "foto" do mockup naquele momento. Se algo mudar, é preciso gerar um link novo (o editor avisa).
-- O site só consegue **enviar** arquivos novos; não altera nem apaga. Para apagar mockups antigos, use o painel do Supabase (Storage > `mockups`).
+O botão **Enviar para aprovação** pede o nome do cliente, o nome do projeto ou encomenda, uma descrição (o cliente vê) e observações internas (só a gráfica vê). Ao confirmar, o site:
 
-A página do cliente é só de apresentação e aprovação:
+- envia as artes: a cópia leve usada no 3D e o arquivo original, para impressão;
+- cria o pedido com a **versão 01** e a imagem do mockup;
+- gera o link de aprovação, do tipo `…/?p=código`, com um código secreto difícil de adivinhar.
 
-- a camisa em 3D, abrindo com um giro que para ao tocar;
-- miniaturas reais de Frente, Costas e laterais;
-- zoom, centralizar e tela cheia;
-- **Aprovar mockup** e **Pedir ajuste**, que abrem o WhatsApp da malharia com a mensagem pronta;
-- lembrete para conferir textos, nomes e números antes de aprovar.
+Com um pedido ligado ao editor, o botão passa a ser **Enviar nova versão**. Arte que não mudou não é enviada de novo.
 
-Links antigos (com tudo no endereço, sem artes) continuam abrindo.
+### Página do cliente
+
+O cliente abre o link sem criar conta e vê só o projeto dele:
+
+- a camisa em 3D, com giro, miniaturas dos lados, zoom e tela cheia;
+- nome do projeto, cliente, versão e descrição;
+- **Aprovar projeto** (com confirmação e o nome de quem aprova) e **Solicitar alteração** (com o texto do que mudar).
+
+A resposta é registrada no site. O WhatsApp não é usado para aprovar.
+
+### Versões
+
+- Uma versão nunca é alterada. Mudou algo, a gráfica envia a versão seguinte e o pedido volta para **pendente**.
+- Cada versão aceita uma única resposta. Repetir o clique, ou abrir o link em vários aparelhos, devolve a resposta já registrada.
+- A aprovação de uma versão antiga não vale para a nova. Se o cliente estiver com a página aberta numa versão antiga, o site mostra a nova antes de aceitar a resposta.
+
+### Painel de Aprovações
+
+Área separada do editor (botão **Aprovações** no topo):
+
+- indicadores: total, aguardando aprovação, aprovados, alterações solicitadas e cancelados;
+- lista com imagem, projeto, cliente, modelo, datas, versão e situação;
+- pesquisa e filtros por situação, cliente, projeto e data de criação;
+- atualização automática a cada 30 segundos.
+
+Dentro de cada pedido: visualizar em 3D qualquer versão, copiar ou reenviar o link, revogar o link e gerar um novo, editar as informações, criar nova versão, cancelar e reabrir, excluir, ver a resposta do cliente, o histórico completo e baixar o mockup e as artes de cada versão.
+
+As situações são só quatro: pendente, aprovado, alteração solicitada e cancelado.
+
+### Excluir um pedido
+
+**Excluir pedido** (nos detalhes do pedido) serve para limpar o painel de testes e envios errados. É diferente de cancelar:
+
+| | Cancelar | Excluir |
+| --- | --- | --- |
+| Pedido no painel | Continua, como cancelado | Some |
+| Link do cliente | Mostra "pedido cancelado" | Deixa de existir |
+| Artes, versões, respostas e histórico | Continuam guardados | São apagados |
+| Dá para voltar atrás | Sim (Reabrir pedido) | Não |
+
+- A dona da gráfica exclui qualquer pedido; quem é da equipe, só os que enviou.
+- Se o pedido tem uma versão aprovada, o site avisa antes que o registro da aprovação também será apagado.
+- Os arquivos são apagados logo depois do pedido. Se a internet cair no meio, o painel termina a limpeza na próxima vez que abrir.
+- Quem já tinha aberto o endereço direto de uma imagem pode continuar vendo a cópia guardada pelo navegador por até 1 hora.
+- Fica um registro interno mínimo (nome do projeto e do cliente, quem excluiu e quando), sem as artes.
+
+### Link de apresentação
+
+O antigo "Gerar link" continua na aba Enviar como **link de apresentação** (`…/?m=abc123`): mostra só o 3D, sem aprovação. Serve para uma prévia ou um orçamento. Links antigos (com tudo no endereço, sem artes) continuam abrindo.
+
+### O que ainda falta
+
+- aviso automático no WhatsApp da gráfica (as respostas já entram numa fila no banco, uma por versão);
+- pacote técnico (ficha, mapa e peças) guardado em cada versão;
+- medidas das peças guardadas na conta da gráfica, e não só no navegador;
+- telas para a dona da gráfica convidar a equipe e ajustar o WhatsApp.
 
 ## Arquivos para produção
 
@@ -109,7 +161,7 @@ PRODUCAO_<NOME>_<TAMANHO>/
 Precisa ser feito uma vez.
 
 1. Crie um projeto em [supabase.com](https://supabase.com) (o plano gratuito serve).
-2. No painel, abra **SQL Editor**, cole o conteúdo de [`supabase/setup.sql`](supabase/setup.sql) e clique em **Run**. Isso cria o bucket público `mockups` e a regra que permite o envio.
+2. No painel, abra **SQL Editor**, cole o conteúdo de [`supabase/setup.sql`](supabase/setup.sql) e clique em **Run**. Isso cria as tabelas (gráficas, pedidos, versões, histórico e notificações), as regras de acesso e as pastas de arquivos. Pode rodar de novo sempre que o arquivo mudar: não apaga dados.
 3. Em **Project Settings > API**, copie a **Project URL** e a chave pública (**anon public** ou **Publishable key**).
 4. Na pasta do projeto, copie `.env.example` para `.env.local` e preencha:
 
@@ -118,14 +170,58 @@ Precisa ser feito uma vez.
    VITE_SUPABASE_ANON_KEY=sua-chave-publica
    ```
 
-5. Reinicie o `npm run dev` (ou gere o build de novo).
+5. Em **Authentication > Users > Add user**, crie a conta da gráfica com um e-mail que esteja na lista de convites (o primeiro fica no fim do `setup.sql`) e marque **Auto Confirm User**.
+6. Em **Authentication > Sign In / Providers**, desligue **Allow new users to sign up**.
+7. Reinicie o `npm run dev` (ou gere o build de novo).
 
 Notas:
 
 - Use só a chave **pública**. A chave `service_role` (secreta) nunca deve ir para o site.
 - O `.env.local` não vai para o GitHub. No serviço onde o site for publicado, cadastre as mesmas duas variáveis.
-- Como o envio não exige login, qualquer pessoa com a chave pública consegue enviar arquivos para o bucket. O `setup.sql` limita a 10 MB por arquivo e só imagens/JSON. Para restringir a quem tem conta, o próximo passo é adicionar login ao editor.
-- Sem o Supabase configurado, o site continua funcionando, mas o link vai sem as artes.
+- O editor pede e-mail e senha. A página do cliente continua aberta para quem tem o link. Quem garante a proteção são as regras do `setup.sql`, conferidas no servidor: cada gráfica só enxerga e altera os próprios dados.
+- Só entra quem tem convite. Para liberar outra gráfica, acrescente o e-mail e o nome dela na tabela `shop_invites` (há um exemplo no fim do `setup.sql`).
+- Para trocar a senha ou bloquear uma conta, use **Authentication > Users** no painel.
+- Sem o Supabase configurado, o editor abre sem login e o link vai sem as artes.
+
+## Banco de dados
+
+Tudo o que precisa ser confiável é decidido no servidor, pelas funções do [`supabase/setup.sql`](supabase/setup.sql). O site não escreve nas tabelas: só chama essas funções.
+
+| Tabela | Guarda |
+| --- | --- |
+| `shops`, `shop_members`, `shop_invites` | Gráficas, quem pode entrar em cada uma e os convites |
+| `orders` | Pedidos de aprovação: projeto, cliente, situação e o código do link |
+| `order_versions` | Cada versão enviada, com as artes, a resposta do cliente e os arquivos técnicos |
+| `order_events` | Histórico de tudo o que aconteceu no pedido |
+| `notifications` | Fila de avisos para o WhatsApp da gráfica (no máximo um por versão) |
+| `order_deletions` | Registro dos pedidos excluídos e fila de limpeza dos arquivos deles |
+
+Regras principais:
+
+- Situações do pedido: pendente, aprovado, alteração solicitada e cancelado. Não há etapas de produção.
+- Uma versão nunca é alterada. Mudou a arte, cria-se a versão seguinte, e o pedido volta para pendente.
+- Cada versão aceita uma única resposta do cliente. Repetir o clique devolve a resposta já registrada, sem novo aviso.
+- A aprovação de uma versão antiga não vale para a nova.
+- O link do cliente pode ser revogado ou trocado pela gráfica.
+- Nada é apagado sozinho. Arquivos só podem ser apagados depois que a gráfica exclui o pedido deles; os de pedidos ativos são intocáveis.
+
+Para testar as regras num banco local, sem tocar no Supabase:
+
+```
+npm run test:db
+```
+
+### Ambiente de testes local
+
+Para experimentar o site inteiro (login, envio, página do cliente e painel) sem mexer no Supabase de verdade:
+
+```
+npm run test:local
+```
+
+Abre em `http://localhost:5180`, ligado a uma imitação do Supabase que roda no próprio computador, com as mesmas regras do `setup.sql`. As contas de teste e a senha estão em [`supabase/tests/servidor-local.mjs`](supabase/tests/servidor-local.mjs). Tudo some ao desligar.
+
+Para ver a página como um cliente sem login, abra o link de aprovação trocando `localhost` por `127.0.0.1`. No mesmo navegador em que a gráfica está logada, o link abre como **Prévia da gráfica** e a visita não entra no histórico.
 
 ## Como rodar no computador
 
@@ -193,12 +289,21 @@ node scripts/strip-glb.cjs "arquivo-original.glb" "public/models/masc/polo.glb"
 src/
 ├── App.jsx           # Estado do mockup, publicação e as duas telas (editor e cliente)
 ├── Editor.jsx        # Painel do editor com as seis seções
-├── ClientView.jsx    # Página pública do cliente (apresentação e aprovação)
+├── SendDialog.jsx    # Janela "Enviar para aprovação" e "Enviar nova versão"
+├── ApprovalPage.jsx  # Página do cliente: vê o projeto e aprova ou solicita alteração
+├── OrdersPanel.jsx   # Painel de Aprovações: indicadores, lista, pesquisa e filtros
+├── OrderDetail.jsx   # Detalhes de um pedido: versões, histórico, link e ações
+├── orders.js         # Pedidos: envio dos arquivos e chamadas às funções do banco
+├── MockupStage.jsx   # Visualizador 3D de um mockup pronto (cliente e prévia no painel)
+├── ClientView.jsx    # Página do link de apresentação (só mostra o 3D)
+├── Modal.jsx, Toast.jsx, StatusBadge.jsx, AdminNav.jsx, hooks.js   # Peças de interface reaproveitadas
 ├── Viewer.jsx        # Cena 3D: enquadramento, câmera, luz de estúdio, fundo e miniaturas
 ├── ViewBar.jsx       # Barra de ângulos, giro, zoom, centralizar e tela cheia
 ├── TShirtModel.jsx   # Carrega o modelo e aplica artes e cores (com cache)
 ├── shirtParts.js     # Separa as partes da camisa, encaixa a arte e lista as peças de produção
 ├── artFiles.js       # Lê e valida os arquivos de arte
+├── auth.js           # Login do editor (Supabase Auth)
+├── Login.jsx         # Tela de entrada do editor
 ├── cloud.js          # Envia e lê mockups no Supabase Storage
 ├── link.js           # Monta e lê o link do cliente
 ├── config.js         # Modelos, cores prontas, luzes e contato
@@ -212,7 +317,8 @@ public/
 ├── models/           # Modelos 3D
 └── previews/         # Miniaturas dos modelos (também usadas se o aparelho não abrir 3D)
 supabase/
-└── setup.sql         # Cria o bucket e a regra de envio
+├── setup.sql         # Banco de dados, regras de acesso e armazenamento
+└── tests/            # Testes do banco (npm run test:db) e ambiente local (npm run test:local)
 scripts/
 └── strip-glb.cjs     # Remove animações de arquivos .glb pesados
 ```

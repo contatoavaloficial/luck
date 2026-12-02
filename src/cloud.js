@@ -9,6 +9,8 @@
 // Configuração: VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env.local
 // (veja .env.example e supabase/setup.sql).
 
+import { getToken } from "./auth.js";
+
 const BASE = (import.meta.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
 const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
 const BUCKET = "mockups";
@@ -16,7 +18,7 @@ const MAX_ART_SIDE = 2048; // a textura no 3D usa no máximo 2048 px
 
 export const cloudReady = Boolean(BASE && KEY);
 
-const PART_FILES = {
+export const PART_FILES = {
   Frente: "frente",
   Verso: "costas",
   "Manga esq.": "manga-esq",
@@ -31,14 +33,14 @@ function newId() {
   return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
 }
 
-async function upload(path, body, contentType) {
+async function upload(path, body, contentType, token) {
   let response;
   try {
     response = await fetch(`${BASE}/storage/v1/object/${BUCKET}/${path}`, {
       method: "POST",
       headers: {
         apikey: KEY,
-        Authorization: `Bearer ${KEY}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": contentType,
         "cache-control": "max-age=31536000",
         "x-upsert": "false",
@@ -50,27 +52,30 @@ async function upload(path, body, contentType) {
   }
   if (response.ok) return;
 
+  // O Storage costuma responder 400 e pôr o código verdadeiro no corpo (statusCode).
+  let status = response.status;
   let detail = "";
   try {
     const data = await response.json();
     detail = data.message || data.error || "";
+    status = Number(data.statusCode) || status;
   } catch {
     // resposta sem JSON
   }
-  if (response.status === 401 || response.status === 403) {
+  if (status === 401 || status === 403) {
     throw new Error(
-      `O Supabase recusou o envio (${response.status}). Confira a chave e as regras do bucket "${BUCKET}".`,
+      `O Supabase recusou o envio (${status}). Confira se esta conta é a autorizada no supabase/setup.sql.`,
     );
   }
-  if (response.status === 404) {
+  if (status === 404) {
     throw new Error(`O bucket "${BUCKET}" não existe no Supabase. Rode o supabase/setup.sql.`);
   }
-  if (response.status === 413) throw new Error("Uma das artes é grande demais para enviar.");
-  throw new Error(`Falha no envio (${response.status}). ${detail}`.trim());
+  if (status === 413) throw new Error("Uma das artes é grande demais para enviar.");
+  throw new Error(`Falha no envio (${status}). ${detail}`.trim());
 }
 
 /** Reduz a arte ao tamanho útil e converte para um formato leve (mantém transparência). */
-async function artToBlob(img) {
+export async function artToBlob(img) {
   const width = img.naturalWidth || img.width;
   const height = img.naturalHeight || img.height;
   const scale = Math.min(1, MAX_ART_SIDE / Math.max(width, height));
@@ -95,6 +100,7 @@ async function artToBlob(img) {
  */
 export async function publishMockup({ name, design, view, spinning, arts }, onProgress) {
   if (!cloudReady) throw new Error("Supabase não configurado.");
+  const token = await getToken(); // só a conta autorizada envia
   const id = newId();
   const entries = Object.entries(arts).filter(([part, art]) => PART_FILES[part] && art?.img);
   const total = entries.length + 1;
@@ -107,7 +113,7 @@ export async function publishMockup({ name, design, view, spinning, arts }, onPr
       const blob = await artToBlob(art.img);
       const extension = blob.type === "image/webp" ? "webp" : "png";
       const file = `${PART_FILES[part]}.${extension}`;
-      await upload(`${id}/${file}`, blob, blob.type);
+      await upload(`${id}/${file}`, blob, blob.type, token);
       savedArts[part] = { file, zoom: art.zoom, ox: art.ox, oy: art.oy };
       done += 1;
       onProgress?.(done, total);
@@ -124,7 +130,7 @@ export async function publishMockup({ name, design, view, spinning, arts }, onPr
     arts: savedArts,
   };
   // O JSON vai por último: o link só passa a existir quando as artes já estão lá.
-  await upload(`${id}/mockup.json`, JSON.stringify(mockup), "application/json");
+  await upload(`${id}/mockup.json`, JSON.stringify(mockup), "application/json", token);
   onProgress?.(total, total);
   return id;
 }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { PART_CAMERA } from "./shirtParts.js";
 import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
+import AdminNav from "./AdminNav.jsx";
+import { versionLabel } from "./orders.js";
 import {
   ACCEPTED_LABEL,
   ACCEPTED_TYPES,
@@ -532,7 +534,21 @@ function ViewSection({ design, controls, presenting, onPresent, actions }) {
 
 /* ---------------------------------- ENVIAR ---------------------------------- */
 
-function SendSection({ name, design, arts, partsInfo, share, shareStale, openSpinning, cloudReady, actions }) {
+function SendSection({
+  name,
+  design,
+  arts,
+  partsInfo,
+  share,
+  shareStale,
+  openSpinning,
+  cloudReady,
+  onLogout,
+  linked,
+  approvalLink,
+  approvalStale,
+  actions,
+}) {
   const styleLabel = STYLES.find((style) => style.id === design.style)?.label || "";
   const genderLabel = GENDERS.find((gender) => gender.id === design.gender)?.label || "";
   const artCount = Object.keys(arts).filter((part) => partsInfo.parts.includes(part)).length;
@@ -543,10 +559,22 @@ function SendSection({ name, design, arts, partsInfo, share, shareStale, openSpi
         `Olá! Segue o mockup 3D${name.trim() ? ` "${name.trim()}"` : ""} para você conferir: ${share.url}`,
       )
     : "";
+  const approvalText = linked
+    ? encodeURIComponent(
+        `Olá, ${linked.client}! Segue o projeto "${linked.project}" para você conferir e aprovar: ${approvalLink}`,
+      )
+    : "";
 
   return (
     <>
-      <Section title="Mockup" hint="O nome aparece para o cliente no topo da página.">
+      <Section
+        title="Mockup"
+        hint={
+          actions.openSend
+            ? "Ao enviar para aprovação, este nome é sugerido como nome do projeto."
+            : "O nome aparece para o cliente no topo da página."
+        }
+      >
         <div className="field">
           <label htmlFor="mockup-name-panel">Nome do mockup</label>
           <input
@@ -582,9 +610,100 @@ function SendSection({ name, design, arts, partsInfo, share, shareStale, openSpi
         </label>
       </Section>
 
+      {actions.openSend && (
+        <Section
+          title="Aprovação do cliente"
+          hint="O cliente abre o link, confere o 3D e aprova ou pede alteração no próprio site."
+        >
+          {linked ? (
+            <div className="order-box">
+              <div className="order-box-head">
+                <strong>{linked.project}</strong>
+                <span>
+                  {linked.client} · {versionLabel(linked.version)}
+                </span>
+              </div>
+              {approvalStale && (
+                <p className="notice notice-warn">
+                  <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
+                  <span>
+                    Você alterou o mockup depois do envio. O cliente continua vendo a{" "}
+                    {versionLabel(linked.version).toLowerCase()} até você enviar uma nova versão.
+                  </span>
+                </p>
+              )}
+              {linked.cancelled && (
+                <p className="notice notice-warn">
+                  <i className="fa-solid fa-ban" aria-hidden="true" />
+                  <span>Este pedido está cancelado. Reabra o pedido no painel para enviar uma nova versão.</span>
+                </p>
+              )}
+              {linked.revoked && (
+                <p className="notice notice-warn">
+                  <i className="fa-solid fa-link-slash" aria-hidden="true" />
+                  <span>O link deste pedido está revogado. Gere um link novo no painel.</span>
+                </p>
+              )}
+              <input
+                type="text"
+                readOnly
+                value={approvalLink}
+                aria-label="Link de aprovação"
+                onFocus={(event) => event.target.select()}
+              />
+              <a
+                className="btn btn-whatsapp btn-block"
+                href={`https://wa.me/?text=${approvalText}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => actions.logLink("link_sent")}
+              >
+                <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Enviar ao cliente pelo WhatsApp
+              </a>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    actions.copyLink(approvalLink);
+                    actions.logLink("link_copied");
+                  }}
+                >
+                  <i className="fa-solid fa-copy" aria-hidden="true" /> Copiar link
+                </button>
+                {actions.openOrder && (
+                  <button type="button" className="btn" onClick={actions.openOrder}>
+                    <i className="fa-solid fa-clipboard-check" aria-hidden="true" /> Ver no painel
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                disabled={Boolean(linked.cancelled)}
+                onClick={actions.openSend}
+              >
+                <i className="fa-solid fa-paper-plane" aria-hidden="true" /> Enviar nova versão
+              </button>
+              <button type="button" className="btn btn-ghost btn-block" onClick={actions.unlink}>
+                Usar este mockup em outro pedido
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-primary btn-block" onClick={actions.openSend}>
+              <i className="fa-solid fa-paper-plane" aria-hidden="true" /> Enviar para aprovação
+            </button>
+          )}
+        </Section>
+      )}
+
       <Section
-        title="Link para o cliente"
-        hint="O cliente só visualiza o 3D: não consegue editar nada."
+        title={actions.openSend ? "Link de apresentação" : "Link para o cliente"}
+        hint={
+          actions.openSend
+            ? "Só mostra o 3D, sem aprovação. Serve para uma prévia ou um orçamento."
+            : "O cliente só visualiza o 3D: não consegue editar nada."
+        }
       >
         {working ? (
           <div className="progress" role="status">
@@ -597,9 +716,13 @@ function SendSection({ name, design, arts, partsInfo, share, shareStale, openSpi
             </div>
           </div>
         ) : (
-          <button type="button" className="btn btn-primary btn-block" onClick={actions.publish}>
+          <button
+            type="button"
+            className={`btn btn-block${actions.openSend ? "" : " btn-primary"}`}
+            onClick={actions.publish}
+          >
             <i className="fa-solid fa-link" aria-hidden="true" />
-            {hasLink ? "Gerar novo link" : "Gerar link do cliente"}
+            {hasLink ? "Gerar novo link" : actions.openSend ? "Gerar link de apresentação" : "Gerar link do cliente"}
           </button>
         )}
 
@@ -682,6 +805,14 @@ function SendSection({ name, design, arts, partsInfo, share, shareStale, openSpi
           </a>
         </div>
       </Section>
+
+      {onLogout && (
+        <Section title="Conta" hint="Ao sair, o mockup que está na tela é descartado.">
+          <button type="button" className="btn btn-block" onClick={onLogout}>
+            <i className="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sair do editor
+          </button>
+        </Section>
+      )}
     </>
   );
 }
@@ -700,6 +831,11 @@ export default function Editor({
   controls,
   presenting,
   onPresent,
+  onLogout,
+  go,
+  linked,
+  approvalLink,
+  approvalStale,
   actions,
   children,
 }) {
@@ -729,6 +865,7 @@ export default function Editor({
           </span>
           <span className="brand-name">{COMPANY.name}</span>
         </div>
+        {go && <AdminNav current="editor" go={go} />}
         <input
           className="project-name"
           type="text"
@@ -743,18 +880,34 @@ export default function Editor({
             <i className="fa-solid fa-download" aria-hidden="true" />
             <span>Baixar</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setTab("enviar");
-              setSheetOpen(true);
-              actions.publish();
-            }}
-          >
-            <i className="fa-solid fa-link" aria-hidden="true" />
-            <span>Gerar link</span>
-          </button>
+          {actions.openSend ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setTab("enviar");
+                setSheetOpen(true);
+                actions.openSend();
+              }}
+            >
+              <i className="fa-solid fa-paper-plane" aria-hidden="true" />
+              <span className="label-long">{linked ? "Enviar nova versão" : "Enviar para aprovação"}</span>
+              <span className="label-short">Enviar</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setTab("enviar");
+                setSheetOpen(true);
+                actions.publish();
+              }}
+            >
+              <i className="fa-solid fa-link" aria-hidden="true" />
+              <span>Gerar link</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -828,6 +981,10 @@ export default function Editor({
                   shareStale={shareStale}
                   openSpinning={openSpinning}
                   cloudReady={cloudReady}
+                  onLogout={onLogout}
+                  linked={linked}
+                  approvalLink={approvalLink}
+                  approvalStale={approvalStale}
                   actions={actions}
                 />
               )}

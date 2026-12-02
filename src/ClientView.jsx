@@ -18,7 +18,8 @@ const ERRORS = {
 };
 
 /**
- * Página pública do cliente: só apresentação e aprovação. Nada aqui edita a camisa.
+ * Página do link de apresentação: só mostra o mockup em 3D. Nada aqui edita a camisa,
+ * e a aprovação não passa por aqui (ela acontece na página do pedido, ApprovalPage).
  * O visualizador (com miniaturas dos lados, 360°, zoom e tela cheia) vem em `children`.
  */
 export default function ClientView({ name, design, status = "ready", reason, children }) {
@@ -29,7 +30,6 @@ export default function ClientView({ name, design, status = "ready", reason, chi
   const model = style
     ? `${style.label}${design.style === "lakers" ? "" : ` · ${gender?.label || ""}`}`
     : "";
-  const url = window.location.href;
   const error = ERRORS[reason] || ERRORS.offline;
 
   return (
@@ -92,34 +92,15 @@ export default function ClientView({ name, design, status = "ready", reason, chi
         {ready && (
           <aside className="client-info" aria-label="Sobre o mockup">
             <div className="client-heading">
-              <span className="eyebrow">Mockup 3D para aprovação</span>
+              <span className="eyebrow">Apresentação do mockup 3D</span>
               <h1>{title}</h1>
               {model && <p className="client-model">{model}</p>}
-            </div>
-
-            <div className="client-actions">
-              <a
-                className="btn btn-approve"
-                href={whatsapp(`Olá! Aprovo o mockup "${title}". ✅\n${url}`)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <i className="fa-solid fa-check" aria-hidden="true" /> Aprovar mockup
-              </a>
-              <a
-                className="btn"
-                href={whatsapp(`Olá! Vi o mockup "${title}" e gostaria de pedir um ajuste:\n\n${url}`)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <i className="fa-solid fa-pen" aria-hidden="true" /> Pedir ajuste
-              </a>
             </div>
 
             <ul className="client-notes">
               <li>
                 <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
-                Antes de aprovar, confira textos, nomes, números e a posição das artes em todos os
+                Gire a camisa e confira textos, nomes, números e a posição das artes em todos os
                 lados.
               </li>
               <li>
@@ -127,8 +108,8 @@ export default function ClientView({ name, design, status = "ready", reason, chi
                 Imagem ilustrativa: as cores podem variar um pouco na peça final.
               </li>
               <li>
-                <i className="fa-brands fa-whatsapp" aria-hidden="true" />
-                A aprovação e os pedidos de ajuste são enviados pelo WhatsApp da malharia.
+                <i className="fa-solid fa-circle-info" aria-hidden="true" />
+                Esta página é só uma apresentação. Para aprovar, a malharia envia o link do pedido.
               </li>
             </ul>
           </aside>

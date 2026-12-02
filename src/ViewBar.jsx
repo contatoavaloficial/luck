@@ -88,18 +88,20 @@ export default function ViewBar({
         >
           <i className="fa-solid fa-crosshairs" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="icon-btn"
-          title={presenting ? "Sair da tela cheia" : "Tela cheia"}
-          aria-label={presenting ? "Sair da tela cheia" : "Tela cheia"}
-          onClick={onPresent}
-        >
-          <i
-            className={`fa-solid ${presenting ? "fa-compress" : "fa-expand"}`}
-            aria-hidden="true"
-          />
-        </button>
+        {onPresent && (
+          <button
+            type="button"
+            className="icon-btn"
+            title={presenting ? "Sair da tela cheia" : "Tela cheia"}
+            aria-label={presenting ? "Sair da tela cheia" : "Tela cheia"}
+            onClick={onPresent}
+          >
+            <i
+              className={`fa-solid ${presenting ? "fa-compress" : "fa-expand"}`}
+              aria-hidden="true"
+            />
+          </button>
+        )}
       </div>
     </div>
   );

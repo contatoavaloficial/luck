@@ -1,15 +1,1184 @@
--- LUCK — configuração do armazenamento dos mockups no Supabase.
--- Rode uma vez: painel do Supabase > SQL Editor > New query > cole tudo > Run.
+-- LUCK — banco de dados, regras de acesso e armazenamento (Supabase).
+--
+-- COMO APLICAR: painel do Supabase > SQL Editor > New query > cole TUDO > Run.
+-- Pode rodar de novo sempre que este arquivo mudar: não apaga nenhum dado.
+--
+-- O que este arquivo cria:
+--   1. Tabelas: gráficas, usuários de cada gráfica, pedidos, versões, histórico e notificações.
+--   2. Regras de acesso (RLS): cada gráfica só enxerga os próprios dados.
+--   3. Funções da gráfica (criar pedido, nova versão, revogar link...).
+--   4. Funções do cliente (ver o projeto pelo link, aprovar, pedir alteração).
+--   5. Armazenamento dos arquivos.
+--
+-- Toda regra importante é conferida AQUI, no servidor. O site não escreve nas
+-- tabelas diretamente: só chama as funções abaixo.
+--
+-- Nada é apagado sozinho. A única exclusão que existe é a que a gráfica pede no
+-- painel ("Excluir pedido"), e ela deixa um registro de quem excluiu e quando.
 
--- 1) Bucket público "mockups": guarda as artes e o arquivo de cada mockup.
---    Público = quem tem o link consegue ver (é o que o cliente precisa).
---    Limite de 10 MB por arquivo e só imagens/JSON, para evitar abuso.
+-- ============================================================================
+-- 1. TABELAS
+-- ============================================================================
+
+-- Gráficas / malharias que usam a plataforma.
+create table if not exists public.shops (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 1 and 80),
+  -- WhatsApp que recebe as notificações: só dígitos, com DDI (ex.: 5593984102544).
+  whatsapp text check (whatsapp is null or whatsapp ~ '^[0-9]{10,15}$'),
+  -- Medidas reais das peças, por modelo e tamanho (aba Produção).
+  measures jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Quem pode entrar em cada gráfica. Um usuário pertence a uma gráfica só.
+create table if not exists public.shop_members (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  role text not null default 'owner' check (role in ('owner', 'staff')),
+  created_at timestamptz not null default now()
+);
+create index if not exists shop_members_shop on public.shop_members (shop_id);
+
+-- Convites: só e-mails desta lista conseguem criar ou entrar numa gráfica.
+--   shop_id vazio  -> cria uma gráfica nova com o nome shop_name (a pessoa vira dona).
+--   shop_id cheio  -> entra na gráfica existente como equipe.
+create table if not exists public.shop_invites (
+  email text primary key check (email = lower(btrim(email))),
+  shop_name text not null default '' check (char_length(shop_name) <= 80),
+  shop_id uuid references public.shops (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  used_at timestamptz
+);
+
+-- Pedidos de aprovação.
+create table if not exists public.orders (
+  id uuid primary key,
+  shop_id uuid not null references public.shops (id) on delete restrict,
+  project_name text not null check (char_length(btrim(project_name)) between 1 and 120),
+  client_name text not null check (char_length(btrim(client_name)) between 1 and 120),
+  description text not null default '' check (char_length(description) <= 2000), -- o cliente vê
+  internal_notes text not null default '' check (char_length(internal_notes) <= 4000), -- só a gráfica
+  -- Situação da VERSÃO ATUAL (ou cancelado). Não há status de produção.
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'changes_requested', 'cancelled')),
+  current_version integer not null default 1 check (current_version >= 1),
+  -- Código secreto do link do cliente (122 bits aleatórios). Pode ser revogado ou trocado.
+  token text not null unique check (token ~ '^[0-9a-f]{32}$'),
+  token_revoked_at timestamptz,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists orders_shop_updated on public.orders (shop_id, updated_at desc);
+
+-- Versões de cada pedido. Uma versão nunca é alterada depois de criada:
+-- mudou a arte, cria-se a versão seguinte.
+create table if not exists public.order_versions (
+  order_id uuid not null references public.orders (id) on delete restrict,
+  number integer not null check (number >= 1),
+  shop_id uuid not null references public.shops (id) on delete restrict,
+  -- Pasta própria da versão no armazenamento: <gráfica>/<pedido>/<folder>/
+  folder text not null unique check (folder ~ '^[a-z0-9]{16,40}$'),
+  design jsonb not null check (jsonb_typeof(design) = 'object'), -- modelo, cores, fundo, luz, ângulo
+  arts jsonb not null default '{}'::jsonb check (jsonb_typeof(arts) = 'object'), -- arte de cada parte
+  preview text check (preview is null or preview ~ '^[a-z0-9._-]{1,80}$'), -- imagem do mockup
+  note text not null default '' check (char_length(note) <= 2000), -- o que mudou (só a gráfica)
+  -- Arquivos técnicos desta versão (ficha, mapa, peças, ZIP). Só cresce.
+  files jsonb not null default '[]'::jsonb check (jsonb_typeof(files) = 'array'),
+  -- Resposta do cliente a ESTA versão (uma só, definitiva).
+  decision text check (decision in ('approved', 'changes_requested')),
+  decided_at timestamptz,
+  client_identity text check (client_identity is null or char_length(client_identity) <= 80),
+  change_request text check (change_request is null or char_length(change_request) <= 2000),
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  primary key (order_id, number),
+  check ((decision is null) = (decided_at is null))
+);
+create index if not exists order_versions_shop on public.order_versions (shop_id);
+
+-- Histórico (auditoria). Só recebe linhas novas; nada é alterado nem apagado.
+create table if not exists public.order_events (
+  id bigint generated always as identity primary key,
+  order_id uuid not null references public.orders (id) on delete restrict,
+  shop_id uuid not null references public.shops (id) on delete restrict,
+  version_number integer,
+  type text not null check (type in (
+    'version_created', 'link_sent', 'link_copied', 'link_opened', 'link_revoked', 'link_renewed',
+    'approved', 'changes_requested', 'info_edited', 'cancelled', 'reopened',
+    'files_added', 'notification_sent', 'notification_failed'
+  )),
+  actor text not null check (actor in ('shop', 'client', 'system')),
+  actor_user uuid,
+  client_identity text,
+  note text not null default '',
+  meta jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists order_events_order on public.order_events (order_id, id);
+
+-- Fila de notificações para o WhatsApp da gráfica.
+-- A chave única garante no máximo UMA notificação de cada tipo por versão.
+create table if not exists public.notifications (
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references public.shops (id) on delete restrict,
+  order_id uuid not null references public.orders (id) on delete restrict,
+  version_number integer not null,
+  kind text not null check (kind in ('approved', 'changes_requested')),
+  status text not null default 'queued' check (status in ('queued', 'sending', 'sent', 'failed', 'skipped')),
+  attempts integer not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  last_error text,
+  provider_message_id text,
+  payload jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz,
+  unique (order_id, version_number, kind)
+);
+create index if not exists notifications_queue on public.notifications (status, next_attempt_at);
+
+-- Contadores para limitar acessos abusivos ao link do cliente.
+create table if not exists public.rate_limits (
+  key text primary key,
+  window_start timestamptz not null default now(),
+  hits integer not null default 0
+);
+
+-- Pedidos excluídos pela gráfica ("Excluir pedido" no painel).
+-- Guarda só o mínimo para auditoria (qual pedido, quem excluiu e quando), sem as artes,
+-- e serve de fila para apagar os arquivos: files_purged_at fica vazio até eles sumirem.
+create table if not exists public.order_deletions (
+  order_id uuid primary key,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  project_name text not null,
+  client_name text not null,
+  last_status text not null,
+  versions integer not null default 0,
+  deleted_by uuid,
+  deleted_at timestamptz not null default now(),
+  files_purged_at timestamptz
+);
+create index if not exists order_deletions_pending on public.order_deletions (shop_id) where files_purged_at is null;
+
+-- Uma versão criada não muda de conteúdo. Vale para qualquer acesso, até pelo painel.
+create or replace function public._version_is_immutable()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.order_id is distinct from old.order_id
+    or new.number is distinct from old.number
+    or new.shop_id is distinct from old.shop_id
+    or new.folder is distinct from old.folder
+    or new.design is distinct from old.design
+    or new.arts is distinct from old.arts
+    or new.preview is distinct from old.preview
+    or new.created_at is distinct from old.created_at
+  then
+    raise exception 'version_is_immutable';
+  end if;
+  -- a resposta do cliente também é definitiva
+  if old.decision is not null and (
+    new.decision is distinct from old.decision
+    or new.decided_at is distinct from old.decided_at
+    or new.client_identity is distinct from old.client_identity
+    or new.change_request is distinct from old.change_request
+  ) then
+    raise exception 'decision_is_final';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists order_versions_immutable on public.order_versions;
+create trigger order_versions_immutable
+before update on public.order_versions
+for each row execute function public._version_is_immutable();
+
+-- ============================================================================
+-- 2. REGRAS DE ACESSO
+-- ============================================================================
+
+-- Gráfica do usuário logado (vazio se a conta não pertence a nenhuma).
+create or replace function public.my_shop()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select shop_id from public.shop_members where user_id = auth.uid()
+$$;
+
+create or replace function public.my_role()
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select role from public.shop_members where user_id = auth.uid()
+$$;
+
+alter table public.shops enable row level security;
+alter table public.shop_members enable row level security;
+alter table public.shop_invites enable row level security;
+alter table public.orders enable row level security;
+alter table public.order_versions enable row level security;
+alter table public.order_events enable row level security;
+alter table public.notifications enable row level security;
+alter table public.rate_limits enable row level security;
+alter table public.order_deletions enable row level security;
+revoke all on public.order_deletions from anon, authenticated;
+
+-- Ninguém escreve direto nas tabelas; a leitura é só da própria gráfica.
+revoke all on public.shops, public.shop_members, public.shop_invites, public.orders,
+  public.order_versions, public.order_events, public.notifications, public.rate_limits
+  from anon, authenticated;
+
+grant select on public.shops, public.shop_members, public.shop_invites, public.orders,
+  public.order_versions, public.order_events, public.notifications
+  to authenticated;
+-- A dona da gráfica ajusta nome, WhatsApp e medidas.
+grant update (name, whatsapp, measures) on public.shops to authenticated;
+
+drop policy if exists "shops: ver a propria" on public.shops;
+create policy "shops: ver a propria" on public.shops
+for select to authenticated using (id = public.my_shop());
+
+drop policy if exists "shops: dona edita" on public.shops;
+create policy "shops: dona edita" on public.shops
+for update to authenticated
+using (id = public.my_shop() and public.my_role() = 'owner')
+with check (id = public.my_shop() and public.my_role() = 'owner');
+
+drop policy if exists "members: ver a equipe" on public.shop_members;
+create policy "members: ver a equipe" on public.shop_members
+for select to authenticated using (shop_id = public.my_shop());
+
+drop policy if exists "invites: dona ve os da grafica" on public.shop_invites;
+create policy "invites: dona ve os da grafica" on public.shop_invites
+for select to authenticated using (shop_id = public.my_shop() and public.my_role() = 'owner');
+
+drop policy if exists "orders: ver os da grafica" on public.orders;
+create policy "orders: ver os da grafica" on public.orders
+for select to authenticated using (shop_id = public.my_shop());
+
+drop policy if exists "versions: ver as da grafica" on public.order_versions;
+create policy "versions: ver as da grafica" on public.order_versions
+for select to authenticated using (shop_id = public.my_shop());
+
+drop policy if exists "events: ver os da grafica" on public.order_events;
+create policy "events: ver os da grafica" on public.order_events
+for select to authenticated using (shop_id = public.my_shop());
+
+drop policy if exists "notifications: ver as da grafica" on public.notifications;
+create policy "notifications: ver as da grafica" on public.notifications
+for select to authenticated using (shop_id = public.my_shop());
+
+-- ============================================================================
+-- 3. FUNÇÕES INTERNAS
+-- ============================================================================
+
+-- Gráfica do usuário logado, ou erro se a conta não tem acesso.
+create or replace function public._require_shop()
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+  select shop_id into v_shop from public.shop_members where user_id = auth.uid();
+  if v_shop is null then
+    raise exception 'no_shop';
+  end if;
+  return v_shop;
+end
+$$;
+
+-- Confere o conteúdo de uma versão: formato, tamanho e se os arquivos já estão no armazenamento.
+create or replace function public._check_version(
+  p_shop uuid, p_order uuid, p_folder text, p_design jsonb, p_arts jsonb, p_preview text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_order_base text := p_shop::text || '/' || p_order::text || '/';
+  v_base text := v_order_base || p_folder || '/';
+  v_part text;
+  v_art jsonb;
+  v_file text;
+  v_dir text;
+begin
+  if p_folder is null or p_folder !~ '^[a-z0-9]{16,40}$' then
+    raise exception 'invalid_folder';
+  end if;
+  if p_design is null or jsonb_typeof(p_design) <> 'object' or pg_column_size(p_design) > 8000 then
+    raise exception 'invalid_design';
+  end if;
+  if p_arts is null or jsonb_typeof(p_arts) <> 'object' or pg_column_size(p_arts) > 8000 then
+    raise exception 'invalid_arts';
+  end if;
+  if p_preview is not null then
+    if p_preview !~ '^[a-z0-9._-]{1,80}$' or not exists (
+      select 1 from storage.objects where bucket_id = 'pedidos' and name = v_base || p_preview
+    ) then
+      raise exception 'missing_file';
+    end if;
+  end if;
+  for v_part, v_art in select key, value from jsonb_each(p_arts) loop
+    if v_part not in ('Frente', 'Verso', 'Manga esq.', 'Manga dir.') or jsonb_typeof(v_art) <> 'object' then
+      raise exception 'invalid_arts';
+    end if;
+    -- Pasta dos arquivos da arte: a desta versão ou, quando a arte não mudou, a de uma
+    -- versão anterior do MESMO pedido (o arquivo não precisa ser enviado de novo).
+    v_dir := p_folder;
+    if v_art ? 'folder' then
+      v_dir := v_art ->> 'folder';
+      if v_dir is null or v_dir !~ '^[a-z0-9]{16,40}$' or (v_dir <> p_folder and not exists (
+        select 1 from public.order_versions where order_id = p_order and folder = v_dir
+      )) then
+        raise exception 'invalid_arts';
+      end if;
+    end if;
+    -- "file" é a arte do 3D (obrigatória); "original" é o arquivo de impressão (opcional)
+    v_file := v_art ->> 'file';
+    if v_file is null or v_file !~ '^[a-z0-9._-]{1,80}$' or not exists (
+      select 1 from storage.objects where bucket_id = 'pedidos' and name = v_order_base || v_dir || '/' || v_file
+    ) then
+      raise exception 'missing_file';
+    end if;
+    if v_art ? 'original' then
+      v_file := v_art ->> 'original';
+      if v_file is null or v_file !~ '^[a-z0-9._-]{1,80}$' or not exists (
+        select 1 from storage.objects where bucket_id = 'pedidos' and name = v_order_base || v_dir || '/' || v_file
+      ) then
+        raise exception 'missing_file';
+      end if;
+    end if;
+  end loop;
+end
+$$;
+
+-- Endereço IP de quem chamou (para o limite de acessos e a auditoria).
+create or replace function public._client_ip()
+returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce(
+    nullif(btrim(split_part(
+      nullif(current_setting('request.headers', true), '')::json ->> 'x-forwarded-for', ',', 1
+    )), ''),
+    'desconhecido'
+  )
+$$;
+
+-- Limite de acessos: no máximo p_max chamadas por janela de p_seconds para a chave.
+-- Devolve false quando o limite estourou (quem chama decide o que responder).
+create or replace function public._allow(p_key text, p_max integer, p_seconds integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_hits integer;
+begin
+  insert into public.rate_limits as r (key, window_start, hits)
+  values (p_key, now(), 1)
+  on conflict (key) do update
+  set hits = case when r.window_start < now() - make_interval(secs => p_seconds) then 1 else r.hits + 1 end,
+      window_start = case when r.window_start < now() - make_interval(secs => p_seconds) then now() else r.window_start end
+  returning hits into v_hits;
+  -- faxina ocasional dos contadores antigos
+  if random() < 0.02 then
+    delete from public.rate_limits where window_start < now() - interval '1 day';
+  end if;
+  return v_hits <= p_max;
+end
+$$;
+
+-- ============================================================================
+-- 4. FUNÇÕES DA GRÁFICA (precisam de login)
+-- ============================================================================
+
+-- Chamada logo após o login. Devolve a gráfica da conta; se a conta ainda não
+-- pertence a nenhuma e o e-mail (confirmado) tem convite, cria o vínculo.
+-- Devolve vazio quando a conta não foi liberada.
+create or replace function public.join_shop()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_shop uuid;
+  v_invite public.shop_invites;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  select shop_id into v_shop from public.shop_members where user_id = v_uid;
+  if v_shop is null then
+    select lower(btrim(email)) into v_email
+    from auth.users where id = v_uid and email_confirmed_at is not null;
+    select * into v_invite from public.shop_invites
+    where email = v_email and used_at is null for update;
+    if not found then
+      return null;
+    end if;
+    if v_invite.shop_id is null then
+      insert into public.shops (name)
+      values (coalesce(nullif(btrim(v_invite.shop_name), ''), 'Minha gráfica'))
+      returning id into v_shop;
+      insert into public.shop_members (user_id, shop_id, role) values (v_uid, v_shop, 'owner');
+    else
+      v_shop := v_invite.shop_id;
+      insert into public.shop_members (user_id, shop_id, role) values (v_uid, v_shop, 'staff');
+    end if;
+    update public.shop_invites set used_at = now() where email = v_email;
+  end if;
+  return (
+    select jsonb_build_object(
+      'id', s.id, 'name', s.name, 'whatsapp', s.whatsapp, 'role', m.role, 'measures', s.measures)
+    from public.shops s join public.shop_members m on m.shop_id = s.id
+    where m.user_id = v_uid
+  );
+end
+$$;
+
+-- A dona convida alguém da equipe (a pessoa cria a conta com esse e-mail e entra).
+create or replace function public.invite_member(p_email text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
+    raise exception 'invalid_email';
+  end if;
+  insert into public.shop_invites (email, shop_id) values (v_email, v_shop)
+  on conflict (email) do nothing;
+end
+$$;
+
+-- Configurações da gráfica (só a dona): nome e WhatsApp das notificações.
+create or replace function public.update_shop(p_name text, p_whatsapp text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_name text := btrim(coalesce(p_name, ''));
+  v_whatsapp text := nullif(regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g'), '');
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if char_length(v_name) not between 1 and 80 then
+    raise exception 'invalid_name';
+  end if;
+  if v_whatsapp is not null and v_whatsapp !~ '^[0-9]{10,15}$' then
+    raise exception 'invalid_whatsapp';
+  end if;
+  update public.shops set name = v_name, whatsapp = v_whatsapp where id = v_shop;
+  return jsonb_build_object('id', v_shop, 'name', v_name, 'whatsapp', v_whatsapp);
+end
+$$;
+
+-- Medidas reais das peças (aba Produção), guardadas por gráfica.
+create or replace function public.save_measures(p_measures jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if p_measures is null or jsonb_typeof(p_measures) <> 'object' or pg_column_size(p_measures) > 200000 then
+    raise exception 'invalid_measures';
+  end if;
+  update public.shops set measures = p_measures where id = v_shop;
+end
+$$;
+
+-- PAINEL DE APROVAÇÕES: todos os pedidos da gráfica, do mais recente para o mais antigo.
+create or replace function public.list_orders()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(jsonb_agg(to_jsonb(o) order by o.updated_at desc), '[]'::jsonb)
+  from (
+    select o.id, o.project_name, o.client_name, o.status, o.current_version,
+           o.created_at, o.updated_at, (o.token_revoked_at is not null) as link_revoked,
+           v.design, v.preview, v.decided_at, v.client_identity,
+           (select count(*) from public.order_versions x where x.order_id = o.id) as versions,
+           o.shop_id::text || '/' || o.id::text as base, v.folder
+    from public.orders o
+    join public.order_versions v on v.order_id = o.id and v.number = o.current_version
+    where o.shop_id = public._require_shop()
+  ) o
+$$;
+
+-- Detalhes de um pedido: informações, link, todas as versões, histórico e notificações.
+create or replace function public.get_order(p_order uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+begin
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  return (to_jsonb(v_order) - 'shop_id') || jsonb_build_object(
+    'base', v_shop::text || '/' || p_order::text,
+    'versions', (
+      select coalesce(jsonb_agg(to_jsonb(v) - 'shop_id' - 'order_id' order by v.number desc), '[]'::jsonb)
+      from public.order_versions v where v.order_id = p_order
+    ),
+    'events', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'id', e.id, 'type', e.type, 'version', e.version_number, 'actor', e.actor,
+        'who', e.client_identity, 'note', e.note, 'at', e.created_at) order by e.id desc), '[]'::jsonb)
+      from public.order_events e where e.order_id = p_order
+    ),
+    'notifications', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'kind', n.kind, 'version', n.version_number, 'status', n.status, 'attempts', n.attempts,
+        'created_at', n.created_at, 'sent_at', n.sent_at, 'error', n.last_error) order by n.id desc), '[]'::jsonb)
+      from public.notifications n where n.order_id = p_order
+    )
+  );
+end
+$$;
+
+-- ENVIAR PARA APROVAÇÃO: cria o pedido, a versão 01 e o link do cliente.
+-- O site envia os arquivos antes (para <gráfica>/<p_id>/<p_folder>/) e só então chama aqui.
+-- Repetir a chamada com o mesmo p_id devolve o mesmo pedido (não duplica).
+create or replace function public.create_order(
+  p_id uuid, p_project text, p_client text, p_description text, p_notes text,
+  p_folder text, p_design jsonb, p_arts jsonb, p_preview text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+  v_token text := replace(gen_random_uuid()::text, '-', '');
+begin
+  if p_id is null then
+    raise exception 'invalid_id';
+  end if;
+  select * into v_order from public.orders where id = p_id;
+  if found then
+    if v_order.shop_id <> v_shop then
+      raise exception 'forbidden';
+    end if;
+    return jsonb_build_object('id', v_order.id, 'token', v_order.token, 'version', v_order.current_version);
+  end if;
+  -- um pedido excluído não volta com o mesmo identificador (os arquivos dele estão sendo apagados)
+  if exists (select 1 from public.order_deletions where order_id = p_id) then
+    raise exception 'invalid_id';
+  end if;
+
+  perform public._check_version(v_shop, p_id, p_folder, p_design, p_arts, p_preview);
+  insert into public.orders (id, shop_id, project_name, client_name, description, internal_notes, token, created_by)
+  values (p_id, v_shop, btrim(p_project), btrim(p_client), coalesce(btrim(p_description), ''),
+          coalesce(btrim(p_notes), ''), v_token, auth.uid());
+  insert into public.order_versions (order_id, number, shop_id, folder, design, arts, preview, created_by)
+  values (p_id, 1, v_shop, p_folder, p_design, p_arts, p_preview, auth.uid());
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user)
+  values (p_id, v_shop, 1, 'version_created', 'shop', auth.uid());
+  return jsonb_build_object('id', p_id, 'token', v_token, 'version', 1);
+end
+$$;
+
+-- NOVA VERSÃO: a anterior fica no histórico e o pedido volta para PENDENTE.
+-- A aprovação de uma versão antiga não vale para a nova.
+create or replace function public.add_version(
+  p_order uuid, p_folder text, p_design jsonb, p_arts jsonb, p_preview text, p_note text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+  v_number integer;
+begin
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if v_order.status = 'cancelled' then
+    raise exception 'order_cancelled';
+  end if;
+  -- repetir a chamada com a mesma pasta não cria outra versão
+  select number into v_number from public.order_versions where order_id = p_order and folder = p_folder;
+  if found then
+    return jsonb_build_object('id', p_order, 'token', v_order.token, 'version', v_number);
+  end if;
+
+  perform public._check_version(v_shop, p_order, p_folder, p_design, p_arts, p_preview);
+  v_number := v_order.current_version + 1;
+  insert into public.order_versions (order_id, number, shop_id, folder, design, arts, preview, note, created_by)
+  values (p_order, v_number, v_shop, p_folder, p_design, p_arts, p_preview, coalesce(btrim(p_note), ''), auth.uid());
+  update public.orders set current_version = v_number, status = 'pending', updated_at = now() where id = p_order;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note)
+  values (p_order, v_shop, v_number, 'version_created', 'shop', auth.uid(), coalesce(btrim(p_note), ''));
+  return jsonb_build_object('id', p_order, 'token', v_order.token, 'version', v_number);
+end
+$$;
+
+-- Editar as informações do pedido (não mexe em versão nem em aprovação).
+create or replace function public.update_order(
+  p_order uuid, p_project text, p_client text, p_description text, p_notes text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  update public.orders
+  set project_name = btrim(p_project), client_name = btrim(p_client),
+      description = coalesce(btrim(p_description), ''), internal_notes = coalesce(btrim(p_notes), ''),
+      updated_at = now()
+  where id = p_order and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  insert into public.order_events (order_id, shop_id, type, actor, actor_user)
+  values (p_order, v_shop, 'info_edited', 'shop', auth.uid());
+end
+$$;
+
+-- Cancelar / reabrir o pedido.
+create or replace function public.cancel_order(p_order uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+begin
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if v_order.status = 'cancelled' then
+    return;
+  end if;
+  update public.orders set status = 'cancelled', updated_at = now() where id = p_order;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note)
+  values (p_order, v_shop, v_order.current_version, 'cancelled', 'shop', auth.uid(), left(coalesce(btrim(p_reason), ''), 2000));
+end
+$$;
+
+create or replace function public.reopen_order(p_order uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+  v_decision text;
+begin
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if v_order.status <> 'cancelled' then
+    return;
+  end if;
+  -- volta para a situação da versão atual
+  select decision into v_decision from public.order_versions
+  where order_id = p_order and number = v_order.current_version;
+  update public.orders set status = coalesce(v_decision, 'pending'), updated_at = now() where id = p_order;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user)
+  values (p_order, v_shop, v_order.current_version, 'reopened', 'shop', auth.uid());
+end
+$$;
+
+-- Revogar o link (o cliente deixa de abrir) e gerar um link novo.
+create or replace function public.revoke_link(p_order uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  update public.orders set token_revoked_at = now(), updated_at = now()
+  where id = p_order and shop_id = v_shop and token_revoked_at is null;
+  if found then
+    insert into public.order_events (order_id, shop_id, type, actor, actor_user)
+    values (p_order, v_shop, 'link_revoked', 'shop', auth.uid());
+  elsif not exists (select 1 from public.orders where id = p_order and shop_id = v_shop) then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+create or replace function public.renew_link(p_order uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_token text := replace(gen_random_uuid()::text, '-', '');
+begin
+  update public.orders set token = v_token, token_revoked_at = null, updated_at = now()
+  where id = p_order and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  insert into public.order_events (order_id, shop_id, type, actor, actor_user)
+  values (p_order, v_shop, 'link_renewed', 'shop', auth.uid());
+  return v_token;
+end
+$$;
+
+-- Registrar no histórico que o link foi copiado ou enviado ao cliente.
+create or replace function public.log_link(p_order uuid, p_type text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_version integer;
+begin
+  if p_type not in ('link_sent', 'link_copied') then
+    raise exception 'invalid_type';
+  end if;
+  select current_version into v_version from public.orders where id = p_order and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user)
+  values (p_order, v_shop, v_version, p_type, 'shop', auth.uid());
+end
+$$;
+
+-- Anexar um arquivo técnico a uma versão (ficha, mapa, peça, ZIP).
+-- A lista só cresce: nenhum arquivo de versão é substituído.
+create or replace function public.add_version_file(
+  p_order uuid, p_number integer, p_file text, p_label text, p_kind text, p_size bigint
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_version public.order_versions;
+begin
+  select * into v_version from public.order_versions
+  where order_id = p_order and number = p_number and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if p_file is null or p_file !~ '^[a-z0-9._-]{1,80}$'
+    or p_kind not in ('zip', 'sheet', 'map', 'piece', 'mockup', 'art')
+    or not exists (
+      select 1 from storage.objects
+      where bucket_id = 'pedidos'
+        and name = v_shop::text || '/' || p_order::text || '/' || v_version.folder || '/' || p_file
+    )
+  then
+    raise exception 'missing_file';
+  end if;
+  if exists (select 1 from jsonb_array_elements(v_version.files) f where f ->> 'file' = p_file) then
+    return;
+  end if;
+  if jsonb_array_length(v_version.files) >= 60 then
+    raise exception 'too_many_files';
+  end if;
+  update public.order_versions
+  set files = files || jsonb_build_object(
+    'file', p_file, 'label', left(coalesce(p_label, p_file), 120), 'kind', p_kind,
+    'size', greatest(coalesce(p_size, 0), 0), 'at', now())
+  where order_id = p_order and number = p_number;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note)
+  values (p_order, v_shop, p_number, 'files_added', 'shop', auth.uid(), left(coalesce(p_label, p_file), 120));
+end
+$$;
+
+-- EXCLUIR PEDIDO: apaga o pedido, as versões, as respostas do cliente e o histórico.
+-- O link do cliente deixa de existir e os arquivos podem ser apagados em seguida.
+-- A dona exclui qualquer pedido da gráfica; a equipe, só os que ela mesma enviou.
+-- Não dá para desfazer: fica só o registro mínimo em order_deletions.
+create or replace function public.delete_order(p_order uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+  v_versions integer;
+begin
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if public.my_role() <> 'owner' and v_order.created_by is distinct from auth.uid() then
+    raise exception 'forbidden';
+  end if;
+
+  select count(*) into v_versions from public.order_versions where order_id = p_order;
+  insert into public.order_deletions (order_id, shop_id, project_name, client_name, last_status, versions, deleted_by)
+  values (p_order, v_shop, v_order.project_name, v_order.client_name, v_order.status, v_versions, auth.uid());
+
+  delete from public.notifications where order_id = p_order;
+  delete from public.order_events where order_id = p_order;
+  delete from public.order_versions where order_id = p_order;
+  delete from public.orders where id = p_order;
+
+  -- pasta dos arquivos, para o site apagá-los pelo armazenamento
+  return jsonb_build_object('base', v_shop::text || '/' || p_order::text);
+end
+$$;
+
+-- Um arquivo só pode ser apagado se o pedido dele foi excluído por delete_order.
+-- (Usada na regra de exclusão do armazenamento: arquivos de pedidos ativos são intocáveis.)
+create or replace function public.order_deleted(p_shop text, p_order text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select p_shop = public.my_shop()::text
+    and exists (
+      select 1 from public.order_deletions d
+      where d.shop_id::text = p_shop and d.order_id::text = p_order
+    )
+    and not exists (select 1 from public.orders o where o.id::text = p_order)
+$$;
+
+-- Pedidos excluídos cujos arquivos ainda não foram apagados (o painel tenta de novo ao abrir).
+create or replace function public.pending_cleanups()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'order', d.order_id, 'base', d.shop_id::text || '/' || d.order_id::text)), '[]'::jsonb)
+  from public.order_deletions d
+  where d.shop_id = public._require_shop() and d.files_purged_at is null
+$$;
+
+-- O site avisa que apagou os arquivos; o servidor confere antes de dar a limpeza por feita.
+create or replace function public.finish_cleanup(p_order uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if exists (
+    select 1 from storage.objects
+    where bucket_id = 'pedidos' and name like v_shop::text || '/' || p_order::text || '/%'
+  ) then
+    raise exception 'files_remain';
+  end if;
+  update public.order_deletions set files_purged_at = now()
+  where order_id = p_order and shop_id = v_shop and files_purged_at is null;
+end
+$$;
+
+-- ============================================================================
+-- 5. FUNÇÕES DO CLIENTE (pelo link, sem conta)
+-- ============================================================================
+
+-- Dados que a página do cliente mostra. Nada de observações internas.
+create or replace function public.client_view(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_order public.orders;
+  v_version public.order_versions;
+  v_shop public.shops;
+  v_arts jsonb;
+  v_member boolean;
+begin
+  if p_token is null or p_token !~ '^[0-9a-f]{32}$' then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if not public._allow('ver:' || public._client_ip(), 120, 60) then
+    return jsonb_build_object('error', 'rate_limited');
+  end if;
+  select * into v_order from public.orders where token = p_token;
+  if not found then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if v_order.token_revoked_at is not null then
+    return jsonb_build_object('error', 'revoked');
+  end if;
+  select * into v_shop from public.shops where id = v_order.shop_id;
+  if v_order.status = 'cancelled' then
+    return jsonb_build_object('error', 'cancelled', 'shop', v_shop.name, 'project', v_order.project_name);
+  end if;
+  select * into v_version from public.order_versions
+  where order_id = v_order.id and number = v_order.current_version;
+
+  -- só o que o 3D precisa: sem o nome original do arquivo e sem o arquivo de impressão
+  select coalesce(jsonb_object_agg(key, value - 'original' - 'name'), '{}'::jsonb)
+  into v_arts from jsonb_each(v_version.arts);
+
+  -- Registra a primeira abertura de cada versão. A gráfica conferindo o próprio link
+  -- (logada no mesmo navegador) não conta como abertura do cliente.
+  v_member := auth.uid() is not null and exists (
+    select 1 from public.shop_members where user_id = auth.uid() and shop_id = v_order.shop_id
+  );
+  if not v_member and not exists (
+    select 1 from public.order_events
+    where order_id = v_order.id and version_number = v_version.number and type = 'link_opened'
+  ) then
+    insert into public.order_events (order_id, shop_id, version_number, type, actor)
+    values (v_order.id, v_order.shop_id, v_version.number, 'link_opened', 'client');
+  end if;
+
+  return jsonb_build_object(
+    'shop', v_shop.name,
+    'project', v_order.project_name,
+    'client', v_order.client_name,
+    'description', v_order.description,
+    'status', v_order.status,
+    'version', v_version.number,
+    'base', v_order.shop_id::text || '/' || v_order.id::text,
+    'folder', v_version.folder,
+    'design', v_version.design,
+    'arts', v_arts,
+    'preview', v_version.preview,
+    'decision', v_version.decision,
+    'decided_at', v_version.decided_at,
+    'decided_by', v_version.client_identity,
+    'change_request', v_version.change_request,
+    'staff_preview', v_member -- a gráfica conferindo o próprio link
+  );
+end
+$$;
+
+-- APROVAR ou SOLICITAR ALTERAÇÃO.
+--   p_version  versão que o cliente estava vendo (uma versão antiga não aprova a nova)
+--   p_action   'approve' | 'request_changes'
+--   p_identity nome informado pelo cliente
+--   p_message  o que mudar (obrigatório em 'request_changes')
+-- A linha do pedido fica travada durante a chamada: cliques simultâneos entram em fila,
+-- o primeiro decide e os demais recebem "already" (sem nova notificação).
+create or replace function public.client_decide(
+  p_token text, p_version integer, p_action text, p_identity text, p_message text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_order public.orders;
+  v_version public.order_versions;
+  v_decision text;
+  v_identity text := left(btrim(coalesce(p_identity, '')), 80);
+  v_message text := left(btrim(coalesce(p_message, '')), 2000);
+  v_now timestamptz := now();
+begin
+  if p_token is null or p_token !~ '^[0-9a-f]{32}$' then
+    return jsonb_build_object('result', 'not_found');
+  end if;
+  if p_action not in ('approve', 'request_changes') then
+    return jsonb_build_object('result', 'invalid');
+  end if;
+  if not public._allow('decidir:' || public._client_ip(), 20, 600)
+    or not public._allow('decidir:' || p_token, 30, 600) then
+    return jsonb_build_object('result', 'rate_limited');
+  end if;
+
+  select * into v_order from public.orders where token = p_token for update;
+  if not found then
+    return jsonb_build_object('result', 'not_found');
+  end if;
+  if v_order.token_revoked_at is not null then
+    return jsonb_build_object('result', 'revoked');
+  end if;
+  if v_order.status = 'cancelled' then
+    return jsonb_build_object('result', 'cancelled');
+  end if;
+  if p_version is distinct from v_order.current_version then
+    return jsonb_build_object('result', 'outdated', 'version', v_order.current_version);
+  end if;
+
+  select * into v_version from public.order_versions
+  where order_id = v_order.id and number = v_order.current_version for update;
+  if v_version.decision is not null then
+    return jsonb_build_object(
+      'result', 'already', 'decision', v_version.decision, 'decided_at', v_version.decided_at,
+      'decided_by', v_version.client_identity, 'version', v_version.number);
+  end if;
+
+  if char_length(v_identity) < 2 then
+    return jsonb_build_object('result', 'invalid', 'field', 'identity');
+  end if;
+  v_decision := case p_action when 'approve' then 'approved' else 'changes_requested' end;
+  if v_decision = 'changes_requested' and char_length(v_message) < 3 then
+    return jsonb_build_object('result', 'invalid', 'field', 'message');
+  end if;
+
+  update public.order_versions
+  set decision = v_decision, decided_at = v_now, client_identity = v_identity,
+      change_request = case when v_decision = 'changes_requested' then v_message end
+  where order_id = v_order.id and number = v_version.number;
+  update public.orders set status = v_decision, updated_at = v_now where id = v_order.id;
+
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, client_identity, note, meta)
+  values (v_order.id, v_order.shop_id, v_version.number, v_decision, 'client', v_identity,
+          case when v_decision = 'changes_requested' then v_message else '' end,
+          jsonb_build_object('ip', public._client_ip(), 'member', auth.uid() is not null and exists (
+            select 1 from public.shop_members where user_id = auth.uid() and shop_id = v_order.shop_id)));
+
+  -- entra na fila do WhatsApp; a chave única impede a segunda notificação da mesma versão
+  insert into public.notifications (shop_id, order_id, version_number, kind, payload)
+  values (v_order.shop_id, v_order.id, v_version.number, v_decision, jsonb_build_object(
+    'project', v_order.project_name, 'client', v_order.client_name, 'identity', v_identity,
+    'version', v_version.number, 'at', v_now))
+  on conflict (order_id, version_number, kind) do nothing;
+
+  return jsonb_build_object(
+    'result', 'ok', 'decision', v_decision, 'decided_at', v_now,
+    'decided_by', v_identity, 'version', v_version.number);
+end
+$$;
+
+-- Quem pode chamar cada função.
+revoke execute on all functions in schema public from public, anon, authenticated;
+grant execute on function public.my_shop(), public.my_role() to authenticated;
+grant execute on function
+  public.join_shop(),
+  public.invite_member(text),
+  public.update_shop(text, text),
+  public.save_measures(jsonb),
+  public.list_orders(),
+  public.get_order(uuid),
+  public.create_order(uuid, text, text, text, text, text, jsonb, jsonb, text),
+  public.add_version(uuid, text, jsonb, jsonb, text, text),
+  public.update_order(uuid, text, text, text, text),
+  public.cancel_order(uuid, text),
+  public.reopen_order(uuid),
+  public.revoke_link(uuid),
+  public.renew_link(uuid),
+  public.log_link(uuid, text),
+  public.add_version_file(uuid, integer, text, text, text, bigint),
+  public.delete_order(uuid),
+  public.order_deleted(text, text),
+  public.pending_cleanups(),
+  public.finish_cleanup(uuid)
+  to authenticated;
+grant execute on function
+  public.client_view(text),
+  public.client_decide(text, integer, text, text, text)
+  to anon, authenticated;
+
+-- ============================================================================
+-- 6. ARMAZENAMENTO
+-- ============================================================================
+
+-- "pedidos": arquivos de cada versão, em <gráfica>/<pedido>/<pasta da versão>/arquivo.
+-- Quem tem o endereço completo de um arquivo consegue abrir (é o que a página do
+-- cliente precisa); os endereços têm pastas aleatórias e não podem ser listados.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
-  'mockups',
-  'mockups',
-  true,
-  10485760,
+  'pedidos', 'pedidos', true, 52428800,
+  array['image/webp', 'image/png', 'image/jpeg', 'image/svg+xml', 'application/pdf', 'application/zip']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+-- Cada gráfica só envia para a própria pasta. Não há regra de alterar, e só dá para
+-- apagar os arquivos de um pedido que a gráfica excluiu: enquanto o pedido existe,
+-- os arquivos de cada versão ficam como foram enviados.
+drop policy if exists "LUCK: enviar arquivos do pedido" on storage.objects;
+create policy "LUCK: enviar arquivos do pedido"
+on storage.objects for insert to authenticated
+with check (bucket_id = 'pedidos' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "LUCK: ver arquivos do pedido" on storage.objects;
+create policy "LUCK: ver arquivos do pedido"
+on storage.objects for select to authenticated
+using (bucket_id = 'pedidos' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "LUCK: apagar arquivos de pedido excluido" on storage.objects;
+create policy "LUCK: apagar arquivos de pedido excluido"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'pedidos'
+  and public.order_deleted((storage.foldername(name))[1], (storage.foldername(name))[2])
+);
+
+-- "mockups": links rápidos do editor (sem pedido). Só contas de uma gráfica enviam.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'mockups', 'mockups', true, 10485760,
   array['image/webp', 'image/png', 'image/jpeg', 'application/json']
 )
 on conflict (id) do update
@@ -17,12 +1186,17 @@ set public = excluded.public,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
--- 2) Permite que o site ENVIE arquivos novos para esse bucket.
---    Não há permissão de alterar nem apagar: um link enviado ao cliente
---    continua mostrando exatamente o que foi publicado.
 drop policy if exists "LUCK: enviar mockups" on storage.objects;
 create policy "LUCK: enviar mockups"
-on storage.objects
-for insert
-to anon
-with check (bucket_id = 'mockups');
+on storage.objects for insert to authenticated
+with check (bucket_id = 'mockups' and public.my_shop() is not null);
+
+-- ============================================================================
+-- 7. PRIMEIRO ACESSO
+-- ============================================================================
+
+-- E-mail que pode criar a primeira gráfica. Para liberar outra gráfica depois,
+-- acrescente uma linha igual com o e-mail e o nome dela e rode este trecho.
+insert into public.shop_invites (email, shop_name)
+values ('luckfrost100@gmail.com', 'LUCK')
+on conflict (email) do nothing;
