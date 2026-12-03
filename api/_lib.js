@@ -1,0 +1,130 @@
+/* eslint-env node */
+// Funções compartilhadas pelas rotas /api (rodam no servidor da Vercel, nunca no navegador).
+//
+// Variáveis de ambiente (Vercel > Project > Settings > Environment Variables):
+//   SUPABASE_URL               endereço do projeto (o mesmo do VITE_SUPABASE_URL)
+//   SUPABASE_SERVICE_ROLE_KEY  chave secreta "service_role" (NUNCA com prefixo VITE_)
+//   ASAAS_API_KEY              chave de API do Asaas
+//   ASAAS_ENV                  "sandbox" (testes) ou "production"
+//   ASAAS_WEBHOOK_TOKEN        token escolhido ao cadastrar o webhook no Asaas
+//   SITE_URL                   endereço do site, ex.: https://luck.vercel.app
+//   RESEND_API_KEY, EMAIL_FROM opcionais: e-mails de aviso de atraso/bloqueio
+
+import { timingSafeEqual } from "node:crypto";
+
+const env = (name) => (process.env[name] || "").trim();
+
+export const SUPABASE_URL = (env("SUPABASE_URL") || env("VITE_SUPABASE_URL")).replace(/\/+$/, "");
+const SERVICE_KEY = env("SUPABASE_SERVICE_ROLE_KEY");
+export const SITE_URL = env("SITE_URL").replace(/\/+$/, "");
+
+const ASAAS_BASE = env("ASAAS_ENV") === "production" ? "https://api.asaas.com/v3" : "https://api-sandbox.asaas.com/v3";
+
+export function missingConfig(names) {
+  return names.filter((name) => !env(name) && !(name === "SUPABASE_URL" && SUPABASE_URL));
+}
+
+export function sendJson(res, status, body) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(body));
+}
+
+export function clientIp(req) {
+  const header = req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "";
+  return String(header).split(",")[0].trim().slice(0, 64) || "desconhecido";
+}
+
+/** Compara segredos sem vazar o tamanho/tempo. */
+export function sameSecret(a, b) {
+  const x = Buffer.from(String(a || ""));
+  const y = Buffer.from(String(b || ""));
+  return x.length > 0 && x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** Chama uma função do banco com a chave service_role. */
+export async function rpc(name, args) {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(args),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(data?.message || `rpc ${name} ${response.status}`);
+    error.code = data?.message;
+    throw error;
+  }
+  return data;
+}
+
+/** Chama a API do Asaas. */
+export async function asaas(path, { method = "GET", body } = {}) {
+  const response = await fetch(`${ASAAS_BASE}${path}`, {
+    method,
+    headers: {
+      access_token: env("ASAAS_API_KEY"),
+      "Content-Type": "application/json",
+      "User-Agent": "luck-saas",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data?.errors?.map((item) => item.description).join(" ") || `Asaas ${response.status}`;
+    const error = new Error(detail);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+/**
+ * Manda o e-mail de acesso (código de 6 dígitos e link) pelo Supabase Auth.
+ * Cria a conta se ainda não existir. O conteúdo do e-mail é o modelo "Magic Link" do Supabase.
+ */
+export async function sendAccessEmail(email) {
+  const redirect = SITE_URL ? `?redirect_to=${encodeURIComponent(`${SITE_URL}/`)}` : "";
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/otp${redirect}`, {
+    method: "POST",
+    headers: { apikey: SERVICE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, create_user: true }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.msg || data.error_description || `otp ${response.status}`);
+  }
+}
+
+/** E-mail avulso (aviso de atraso/bloqueio). Só funciona com RESEND_API_KEY configurada. */
+export async function sendNotice(to, subject, text) {
+  if (!env("RESEND_API_KEY") || !env("EMAIL_FROM") || !to) return false;
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: env("EMAIL_FROM"), to: [to], subject, text }),
+  });
+  return response.ok;
+}
+
+/** Lê o corpo JSON (a Vercel já entrega pronto; em outros ambientes, lê o stream). */
+export async function readBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") return JSON.parse(req.body || "{}");
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 100_000) throw new Error("too_large");
+  }
+  return JSON.parse(raw || "{}");
+}
+
+/** Data de hoje no horário de Brasília (AAAA-MM-DD). */
+export function todayBrasilia() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+}
