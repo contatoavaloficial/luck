@@ -11,6 +11,7 @@ export default defineConfig(({ command, isPreview }) => ({
     },
   },
   plugins: [react(), glsl()],
-  // GitHub Pages publica em /LUCK/; o "npm run preview" usa o mesmo caminho.
-  base: command === "build" || isPreview ? "/LUCK/" : "/",
+  // Na Vercel o site fica na raiz do domínio. No GitHub Pages ele fica em /LUCK/
+  // (o "npm run preview" usa o mesmo caminho).
+  base: process.env.VERCEL ? "/" : command === "build" || isPreview ? "/LUCK/" : "/",
 }));
