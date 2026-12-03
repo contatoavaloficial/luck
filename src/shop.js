@@ -105,8 +105,12 @@ export async function uploadLogo(shopId, file) {
     throw new Error(OFFLINE);
   }
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) throw new Error("Só a dona da gráfica pode trocar o logo.");
-    throw new Error(`Falha ao enviar o logo (${response.status}).`);
+    // o armazenamento costuma responder 400 com o código verdadeiro no corpo
+    const data = await response.json().catch(() => ({}));
+    const status = Number(data.statusCode) || response.status;
+    if (status === 401 || status === 403) throw new Error("Só a dona da gráfica pode trocar o logo.");
+    if (status === 413) throw new Error("Imagem grande demais para enviar.");
+    throw new Error(`Falha ao enviar o logo (${status}).`);
   }
   return rpc("set_logo", { p_file: name });
 }

@@ -170,7 +170,7 @@ for (const [what, sql, params] of writes) {
   check(`anônimo não consegue ${what} direto no banco`, denied(await as(null, sql, params)));
 }
 const bUpdate = await as(U.b, "update public.shops set name = 'Hackeada', measures = '{}' where id = $1 returning id", [A.id]);
-check("gráfica B não altera nome nem medidas da A", Array.isArray(bUpdate) && bUpdate.length === 0
+check("gráfica B não altera nome nem medidas da A", (denied(bUpdate) || (Array.isArray(bUpdate) && bUpdate.length === 0))
   && (await admin("select name from public.shops where id = $1", [A.id]))[0].name === "Gráfica A");
 
 // Funções da gráfica usadas contra o pedido da A
@@ -221,7 +221,7 @@ const view = await rpc(null, "public.client_view($1)", [oA.token]);
 const viewText = JSON.stringify(view);
 check("cliente vê o próprio projeto", view?.project === "Uniforme Secreto");
 const ALLOWED_KEYS = new Set(["shop", "project", "client", "description", "status", "version", "base", "folder", "design", "arts",
-  "preview", "decision", "decided_at", "decided_by", "change_request", "staff_preview"]);
+  "preview", "decision", "decided_at", "decided_by", "change_request", "staff_preview", "shop_logo"]);
 const extraKeys = Object.keys(view || {}).filter((k) => !ALLOWED_KEYS.has(k));
 check("página do cliente só recebe os campos previstos", extraKeys.length === 0, extraKeys.join(", "));
 check("cliente não recebe observações internas, token, WhatsApp, medidas nem quem criou",
