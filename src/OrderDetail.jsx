@@ -275,9 +275,11 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
     };
     const timer = setInterval(tick, REFRESH_MS);
     document.addEventListener("visibilitychange", tick);
+    window.addEventListener("luck:notification", tick); // cliente respondeu: atualiza na hora
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("luck:notification", tick);
     };
   }, [load]);
 

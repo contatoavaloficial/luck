@@ -4,6 +4,7 @@ import MockupStage from "./MockupStage.jsx";
 import { usePresenting } from "./hooks.js";
 import Modal from "./Modal.jsx";
 import { COMPANY, isMobileDevice } from "./config.js";
+import { kickDispatch } from "./notifications/api.js";
 import { clientDecide, clientView, formatDateTime, modelLabel, versionLabel, versionToMockup } from "./orders.js";
 
 // Situações em que o projeto não pode ser mostrado. O texto não revela dados do pedido.
@@ -227,6 +228,7 @@ export default function ApprovalPage({ token }) {
       setDialog(null);
       setAnswer({ status: "idle" });
       if (reply.result === "ok") {
+        kickDispatch(); // avisa a gráfica agora (push, e-mail, WhatsApp)
         setNotice({
           ok: true,
           text:

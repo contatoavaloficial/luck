@@ -4017,6 +4017,15 @@ code {
   .topbar-actions .btn {
     padding: 0 10px;
   }
+
+  /* o nome da gráfica já aparece em Configurações; aqui o espaço vai para os botões */
+  .topbar-shop {
+    display: none;
+  }
+
+  .topbar-shop + .topbar-actions {
+    margin-left: auto;
+  }
 }
 
 @media (max-width: 350px) {

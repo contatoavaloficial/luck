@@ -301,9 +301,11 @@ export default function OrdersPanel({ shop, orderId, go, onLogout, onNewVersion 
     };
     const timer = setInterval(tick, REFRESH_MS);
     document.addEventListener("visibilitychange", tick);
+    window.addEventListener("luck:notification", tick); // cliente respondeu: atualiza na hora
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("luck:notification", tick);
     };
   }, [refresh]);
 

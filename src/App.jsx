@@ -17,6 +17,7 @@ import Toast from "./Toast.jsx";
 import Settings from "./Settings.jsx";
 import { ShopContext, loadSettings, preferencesOf, saveMeasures } from "./shop.js";
 import { cleanTable, loadLocalMeasurements } from "./production/measurements.js";
+import NotificationsProvider from "./notifications/NotificationsProvider.jsx";
 import { usePresenting, useToast, useViewControls } from "./hooks.js";
 import { COMPANY, DEFAULT_DESIGN, PART_LABELS } from "./config.js";
 import { buildApprovalLink, buildClientLink, buildCloudLink, normalizeMockup, parseClientLink } from "./link.js";
@@ -647,6 +648,7 @@ function Workspace({ initialShop, onLogout }) {
 
   return (
     <ShopContext.Provider value={shopValue}>
+      <NotificationsProvider shop={shop} go={go}>
       <EditorApp
         shop={shop}
         hidden={route.screen !== "editor"}
@@ -680,6 +682,7 @@ function Workspace({ initialShop, onLogout }) {
           </p>
         </Modal>
       )}
+      </NotificationsProvider>
     </ShopContext.Provider>
   );
 }

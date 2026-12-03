@@ -97,8 +97,18 @@ O antigo "Gerar link" continua na aba Enviar como **link de apresentação** (`�
 
 - aviso automático no WhatsApp da gráfica (as respostas já entram numa fila no banco, uma por versão);
 - pacote técnico (ficha, mapa e peças) guardado em cada versão;
-- medidas das peças guardadas na conta da gráfica, e não só no navegador;
-- telas para a dona da gráfica convidar a equipe e ajustar o WhatsApp.
+
+## Configurações da gráfica
+
+Em **Configurações** (`#/configuracoes`, engrenagem na barra do topo):
+
+- **Gráfica**: nome, logo (aparece na página de aprovação do cliente) e WhatsApp.
+- **Equipe**: quem tem acesso, convites pendentes, convidar e remover pessoas. Quem é removido perde o acesso na hora. Mostra os lugares usados do plano.
+- **Medidas**: tabela de medidas por modelo e tamanho, salva na conta.
+- **Preferências**: modelo que abre no editor, tamanho e resolução padrão da Produção, medidas de exemplo e a mensagem que vai com o link para o cliente (`{cliente}`, `{projeto}`, `{grafica}`, `{link}`).
+- **Plano e conta**: assinatura e atalho para senha e aparelhos.
+
+Só a dona muda nome, logo, equipe e preferências; a equipe vê e preenche medidas. Tudo é conferido no servidor (seção "10. CONFIGURAÇÕES DA GRÁFICA" do `setup.sql`).
 
 ## Arquivos para produção
 
@@ -120,8 +130,10 @@ Esquerda e direita consideram a camisa vista de frente. Gola, barras, vieses e v
 
 O modelo 3D não está em escala real, então **as medidas em centímetros não são calculadas nem estimadas**: precisam ser cadastradas, por modelo e por tamanho (PP a XGG). A medida de cada peça é a largura e a altura do retângulo que envolve o molde.
 
-- Na tela, as medidas digitadas ficam salvas no navegador daquele aparelho.
-- Para valer em todos os aparelhos, preencha a tabela `OFFICIAL_MEASUREMENTS` em [`src/production/measurements.js`](src/production/measurements.js).
+- Com conta, as medidas ficam salvas **na conta da gráfica** (banco, `shops.measures`) e valem para toda a equipe, em qualquer aparelho. Dá para preencher peça por peça na aba Produção ou a tabela inteira em **Configurações > Medidas** (frente, costas e mangas de cada modelo e tamanho). Uma gráfica nunca vê as medidas de outra.
+- Medidas que estavam só no navegador (versões antigas) vão sozinhas para a conta no primeiro acesso.
+- Sem Supabase (modo demonstração), ficam no navegador.
+- `OFFICIAL_MEASUREMENTS` em [`src/production/measurements.js`](src/production/measurements.js) vale para todas as gráficas, abaixo da tabela de cada uma.
 - Peça sem medida não é exportada, e o botão de gerar fica bloqueado até cadastrar ou desmarcar a peça.
 
 #### Medidas de teste
@@ -132,7 +144,7 @@ Para experimentar o sistema antes de ter a tabela da malharia, há um conjunto d
 - o mapa técnico e a ficha saem com a faixa "MEDIDAS DE TESTE — NÃO USAR EM PRODUÇÃO";
 - a pasta do pacote se chama `PRODUCAO_TESTE_…`.
 
-Gola, vistas, barras e vieses não têm medida publicada e ficam sem cadastro. Digitar uma medida por cima, ou preencher a tabela oficial, substitui a de teste. Para desligar tudo, troque `USE_TEST_MEASUREMENTS` para `false`.
+Gola, vistas, barras e vieses não têm medida publicada e ficam sem cadastro. Digitar uma medida por cima, ou preencher a tabela oficial, substitui a de teste. Com conta, quem liga ou desliga é a gráfica, em **Configurações > Preferências > Medidas de exemplo** (desligado por padrão). `USE_TEST_MEASUREMENTS` vale só para o modo demonstração, sem Supabase.
 
 A tela também avisa quando a proporção digitada difere da peça do modelo 3D e quando a arte fica com poucos DPI no tamanho real.
 
