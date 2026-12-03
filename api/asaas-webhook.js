@@ -1,0 +1,76 @@
+/* eslint-env node */
+// POST /api/asaas-webhook — avisos do Asaas (pagamento confirmado, atraso, estorno, cancelamento).
+//
+// Configure no Asaas: Integrações > Webhooks > URL https://SEU-SITE/api/asaas-webhook,
+// com o "Token de autenticação" igual a ASAAS_WEBHOOK_TOKEN. Eventos: cobranças e assinaturas.
+
+import { SITE_URL, missingConfig, readBody, rpc, sameSecret, sendAccessEmail, sendJson, sendNotice } from "./_lib.js";
+
+const brDate = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return sendJson(res, 405, { error: "method" });
+  const missing = missingConfig(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ASAAS_WEBHOOK_TOKEN"]);
+  if (missing.length) {
+    console.error("webhook: faltam variáveis", missing);
+    return sendJson(res, 503, { error: "config" });
+  }
+  // Primeiro de tudo: o aviso veio mesmo do Asaas?
+  if (!sameSecret(req.headers["asaas-access-token"], process.env.ASAAS_WEBHOOK_TOKEN.trim())) {
+    return sendJson(res, 401, { error: "unauthorized" });
+  }
+
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return sendJson(res, 400, { error: "body" });
+  }
+  const event = String(body.event || "");
+  const payment = body.payment && typeof body.payment === "object" ? body.payment : null;
+  const subscriptionId = payment?.subscription || body.subscription?.id || null;
+  if (!event) return sendJson(res, 400, { error: "event" });
+  const eventId = String(body.id || `${event}:${payment?.id || body.subscription?.id || ""}:${payment?.status || ""}`);
+
+  let result;
+  try {
+    result = await rpc("billing_event", {
+      p_event_id: eventId.slice(0, 200),
+      p_event: event,
+      p_subscription: subscriptionId,
+      p_payment: payment
+        ? {
+            id: payment.id,
+            status: payment.status,
+            value: payment.value,
+            dueDate: payment.dueDate,
+            billingType: payment.billingType,
+            invoiceUrl: payment.invoiceUrl,
+          }
+        : {},
+    });
+  } catch (error) {
+    console.error("webhook: billing_event", error.message);
+    return sendJson(res, 500, { error: "db" }); // o Asaas tenta de novo
+  }
+
+  try {
+    if (result.action === "activated" && result.email) {
+      await sendAccessEmail(result.email);
+    } else if (result.action === "overdue" && result.email) {
+      await sendNotice(
+        result.email,
+        "LUCK: pagamento em atraso",
+        `Olá! Não identificamos o pagamento da sua assinatura do LUCK.\n\nVocê continua com acesso por mais 5 dias. Para não perder o acesso, pague aqui: ${payment?.invoiceUrl || SITE_URL}\n\nSe já pagou, desconsidere esta mensagem.`,
+      );
+    } else if (result.action === "suspended" && result.email) {
+      await sendNotice(result.email, "LUCK: acesso suspenso", `O acesso da sua gráfica ao LUCK foi suspenso por estorno ou contestação do pagamento. Fale com a gente para regularizar.`);
+    } else if (result.action === "canceled" && result.email) {
+      await sendNotice(result.email, "LUCK: assinatura cancelada", `Sua assinatura do LUCK foi cancelada. O acesso continua até o fim do período já pago${payment?.dueDate ? ` (${brDate(payment.dueDate)})` : ""}.`);
+    }
+  } catch (error) {
+    // O pagamento já foi registrado; o e-mail pode ser reenviado pela tela de login ("Receber código").
+    console.error("webhook: e-mail", error.message);
+  }
+  return sendJson(res, 200, { ok: true, action: result.action });
+}

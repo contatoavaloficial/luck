@@ -72,6 +72,7 @@ const MESSAGES = {
   invalid_email: "E-mail inválido.",
   too_many_files: "Esta versão já tem arquivos demais.",
   files_remain: "Ainda há arquivos deste pedido no armazenamento.",
+  seat_limit: "Todos os lugares do plano estão ocupados. Remova alguém da equipe ou fale com o LUCK para aumentar o plano.",
 };
 
 async function rpc(name, args) {

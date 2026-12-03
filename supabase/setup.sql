@@ -299,6 +299,16 @@ begin
   if v_shop is null then
     raise exception 'no_shop';
   end if;
+  -- Assinatura em dia (seção 9) e aparelho não desconectado pelo limite de aparelhos.
+  if not public._shop_has_access(v_shop) then
+    raise exception 'subscription_inactive';
+  end if;
+  if exists (
+    select 1 from public.user_devices
+    where session_id = nullif(auth.jwt() ->> 'session_id', '') and revoked_at is not null
+  ) then
+    raise exception 'session_revoked';
+  end if;
   return v_shop;
 end
 $$;
@@ -448,13 +458,16 @@ begin
       insert into public.shop_members (user_id, shop_id, role) values (v_uid, v_shop, 'owner');
     else
       v_shop := v_invite.shop_id;
-      insert into public.shop_members (user_id, shop_id, role) values (v_uid, v_shop, 'staff');
+      -- convite de dona: gráfica criada pelo pagamento da assinatura (seção 9)
+      insert into public.shop_members (user_id, shop_id, role)
+      values (v_uid, v_shop, case when v_invite.role = 'owner' then 'owner' else 'staff' end);
     end if;
     update public.shop_invites set used_at = now() where email = v_email;
   end if;
   return (
     select jsonb_build_object(
-      'id', s.id, 'name', s.name, 'whatsapp', s.whatsapp, 'role', m.role, 'measures', s.measures)
+      'id', s.id, 'name', s.name, 'whatsapp', s.whatsapp, 'role', m.role, 'measures', s.measures,
+      'billing', public._billing_json(s.id))
     from public.shops s join public.shop_members m on m.shop_id = s.id
     where m.user_id = v_uid
   );
@@ -477,6 +490,13 @@ begin
   end if;
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
     raise exception 'invalid_email';
+  end if;
+  -- Limite de lugares do plano: pessoas na equipe + convites ainda não usados.
+  if exists (select 1 from public.shop_invites where email = v_email and shop_id = v_shop and used_at is null) then
+    return;
+  end if;
+  if public._seats_used(v_shop) >= (select seat_limit from public.shops where id = v_shop) then
+    raise exception 'seat_limit';
   end if;
   insert into public.shop_invites (email, shop_id) values (v_email, v_shop)
   on conflict (email) do nothing;
@@ -1200,3 +1220,488 @@ with check (bucket_id = 'mockups' and public.my_shop() is not null);
 insert into public.shop_invites (email, shop_name)
 values ('luckfrost100@gmail.com', 'LUCK')
 on conflict (email) do nothing;
+
+-- ============================================================================
+-- 9. ASSINATURA E ACESSO (cadastro pago, cobrança mensal, lugares e aparelhos)
+-- ============================================================================
+--
+-- Como funciona:
+--   1. A gráfica se cadastra em #/assinar. O servidor (api/assinar.js) chama signup_start
+--      e cria a assinatura no Asaas (cartão, Pix ou boleto).
+--   2. Quando o pagamento entra, o Asaas avisa api/asaas-webhook.js, que chama billing_event:
+--      a gráfica é criada, o e-mail da dona vira um convite de "dona" e ela recebe por e-mail
+--      um código/link de acesso (sem precisar criar senha).
+--   3. Pagamentos seguintes estendem o período. Atraso: 5 dias de carência com aviso na tela;
+--      depois disso a gráfica fica bloqueada (o link dos clientes continua abrindo) até pagar.
+--   4. Contra repasse/revenda: limite de pessoas por plano (seat_limit), limite de aparelhos
+--      conectados por pessoa (o mais antigo é desconectado) e registro de acessos (access_log).
+--
+-- Gráficas criadas por convite manual (como a do LUCK) ficam com plano "cortesia", sem cobrança.
+
+alter table public.shops add column if not exists status text not null default 'active';
+alter table public.shops add column if not exists plan text not null default 'cortesia';
+alter table public.shops add column if not exists seat_limit integer not null default 3;
+alter table public.shops add column if not exists device_limit integer not null default 2;
+alter table public.shops add column if not exists current_period_end timestamptz;
+alter table public.shops add column if not exists grace_until timestamptz;
+alter table public.shops add column if not exists pay_url text;
+alter table public.shops add column if not exists owner_email text;
+alter table public.shops add column if not exists asaas_customer text;
+alter table public.shops add column if not exists asaas_subscription text;
+alter table public.shops add column if not exists terms_accepted_at timestamptz;
+do $$ begin
+  alter table public.shops add constraint shops_status_check
+    check (status in ('active', 'trialing', 'past_due', 'suspended', 'canceled'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.shops add constraint shops_limits_check
+    check (seat_limit between 1 and 100 and device_limit between 1 and 10);
+exception when duplicate_object then null; end $$;
+create unique index if not exists shops_asaas_subscription on public.shops (asaas_subscription)
+  where asaas_subscription is not null;
+
+-- Convite de dona (gráfica criada pelo pagamento) ou de equipe.
+alter table public.shop_invites add column if not exists role text not null default 'staff';
+do $$ begin
+  alter table public.shop_invites add constraint shop_invites_role_check check (role in ('owner', 'staff'));
+exception when duplicate_object then null; end $$;
+
+-- Planos à venda. Para mudar preço ou limites, edite aqui (ou na tabela, pelo painel do
+-- Supabase). Gráficas que já assinam mantêm o que contrataram; o preço novo vale para novos cadastros.
+create table if not exists public.plans (
+  id text primary key check (id ~ '^[a-z0-9-]{2,30}$'),
+  name text not null,
+  price numeric(10, 2) not null check (price > 0),
+  seat_limit integer not null check (seat_limit between 1 and 100),
+  device_limit integer not null default 2 check (device_limit between 1 and 10),
+  active boolean not null default true,
+  sort integer not null default 0
+);
+insert into public.plans (id, name, price, seat_limit, device_limit, sort)
+values ('mensal', 'LUCK Mensal', 100.00, 3, 2, 1)
+on conflict (id) do nothing;
+
+-- Cadastros feitos em #/assinar, antes e depois do pagamento.
+create table if not exists public.signups (
+  id uuid primary key default gen_random_uuid(),
+  email text not null check (email = lower(btrim(email)) and char_length(email) <= 200),
+  shop_name text not null check (char_length(btrim(shop_name)) between 1 and 80),
+  owner_name text not null check (char_length(btrim(owner_name)) between 1 and 120),
+  whatsapp text check (whatsapp is null or whatsapp ~ '^[0-9]{10,15}$'),
+  document text not null check (document ~ '^([0-9]{11}|[0-9]{14})$'), -- CPF ou CNPJ, só dígitos
+  plan text not null references public.plans (id),
+  ip text,
+  terms_accepted_at timestamptz not null default now(),
+  asaas_customer text,
+  asaas_subscription text unique,
+  shop_id uuid references public.shops (id) on delete set null,
+  paid_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists signups_email on public.signups (email);
+
+-- Aparelhos conectados (uma linha por sessão de login do Supabase).
+create table if not exists public.user_devices (
+  session_id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  label text not null default '' check (char_length(label) <= 120),
+  ip text,
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  revoked_at timestamptz,
+  revoked_reason text
+);
+create index if not exists user_devices_user on public.user_devices (user_id, last_seen desc);
+
+-- Registro de acessos (auditoria contra repasse de conta).
+create table if not exists public.access_log (
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  user_id uuid not null,
+  session_id text,
+  ip text,
+  label text,
+  at timestamptz not null default now()
+);
+create index if not exists access_log_shop on public.access_log (shop_id, at desc);
+
+-- Eventos do Asaas já processados (o mesmo aviso pode chegar mais de uma vez).
+create table if not exists public.billing_events (
+  event_id text primary key,
+  event text not null,
+  subscription text,
+  payload jsonb not null default '{}'::jsonb,
+  result text,
+  received_at timestamptz not null default now()
+);
+
+alter table public.plans enable row level security;
+alter table public.signups enable row level security;
+alter table public.user_devices enable row level security;
+alter table public.access_log enable row level security;
+alter table public.billing_events enable row level security;
+revoke all on public.plans, public.signups, public.user_devices, public.access_log, public.billing_events
+  from anon, authenticated;
+
+-- A gráfica pode usar o sistema agora?
+create or replace function public._shop_has_access(p_shop uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce((
+    select case s.status
+      when 'active' then s.current_period_end is null or s.current_period_end + interval '5 days' > now()
+      when 'trialing' then s.current_period_end > now()
+      when 'past_due' then coalesce(s.grace_until, now()) > now()
+      when 'canceled' then coalesce(s.current_period_end, now()) > now()
+      else false
+    end
+    from public.shops s where s.id = p_shop
+  ), false)
+$$;
+
+-- Lugares ocupados: pessoas na equipe + convites de equipe ainda não usados.
+create or replace function public._seats_used(p_shop uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select (select count(*) from public.shop_members where shop_id = p_shop)::integer
+       + (select count(*) from public.shop_invites where shop_id = p_shop and used_at is null and role = 'staff')::integer
+$$;
+
+-- Situação da assinatura, como o site mostra.
+create or replace function public._billing_json(p_shop uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'status', s.status,
+    'plan', s.plan,
+    'access', public._shop_has_access(s.id),
+    'warning', s.status = 'past_due' and public._shop_has_access(s.id),
+    'seat_limit', s.seat_limit,
+    'seats_used', public._seats_used(s.id),
+    'device_limit', s.device_limit,
+    'current_period_end', s.current_period_end,
+    'grace_until', s.grace_until,
+    'pay_url', s.pay_url)
+  from public.shops s where s.id = p_shop
+$$;
+
+-- Situação da assinatura da gráfica logada (funciona mesmo com a gráfica bloqueada).
+create or replace function public.billing_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public.my_shop();
+begin
+  if v_shop is null then
+    raise exception 'no_shop';
+  end if;
+  return public._billing_json(v_shop);
+end
+$$;
+
+-- Chamado pelo site logo após entrar e de tempos em tempos. Registra o aparelho e, se a
+-- pessoa passou do limite de aparelhos, desconecta os mais antigos.
+create or replace function public.register_device(p_label text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_session text := nullif(auth.jwt() ->> 'session_id', '');
+  v_shop uuid := public.my_shop();
+  v_label text := left(btrim(coalesce(p_label, '')), 120);
+  v_row public.user_devices;
+  v_limit integer;
+  v_revoked integer := 0;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if v_shop is null then
+    raise exception 'no_shop';
+  end if;
+  if v_session is null then
+    return jsonb_build_object('ok', true);
+  end if;
+  select * into v_row from public.user_devices where session_id = v_session;
+  if found and v_row.revoked_at is not null then
+    raise exception 'session_revoked';
+  end if;
+  if not found then
+    insert into public.user_devices (session_id, user_id, shop_id, label, ip)
+    values (v_session, v_uid, v_shop, v_label, public._client_ip());
+    insert into public.access_log (shop_id, user_id, session_id, ip, label)
+    values (v_shop, v_uid, v_session, public._client_ip(), v_label);
+  else
+    if v_row.last_seen < now() - interval '1 hour' then
+      insert into public.access_log (shop_id, user_id, session_id, ip, label)
+      values (v_shop, v_uid, v_session, public._client_ip(), v_label);
+    end if;
+    update public.user_devices set last_seen = now(), ip = public._client_ip()
+    where session_id = v_session;
+  end if;
+
+  -- Limite de aparelhos por pessoa: fica o aparelho atual e os usados mais recentemente.
+  select device_limit into v_limit from public.shops where id = v_shop;
+  with ranked as (
+    select session_id from public.user_devices
+    where user_id = v_uid and revoked_at is null and session_id <> v_session
+    order by last_seen desc
+    offset greatest(v_limit - 1, 0)
+  )
+  update public.user_devices d set revoked_at = now(), revoked_reason = 'device_limit'
+  from ranked where d.session_id = ranked.session_id;
+  get diagnostics v_revoked = row_count;
+  return jsonb_build_object('ok', true, 'limit', v_limit, 'disconnected', v_revoked);
+end
+$$;
+
+-- Aparelhos conectados: a dona vê os da equipe toda; as outras pessoas, só os seus.
+create or replace function public.list_devices()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'session', d.session_id, 'user', d.user_id, 'email', u.email, 'label', d.label,
+      'last_seen', d.last_seen, 'first_seen', d.first_seen,
+      'current', d.session_id = nullif(auth.jwt() ->> 'session_id', ''))
+    order by d.last_seen desc), '[]'::jsonb)
+  from public.user_devices d join auth.users u on u.id = d.user_id
+  where d.shop_id = public.my_shop() and d.revoked_at is null
+    and (d.user_id = auth.uid() or public.my_role() = 'owner')
+$$;
+
+-- Desconecta um aparelho (o próprio, ou qualquer um da equipe se for a dona).
+create or replace function public.revoke_device(p_session text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or public.my_shop() is null then
+    raise exception 'not_authenticated';
+  end if;
+  update public.user_devices set revoked_at = now(), revoked_reason = 'manual'
+  where session_id = p_session and shop_id = public.my_shop() and revoked_at is null
+    and (user_id = auth.uid() or public.my_role() = 'owner');
+end
+$$;
+
+-- Planos à venda, para a página de cadastro (pública).
+create or replace function public.list_plans()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', id, 'name', name, 'price', price, 'seat_limit', seat_limit, 'device_limit', device_limit)
+    order by sort, price), '[]'::jsonb)
+  from public.plans where active
+$$;
+
+-- --- Funções do servidor (só a chave service_role, usada em /api na Vercel) ---
+
+-- Novo cadastro pelo site. Devolve o id do cadastro.
+create or replace function public.signup_start(
+  p_email text, p_shop_name text, p_owner_name text, p_whatsapp text, p_document text, p_ip text, p_plan text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_doc text := regexp_replace(coalesce(p_document, ''), '\D', '', 'g');
+  v_whatsapp text := nullif(regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g'), '');
+  v_id uuid;
+  v_plan public.plans;
+begin
+  if not public._allow('signup:' || coalesce(p_ip, '?'), 5, 3600) then
+    raise exception 'rate_limited';
+  end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
+    raise exception 'invalid_email';
+  end if;
+  if v_doc !~ '^([0-9]{11}|[0-9]{14})$' then
+    raise exception 'invalid_document';
+  end if;
+  if char_length(btrim(coalesce(p_shop_name, ''))) not between 1 and 80
+     or char_length(btrim(coalesce(p_owner_name, ''))) not between 1 and 120 then
+    raise exception 'invalid_name';
+  end if;
+  if v_whatsapp is not null and v_whatsapp !~ '^[0-9]{10,15}$' then
+    raise exception 'invalid_whatsapp';
+  end if;
+  if exists (
+    select 1 from public.shop_members m join auth.users u on u.id = m.user_id
+    where lower(u.email) = v_email
+  ) or exists (select 1 from public.shop_invites where email = v_email and used_at is null) then
+    raise exception 'already_customer';
+  end if;
+  select * into v_plan from public.plans where id = coalesce(p_plan, 'mensal') and active;
+  if v_plan.id is null then
+    raise exception 'invalid_plan';
+  end if;
+  insert into public.signups (email, shop_name, owner_name, whatsapp, document, plan, ip)
+  values (v_email, btrim(p_shop_name), btrim(p_owner_name), v_whatsapp, v_doc, v_plan.id, p_ip)
+  returning id into v_id;
+  return jsonb_build_object('id', v_id, 'plan', v_plan.id, 'name', v_plan.name, 'price', v_plan.price);
+end
+$$;
+
+-- Liga o cadastro ao cliente e à assinatura criados no Asaas.
+create or replace function public.signup_attach(p_signup uuid, p_customer text, p_subscription text)
+returns void
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  update public.signups set asaas_customer = p_customer, asaas_subscription = p_subscription
+  where id = p_signup and shop_id is null
+$$;
+
+-- Aviso do Asaas (webhook). Idempotente: o mesmo evento processado duas vezes não muda nada.
+-- Devolve { action, email, shop } para o servidor saber se manda o e-mail de acesso.
+create or replace function public.billing_event(
+  p_event_id text, p_event text, p_subscription text, p_payment jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop public.shops;
+  v_signup public.signups;
+  v_due timestamptz;
+  v_action text := 'ignored';
+  v_email text;
+begin
+  if p_event_id is null or p_event is null then
+    raise exception 'invalid_event';
+  end if;
+  insert into public.billing_events (event_id, event, subscription, payload)
+  values (p_event_id, p_event, p_subscription, coalesce(p_payment, '{}'::jsonb))
+  on conflict (event_id) do nothing;
+  if not found then
+    return jsonb_build_object('action', 'duplicate');
+  end if;
+  if p_subscription is null then
+    update public.billing_events set result = 'ignored' where event_id = p_event_id;
+    return jsonb_build_object('action', 'ignored');
+  end if;
+
+  select * into v_shop from public.shops where asaas_subscription = p_subscription for update;
+  v_due := coalesce(nullif(p_payment ->> 'dueDate', '')::date, current_date)::timestamptz;
+
+  if p_event in ('PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED') then
+    if v_shop.id is null then
+      select * into v_signup from public.signups where asaas_subscription = p_subscription for update;
+      if v_signup.id is not null then
+        insert into public.shops (name, whatsapp, status, plan, seat_limit, device_limit, current_period_end,
+          owner_email, asaas_customer, asaas_subscription, terms_accepted_at)
+        select v_signup.shop_name, v_signup.whatsapp, 'active', p.id, p.seat_limit, p.device_limit,
+          v_due + interval '1 month', v_signup.email, v_signup.asaas_customer, p_subscription,
+          v_signup.terms_accepted_at
+        from public.plans p where p.id = v_signup.plan
+        returning * into v_shop;
+        insert into public.shop_invites (email, shop_name, shop_id, role)
+        values (v_signup.email, v_signup.shop_name, v_shop.id, 'owner')
+        on conflict (email) do update
+          set shop_id = excluded.shop_id, shop_name = excluded.shop_name, role = 'owner', used_at = null;
+        update public.signups set shop_id = v_shop.id, paid_at = now() where id = v_signup.id;
+        v_action := 'activated';
+        v_email := v_signup.email;
+      end if;
+    else
+      update public.shops
+      set status = 'active', grace_until = null, pay_url = null,
+          current_period_end = greatest(coalesce(current_period_end, v_due), v_due + interval '1 month')
+      where id = v_shop.id;
+      v_action := 'renewed';
+      v_email := v_shop.owner_email;
+    end if;
+  elsif v_shop.id is null then
+    v_action := 'ignored';
+  elsif p_event = 'PAYMENT_OVERDUE' then
+    update public.shops
+    set status = case when status in ('active', 'trialing') then 'past_due' else status end,
+        grace_until = coalesce(grace_until, now() + interval '5 days'),
+        pay_url = coalesce(nullif(p_payment ->> 'invoiceUrl', ''), pay_url)
+    where id = v_shop.id;
+    v_action := 'overdue';
+    v_email := v_shop.owner_email;
+  elsif p_event in ('PAYMENT_CREATED', 'PAYMENT_UPDATED') then
+    update public.shops set pay_url = coalesce(nullif(p_payment ->> 'invoiceUrl', ''), pay_url)
+    where id = v_shop.id;
+    v_action := 'invoice';
+  elsif p_event in ('PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE') then
+    update public.shops set status = 'suspended' where id = v_shop.id;
+    v_action := 'suspended';
+    v_email := v_shop.owner_email;
+  elsif p_event in ('SUBSCRIPTION_DELETED', 'SUBSCRIPTION_INACTIVATED') then
+    update public.shops set status = 'canceled' where id = v_shop.id and status <> 'suspended';
+    v_action := 'canceled';
+    v_email := v_shop.owner_email;
+  end if;
+
+  update public.billing_events set result = v_action where event_id = p_event_id;
+  return jsonb_build_object('action', v_action, 'email', v_email, 'shop', v_shop.id);
+end
+$$;
+
+-- Relatório para os donos do LUCK (painel do Supabase > SQL Editor):
+--   select * from public.sharing_report;
+-- Mostra, por gráfica, pessoas, aparelhos ativos e endereços de internet diferentes nos
+-- últimos 7 dias. Muitos aparelhos/IPs para poucas pessoas indica conta repassada.
+create or replace view public.sharing_report as
+select s.id as shop_id, s.name, s.status, s.plan, s.seat_limit,
+  (select count(*) from public.shop_members m where m.shop_id = s.id) as people,
+  (select count(*) from public.user_devices d where d.shop_id = s.id and d.revoked_at is null) as active_devices,
+  (select count(*) from public.user_devices d where d.shop_id = s.id and d.revoked_reason = 'device_limit'
+     and d.revoked_at > now() - interval '7 days') as kicked_7d,
+  (select count(distinct a.ip) from public.access_log a where a.shop_id = s.id and a.at > now() - interval '7 days') as ips_7d,
+  (select max(a.at) from public.access_log a where a.shop_id = s.id) as last_access
+from public.shops s;
+revoke all on public.sharing_report from anon, authenticated;
+
+revoke execute on function
+  public._shop_has_access(uuid), public._seats_used(uuid), public._billing_json(uuid),
+  public.billing_status(), public.register_device(text), public.list_devices(), public.revoke_device(text),
+  public.list_plans(), public.signup_start(text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
+  public.billing_event(text, text, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function
+  public.billing_status(), public.register_device(text), public.list_devices(), public.revoke_device(text)
+  to authenticated;
+grant execute on function public.list_plans() to anon, authenticated;
+grant execute on function
+  public.signup_start(text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
+  public.billing_event(text, text, text, jsonb)
+  to service_role;

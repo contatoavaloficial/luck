@@ -1,0 +1,96 @@
+/* eslint-env node */
+// POST /api/assinar — cadastro de uma gráfica nova.
+// Cria o cadastro no banco, o cliente e a assinatura mensal no Asaas, e devolve o endereço
+// da página de pagamento (cartão, Pix ou boleto). A gráfica só é criada quando o pagamento entra
+// (veja asaas-webhook.js).
+
+import { SITE_URL, asaas, clientIp, missingConfig, readBody, rpc, sendJson, todayBrasilia } from "./_lib.js";
+
+const ERRORS = {
+  rate_limited: [429, "Muitos cadastros a partir desta conexão. Tente de novo em uma hora."],
+  invalid_email: [400, "Confira o e-mail."],
+  invalid_document: [400, "Confira o CPF ou CNPJ (só números)."],
+  invalid_name: [400, "Preencha o nome da gráfica e o seu nome."],
+  invalid_whatsapp: [400, "Confira o WhatsApp, com DDD."],
+  invalid_plan: [400, "Plano indisponível. Atualize a página."],
+  already_customer: [409, "Este e-mail já tem acesso ao LUCK. Use \"Entrar\" para acessar."],
+};
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Método não permitido." });
+  const missing = missingConfig(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ASAAS_API_KEY"]);
+  if (missing.length) {
+    console.error("assinar: faltam variáveis", missing);
+    return sendJson(res, 503, { error: "O cadastro ainda não está disponível. Fale com a gente pelo WhatsApp." });
+  }
+
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return sendJson(res, 400, { error: "Pedido inválido." });
+  }
+  // Campo invisível: robôs preenchem, pessoas não.
+  if (body.website) return sendJson(res, 200, { ok: true });
+  if (body.terms !== true) {
+    return sendJson(res, 400, { error: "Para assinar, aceite os termos de uso." });
+  }
+
+  const text = (value, max) => String(value || "").trim().slice(0, max);
+  let signup;
+  try {
+    signup = await rpc("signup_start", {
+      p_email: text(body.email, 200),
+      p_shop_name: text(body.shopName, 80),
+      p_owner_name: text(body.ownerName, 120),
+      p_whatsapp: text(body.whatsapp, 30),
+      p_document: text(body.document, 30),
+      p_ip: clientIp(req),
+      p_plan: text(body.plan, 30) || "mensal",
+    });
+  } catch (error) {
+    const known = ERRORS[error.code];
+    if (known) return sendJson(res, known[0], { error: known[1] });
+    console.error("assinar: signup_start", error.message);
+    return sendJson(res, 500, { error: "Não foi possível concluir agora. Tente de novo em instantes." });
+  }
+
+  try {
+    const customer = await asaas("/customers", {
+      method: "POST",
+      body: {
+        name: text(body.ownerName, 120),
+        company: text(body.shopName, 80),
+        email: text(body.email, 200).toLowerCase(),
+        cpfCnpj: String(body.document || "").replace(/\D/g, ""),
+        mobilePhone: String(body.whatsapp || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "") || undefined,
+        externalReference: signup.id,
+      },
+    });
+    const subscription = await asaas("/subscriptions", {
+      method: "POST",
+      body: {
+        customer: customer.id,
+        billingType: "UNDEFINED", // a gráfica escolhe cartão, Pix ou boleto na página do Asaas
+        value: Number(signup.price),
+        nextDueDate: todayBrasilia(),
+        cycle: "MONTHLY",
+        description: `${signup.name} — ${text(body.shopName, 80)}`,
+        externalReference: signup.id,
+        ...(SITE_URL ? { callback: { successUrl: `${SITE_URL}/#/bem-vindo`, autoRedirect: true } } : {}),
+      },
+    });
+    await rpc("signup_attach", { p_signup: signup.id, p_customer: customer.id, p_subscription: subscription.id });
+    const payments = await asaas(`/subscriptions/${subscription.id}/payments`);
+    const first = payments?.data?.[0];
+    if (!first?.invoiceUrl) throw new Error("sem cobrança gerada");
+    return sendJson(res, 200, { ok: true, payUrl: first.invoiceUrl });
+  } catch (error) {
+    console.error("assinar: asaas", error.message);
+    const message =
+      error.status === 400
+        ? `O sistema de pagamento recusou os dados: ${error.message}`
+        : "O sistema de pagamento não respondeu. Tente de novo em instantes.";
+    return sendJson(res, 502, { error: message });
+  }
+}

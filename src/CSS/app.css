@@ -3300,3 +3300,239 @@ blockquote {
     padding: 0 12px;
   }
 }
+
+/* ---------- Acesso, cadastro e assinatura ---------- */
+
+.login-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.login-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.link-button {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--blue-hover);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.login-foot {
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+}
+
+.login-card a:not(.btn):not(.brand) {
+  color: var(--blue-hover);
+}
+
+.code-input {
+  font-size: 24px !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.small {
+  font-size: 12.5px;
+}
+
+.signup {
+  align-items: start;
+}
+
+.signup-card {
+  width: min(100%, 460px);
+}
+
+.plan-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.plan-price strong {
+  font-size: 28px;
+}
+
+.plan-features {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.plan-features i {
+  margin-right: 6px;
+  color: var(--success);
+}
+
+.check-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex: none;
+  accent-color: var(--blue);
+}
+
+.terms {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.terms summary {
+  cursor: pointer;
+}
+
+.terms ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.hp-field {
+  position: absolute !important;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.welcome-icon {
+  color: var(--success);
+}
+
+.account-section {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.account-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.account-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.account-facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.account-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.billing-active {
+  color: var(--success);
+}
+
+.billing-past_due {
+  color: var(--warn);
+}
+
+.billing-suspended,
+.billing-canceled {
+  color: var(--danger);
+}
+
+.account-form {
+  display: grid;
+  gap: 10px;
+}
+
+.device-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.device-list li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.device-info {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.device-info .small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.billing-banner {
+  position: fixed;
+  z-index: 60;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 176, 65, 0.5);
+  border-radius: var(--radius);
+  background: #2a2412;
+  box-shadow: var(--shadow);
+  color: #f7c97a;
+  font-size: 13px;
+}
+
+.billing-banner span {
+  flex: 1;
+  min-width: 180px;
+}
+
+a.brand {
+  color: inherit;
+  text-decoration: none;
+}
