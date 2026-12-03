@@ -1235,6 +1235,405 @@ values ('luckfrost100@gmail.com', 'LUCK')
 on conflict (email) do nothing;
 
 -- ============================================================================
+-- 8. NOTIFICAÇÕES DA GRÁFICA
+-- ============================================================================
+-- Quando o cliente aprova ou pede alteração, client_decide põe uma linha em
+-- public.notifications. A partir dela:
+--   * a central de notificações do site (sino) mostra o aviso na hora (Realtime),
+--     com lida/não lida POR PESSOA da equipe;
+--   * o disparador (api/dispatch.js, na Vercel) manda push para os aparelhos
+--     cadastrados, e-mail para a equipe e WhatsApp da gráfica, quando configurados.
+-- Tudo preso à gráfica: ninguém lê, marca ou recebe aviso de outra gráfica.
+
+-- Resultado de cada canal no último envio (push, email, whatsapp).
+alter table public.notifications add column if not exists channels jsonb not null default '{}'::jsonb;
+
+-- Quem da equipe já viu cada notificação.
+create table if not exists public.notification_reads (
+  notification_id bigint not null references public.notifications (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  read_at timestamptz not null default now(),
+  primary key (notification_id, user_id)
+);
+create index if not exists notification_reads_user on public.notification_reads (user_id);
+
+-- Aparelhos (navegador/celular) que recebem push. Um aparelho pertence a uma pessoa.
+create table if not exists public.push_subscriptions (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  endpoint text not null unique check (endpoint ~ '^https://[^\s]+$' and char_length(endpoint) <= 1000),
+  p256dh text not null check (p256dh ~ '^[A-Za-z0-9_=-]{40,200}$'),
+  auth text not null check (auth ~ '^[A-Za-z0-9_=-]{8,100}$'),
+  device text not null default '' check (char_length(device) <= 120),
+  created_at timestamptz not null default now(),
+  last_ok_at timestamptz,
+  failures integer not null default 0
+);
+create index if not exists push_subscriptions_shop on public.push_subscriptions (shop_id);
+create index if not exists push_subscriptions_user on public.push_subscriptions (user_id);
+
+-- Cada pessoa escolhe se recebe os avisos por e-mail.
+alter table public.shop_members add column if not exists notify_email boolean not null default true;
+
+-- Configuração interna (sem acesso pelo site). Para o banco chamar o disparador
+-- assim que uma notificação entra na fila, rode uma vez (trocando o endereço):
+--   insert into public.app_config (key, value)
+--   values ('dispatch_url', 'https://SEU-SITE.vercel.app/api/dispatch')
+--   on conflict (key) do update set value = excluded.value;
+-- e ative a extensão pg_net (Database > Extensions). Sem isso, o envio acontece
+-- quando a página do cliente chama o disparador (e no agendamento diário).
+create table if not exists public.app_config (
+  key text primary key,
+  value text not null
+);
+
+alter table public.notification_reads enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.app_config enable row level security;
+revoke all on public.notification_reads, public.push_subscriptions, public.app_config from anon, authenticated;
+
+-- Realtime: o sino recebe a notificação nova na hora. A regra "notifications: ver as
+-- da grafica" (RLS) garante que cada gráfica só recebe as suas.
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+    and not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications'
+    ) then
+    alter publication supabase_realtime add table public.notifications;
+  end if;
+end
+$$;
+
+-- Lista da central de notificações (mais novas primeiro) + total de não lidas desta pessoa.
+-- Só conta como não lida o que chegou depois que a pessoa entrou na equipe.
+create or replace function public.list_notifications(p_limit integer default 30, p_before bigint default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_since timestamptz;
+  v_limit integer := least(greatest(coalesce(p_limit, 30), 1), 100);
+begin
+  select created_at - interval '1 day' into v_since from public.shop_members where user_id = auth.uid();
+  return jsonb_build_object(
+    'items', coalesce((
+      select jsonb_agg(item order by (item ->> 'id')::bigint desc)
+      from (
+        select jsonb_build_object(
+          'id', n.id,
+          'order_id', n.order_id,
+          'version', n.version_number,
+          'kind', n.kind,
+          'project', coalesce(o.project_name, n.payload ->> 'project'),
+          'client', coalesce(o.client_name, n.payload ->> 'client'),
+          'identity', n.payload ->> 'identity',
+          'message', v.change_request,
+          'created_at', n.created_at,
+          'read', exists (select 1 from public.notification_reads r where r.notification_id = n.id and r.user_id = auth.uid())
+                  or n.created_at < v_since
+        ) as item
+        from public.notifications n
+        left join public.orders o on o.id = n.order_id
+        left join public.order_versions v on v.order_id = n.order_id and v.number = n.version_number
+        where n.shop_id = v_shop and (p_before is null or n.id < p_before)
+        order by n.id desc
+        limit v_limit
+      ) list
+    ), '[]'::jsonb),
+    'unread', (
+      select count(*) from public.notifications n
+      where n.shop_id = v_shop and n.created_at >= v_since
+        and not exists (select 1 from public.notification_reads r where r.notification_id = n.id and r.user_id = auth.uid())
+    ),
+    'settings', jsonb_build_object(
+      'email', coalesce((select notify_email from public.shop_members where user_id = auth.uid()), true),
+      'whatsapp', (select whatsapp is not null from public.shops where id = v_shop),
+      'devices', (select count(*) from public.push_subscriptions where user_id = auth.uid())
+    )
+  );
+end
+$$;
+
+-- Marca como lidas (p_ids vazio = todas da gráfica). Devolve quantas continuam não lidas.
+create or replace function public.mark_notifications_read(p_ids bigint[] default null)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_since timestamptz;
+begin
+  if p_ids is not null and cardinality(p_ids) > 500 then
+    raise exception 'too_many';
+  end if;
+  insert into public.notification_reads (notification_id, user_id)
+  select n.id, auth.uid() from public.notifications n
+  where n.shop_id = v_shop and (p_ids is null or n.id = any (p_ids))
+  on conflict do nothing;
+
+  select created_at - interval '1 day' into v_since from public.shop_members where user_id = auth.uid();
+  return (
+    select count(*) from public.notifications n
+    where n.shop_id = v_shop and n.created_at >= v_since
+      and not exists (select 1 from public.notification_reads r where r.notification_id = n.id and r.user_id = auth.uid())
+  );
+end
+$$;
+
+-- Volta a marcar como não lida (só as da própria gráfica, só para quem pediu).
+create or replace function public.mark_notification_unread(p_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  delete from public.notification_reads r
+  using public.notifications n
+  where r.notification_id = p_id and r.user_id = auth.uid() and n.id = r.notification_id and n.shop_id = v_shop;
+end
+$$;
+
+-- Cadastra (ou atualiza) este aparelho para receber push. Se o aparelho era de outra
+-- conta, passa a ser desta (quem entrou por último é quem recebe).
+create or replace function public.save_push_subscription(
+  p_endpoint text, p_p256dh text, p_auth text, p_device text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if not public._allow('push:' || auth.uid()::text, 30, 3600) then
+    raise exception 'rate_limited';
+  end if;
+  insert into public.push_subscriptions (user_id, shop_id, endpoint, p256dh, auth, device)
+  values (auth.uid(), v_shop, p_endpoint, p_p256dh, p_auth, left(coalesce(p_device, ''), 120))
+  on conflict (endpoint) do update
+  set user_id = excluded.user_id, shop_id = excluded.shop_id, p256dh = excluded.p256dh,
+      auth = excluded.auth, device = excluded.device, failures = 0;
+  -- no máximo 10 aparelhos por pessoa: sai o mais antigo
+  delete from public.push_subscriptions
+  where user_id = auth.uid() and id not in (
+    select id from public.push_subscriptions where user_id = auth.uid() order by created_at desc, id desc limit 10
+  );
+end
+$$;
+
+create or replace function public.delete_push_subscription(p_endpoint text)
+returns void
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  delete from public.push_subscriptions where endpoint = p_endpoint and user_id = auth.uid()
+$$;
+
+-- Liga/desliga os avisos por e-mail desta pessoa.
+create or replace function public.set_notify_email(p_on boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public._require_shop();
+  update public.shop_members set notify_email = coalesce(p_on, true) where user_id = auth.uid();
+end
+$$;
+
+-- ---------- Disparador (só a chave de serviço, usada pela api/dispatch.js) ----------
+
+-- Pega até p_limit notificações prontas para envio e as reserva por 5 minutos
+-- (se o disparador cair no meio, elas voltam para a fila sozinhas).
+create or replace function public.claim_notifications(p_limit integer default 20)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ids bigint[];
+begin
+  select array_agg(id) into v_ids from (
+    select id from public.notifications
+    where status in ('queued', 'sending') and next_attempt_at <= now() and attempts < 6
+    order by id
+    limit least(greatest(coalesce(p_limit, 20), 1), 50)
+    for update skip locked
+  ) pick;
+  if v_ids is null then
+    return '[]'::jsonb;
+  end if;
+
+  update public.notifications
+  set status = 'sending', attempts = attempts + 1, next_attempt_at = now() + interval '5 minutes'
+  where id = any (v_ids);
+
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', n.id,
+      'kind', n.kind,
+      'order_id', n.order_id,
+      'version', n.version_number,
+      'attempts', n.attempts,
+      'project', coalesce(o.project_name, n.payload ->> 'project'),
+      'client', coalesce(o.client_name, n.payload ->> 'client'),
+      'identity', n.payload ->> 'identity',
+      'message', v.change_request,
+      'created_at', n.created_at,
+      'shop', jsonb_build_object('id', s.id, 'name', s.name, 'whatsapp', s.whatsapp),
+      'emails', coalesce((
+        select jsonb_agg(u.email) from public.shop_members m join auth.users u on u.id = m.user_id
+        where m.shop_id = n.shop_id and m.notify_email and u.email is not null and u.email_confirmed_at is not null
+      ), '[]'::jsonb),
+      'push', coalesce((
+        select jsonb_agg(jsonb_build_object('endpoint', p.endpoint, 'p256dh', p.p256dh, 'auth', p.auth))
+        from public.push_subscriptions p
+        join public.shop_members m on m.user_id = p.user_id and m.shop_id = p.shop_id
+        where p.shop_id = n.shop_id
+      ), '[]'::jsonb)
+    ) order by n.id), '[]'::jsonb)
+    from public.notifications n
+    join public.shops s on s.id = n.shop_id
+    left join public.orders o on o.id = n.order_id
+    left join public.order_versions v on v.order_id = n.order_id and v.number = n.version_number
+    where n.id = any (v_ids)
+  );
+end
+$$;
+
+-- Fecha um envio. p_ok = algum canal entregou (ou não havia canal: 'skipped').
+-- Falhou: volta para a fila com espera crescente; na 6ª tentativa fica 'failed'.
+create or replace function public.finish_notification(
+  p_id bigint, p_status text, p_channels jsonb, p_error text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v public.notifications;
+begin
+  select * into v from public.notifications where id = p_id for update;
+  if not found or v.status <> 'sending' then
+    return;
+  end if;
+  if p_status in ('sent', 'skipped') then
+    update public.notifications
+    set status = p_status, sent_at = case when p_status = 'sent' then now() end,
+        channels = coalesce(p_channels, '{}'::jsonb), last_error = left(p_error, 500)
+    where id = p_id;
+    if p_status = 'sent' then
+      insert into public.order_events (order_id, shop_id, version_number, type, actor, meta)
+      values (v.order_id, v.shop_id, v.version_number, 'notification_sent', 'system', coalesce(p_channels, '{}'::jsonb));
+    end if;
+  else
+    update public.notifications
+    set status = case when v.attempts >= 6 then 'failed' else 'queued' end,
+        next_attempt_at = now() + make_interval(mins => power(2, v.attempts)::integer),
+        channels = coalesce(p_channels, '{}'::jsonb), last_error = left(p_error, 500)
+    where id = p_id;
+    if v.attempts >= 6 then
+      insert into public.order_events (order_id, shop_id, version_number, type, actor, note, meta)
+      values (v.order_id, v.shop_id, v.version_number, 'notification_failed', 'system', left(coalesce(p_error, ''), 300),
+              coalesce(p_channels, '{}'::jsonb));
+    end if;
+  end if;
+end
+$$;
+
+-- Aparelho que o serviço de push disse que não existe mais (404/410): sai da lista.
+create or replace function public.push_result(p_endpoint text, p_ok boolean, p_gone boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if p_gone then
+    delete from public.push_subscriptions where endpoint = p_endpoint;
+  elsif p_ok then
+    update public.push_subscriptions set last_ok_at = now(), failures = 0 where endpoint = p_endpoint;
+  else
+    update public.push_subscriptions set failures = failures + 1 where endpoint = p_endpoint;
+    delete from public.push_subscriptions where endpoint = p_endpoint and failures >= 20;
+  end if;
+end
+$$;
+
+-- Assim que uma notificação entra na fila, o banco chama o disparador (se configurado).
+-- Qualquer falha aqui é ignorada: a resposta do cliente nunca deixa de ser registrada.
+create or replace function public._notification_dispatch()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_url text;
+begin
+  select value into v_url from public.app_config where key = 'dispatch_url';
+  if v_url is not null and v_url ~ '^https://' then
+    begin
+      execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+      using v_url, jsonb_build_object('id', new.id), '{"Content-Type": "application/json"}'::jsonb;
+    exception when others then
+      null;
+    end;
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists notifications_dispatch on public.notifications;
+create trigger notifications_dispatch
+after insert on public.notifications
+for each row execute function public._notification_dispatch();
+
+revoke execute on function
+  public.list_notifications(integer, bigint),
+  public.mark_notifications_read(bigint[]),
+  public.mark_notification_unread(bigint),
+  public.save_push_subscription(text, text, text, text),
+  public.delete_push_subscription(text),
+  public.set_notify_email(boolean),
+  public.claim_notifications(integer),
+  public.finish_notification(bigint, text, jsonb, text),
+  public.push_result(text, boolean, boolean),
+  public._notification_dispatch()
+  from public, anon, authenticated;
+grant execute on function
+  public.list_notifications(integer, bigint),
+  public.mark_notifications_read(bigint[]),
+  public.mark_notification_unread(bigint),
+  public.save_push_subscription(text, text, text, text),
+  public.delete_push_subscription(text),
+  public.set_notify_email(boolean)
+  to authenticated;
+grant execute on function
+  public.claim_notifications(integer),
+  public.finish_notification(bigint, text, jsonb, text),
+  public.push_result(text, boolean, boolean)
+  to service_role;
+
+
+-- ============================================================================
 -- 9. ASSINATURA E ACESSO (cadastro pago, cobrança mensal, lugares e aparelhos)
 -- ============================================================================
 --

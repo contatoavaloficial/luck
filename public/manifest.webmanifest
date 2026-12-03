@@ -1,0 +1,16 @@
+{
+  "name": "LUCK — Seu Estilo!",
+  "short_name": "LUCK",
+  "description": "Mockups 3D e aprovação de artes para gráficas.",
+  "lang": "pt-BR",
+  "start_url": "./#/aprovacoes",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10131b",
+  "theme_color": "#10131b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

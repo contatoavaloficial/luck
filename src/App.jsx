@@ -14,6 +14,7 @@ import SendDialog from "./SendDialog.jsx";
 import Modal from "./Modal.jsx";
 import MockupStage from "./MockupStage.jsx";
 import Toast from "./Toast.jsx";
+import NotificationsProvider from "./notifications/NotificationsProvider.jsx";
 import { usePresenting, useToast, useViewControls } from "./hooks.js";
 import { COMPANY, DEFAULT_DESIGN, PART_LABELS } from "./config.js";
 import { buildApprovalLink, buildClientLink, buildCloudLink, normalizeMockup, parseClientLink } from "./link.js";
@@ -544,7 +545,7 @@ function Workspace({ shop, onLogout }) {
   );
 
   return (
-    <>
+    <NotificationsProvider shop={shop} go={go}>
       <EditorApp
         shop={shop}
         hidden={route.screen !== "editor"}
@@ -577,7 +578,7 @@ function Workspace({ shop, onLogout }) {
           </p>
         </Modal>
       )}
-    </>
+    </NotificationsProvider>
   );
 }
 
