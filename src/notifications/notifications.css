@@ -57,7 +57,7 @@
   padding: 0 5px;
   border: 2px solid var(--panel);
   border-radius: 999px;
-  background: var(--danger);
+  background: var(--magenta, #e5007d);
   color: #fff;
   font-size: 10.5px;
   font-weight: 800;

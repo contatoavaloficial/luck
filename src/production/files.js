@@ -166,7 +166,7 @@ export async function makePdf(pages, title = "Ficha técnica") {
   const pageIds = pages.map((_, i) => 4 + i * 3);
   object(1, "<< /Type /Catalog /Pages 2 0 R >>");
   object(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`);
-  object(3, `<< /Title (${safeTitle}) /Producer (LUCK) >>`);
+  object(3, `<< /Title (${safeTitle}) /Producer (Aval) >>`);
 
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];

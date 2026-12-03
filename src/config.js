@@ -1,8 +1,8 @@
-// Configurações centrais do LUCK: modelos, partes, presets e textos fixos.
+// Configurações centrais da Aval: modelos, partes, presets e textos fixos.
 
 export const COMPANY = {
-  name: "LUCK",
-  tagline: "Seu Estilo!",
+  name: "Aval",
+  tagline: "Mostrou. Aprovou.",
   whatsapp: "5593984102544",
   whatsappLabel: "+55 93 98410-2544",
   email: "luckfrost100@gmail.com",

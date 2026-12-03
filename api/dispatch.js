@@ -15,7 +15,7 @@
 //   SUPABASE_URL                 endereço do projeto (ou VITE_SUPABASE_URL)
 //   SUPABASE_SERVICE_ROLE_KEY    chave "service_role" (secreta; nunca no site)
 //   VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT (mailto:voce@dominio)
-//   RESEND_API_KEY / EMAIL_FROM  (opcional) e-mail, ex.: "LUCK <avisos@seudominio.com>"
+//   RESEND_API_KEY / EMAIL_FROM  (opcional) e-mail, ex.: "Aval <avisos@seudominio.com>"
 //   WHATSAPP_TOKEN / WHATSAPP_PHONE_ID / WHATSAPP_TEMPLATE  (opcional)
 //   APP_URL                      endereço do site, para os links (ex.: https://luck.vercel.app)
 
@@ -111,17 +111,19 @@ async function sendEmail(item, text, link) {
   const key = env("RESEND_API_KEY");
   const from = env("EMAIL_FROM");
   if (!key || !from || !item.emails?.length) return { sent: 0, skipped: true };
-  const color = item.kind === "approved" ? "#3ecf8e" : "#f5b041";
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f6fa;font-family:Inter,Segoe UI,Arial,sans-serif">
+  const color = item.kind === "approved" ? "#19C37D" : "#f5b041";
+  const html = `<!doctype html><html><body style="margin:0;background:#F6F4EF;font-family:Inter,Segoe UI,Arial,sans-serif">
   <div style="max-width:520px;margin:24px auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e3e8ef">
     <div style="height:6px;background:${color}"></div>
     <div style="padding:24px">
       <p style="margin:0 0 4px;color:#6b7686;font-size:13px">${escapeHtml(item.shop?.name)}</p>
-      <h1 style="margin:0 0 12px;font-size:20px;color:#10131b">${escapeHtml(text.title)}</h1>
+      <h1 style="margin:0 0 12px;font-size:20px;color:#0E1A36">${escapeHtml(text.title)}</h1>
       <p style="margin:0 0 20px;color:#333;font-size:15px;line-height:1.5">${escapeHtml(text.body)}</p>
-      <a href="${escapeHtml(link)}" style="display:inline-block;background:#2878f0;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600">Abrir o pedido</a>
+      <a href="${escapeHtml(link)}" style="display:inline-block;background:#0E1A36;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600">Abrir o pedido</a>
     </div>
-  </div></body></html>`;
+  </div>
+  <p style="max-width:520px;margin:0 auto 24px;color:#566079;font-size:12px;text-align:center">Aval · Mostrou. Aprovou.</p>
+  </body></html>`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": `luck-notif-${item.id}` },

@@ -1,4 +1,4 @@
-# LUCK — Seu Estilo!
+# Aval — Mostrou. Aprovou.
 
 Mockup 3D de camisas para malharias e gráficas. A gráfica aplica as artes prontas num modelo 3D, envia o projeto para o cliente aprovar e acompanha as respostas num painel.
 
@@ -10,7 +10,7 @@ Mockup 3D de camisas para malharias e gráficas. A gráfica aplica as artes pron
 4. O cliente abre o link (sem conta), vê o projeto em 3D e **aprova** ou **solicita alteração** no próprio site.
 5. A gráfica acompanha tudo no **Painel de Aprovações**. Se algo mudar, envia uma nova versão pelo mesmo link.
 
-O LUCK não é um editor de desenho nem um sistema de produção: ele aplica artes prontas no mockup e controla a aprovação delas.
+A Aval (antes LUCK) não é um editor de desenho nem um sistema de produção: ela aplica artes prontas no mockup e controla a aprovação delas.
 
 ## Editor
 

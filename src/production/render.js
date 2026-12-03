@@ -486,7 +486,7 @@ export function buildMap({ title, model, size, date, items, test }) {
     MAP.height - 92,
     { size: 30, color: GREY },
   );
-  text(ctx, `Gerado pelo ${COMPANY.name} em ${date}`, MAP.width - margin, MAP.height - 92, {
+  text(ctx, `Gerado pela ${COMPANY.name} em ${date}`, MAP.width - margin, MAP.height - 92, {
     size: 30,
     color: GREY,
     align: "right",

@@ -1,4 +1,5 @@
 import { COMPANY, GENDERS, STYLES, isMobileDevice } from "./config.js";
+import BrandMark from "./Brand.jsx";
 
 const whatsapp = (text) => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(text)}`;
 
@@ -36,9 +37,7 @@ export default function ClientView({ name, design, status = "ready", reason, chi
     <>
       <header className="client-head">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
+          <BrandMark />
           <span className="brand-text">
             <span className="brand-name">{COMPANY.name}</span>
             <span className="brand-tagline">{COMPANY.tagline}</span>

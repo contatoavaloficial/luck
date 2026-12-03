@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/sora";
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import "./CSS/app.css";
 import Viewer from "./Viewer.jsx";

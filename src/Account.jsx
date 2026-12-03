@@ -82,7 +82,7 @@ export function BillingPanel({ shop }) {
       {!courtesy && shop?.role === "owner" && (
         <p className="muted small">
           Para trocar a forma de pagamento, mudar de plano, aumentar a equipe ou cancelar,{" "}
-          <a href={whatsappLink(`Olá! Sou da gráfica ${shop.name} e quero ajustar minha assinatura do LUCK.`)} target="_blank" rel="noopener noreferrer">
+          <a href={whatsappLink(`Olá! Sou da gráfica ${shop.name} e quero ajustar minha assinatura da Aval.`)} target="_blank" rel="noopener noreferrer">
             fale com a gente no WhatsApp
           </a>
           .
@@ -261,11 +261,11 @@ export function BillingBlocked({ shop, onRetry, onLogout }) {
       </button>
       <a
         className="btn btn-block"
-        href={whatsappLink(`Olá! Sou da gráfica ${shop.name} e preciso de ajuda com a assinatura do LUCK.`)}
+        href={whatsappLink(`Olá! Sou da gráfica ${shop.name} e preciso de ajuda com a assinatura da Aval.`)}
         target="_blank"
         rel="noopener noreferrer"
       >
-        <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Falar com o LUCK
+        <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Falar com a Aval
       </a>
       <button type="button" className="btn btn-block" onClick={onLogout}>
         Sair

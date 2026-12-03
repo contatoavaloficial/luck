@@ -266,7 +266,7 @@ export async function callRpc(name, args = {}) {
   }
   // função inexistente: o setup.sql ainda não foi rodado neste projeto do Supabase
   if (response.status === 404 || data?.code === "PGRST202") {
-    error.message = "O banco de dados do LUCK ainda não foi instalado no Supabase (falta rodar o supabase/setup.sql).";
+    error.message = "O banco de dados da Aval ainda não foi instalado no Supabase (falta rodar o supabase/setup.sql).";
   }
   throw error;
 }

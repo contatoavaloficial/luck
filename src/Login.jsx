@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import BrandMark from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import {
   callRpc,
@@ -16,9 +17,7 @@ import Account, { BillingBanner, BillingBlocked } from "./Account.jsx";
 function Brand() {
   return (
     <div className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        L
-      </span>
+      <BrandMark />
       <span className="brand-text">
         <span className="brand-name">{COMPANY.name}</span>
         <span className="brand-tagline">{COMPANY.tagline}</span>
@@ -219,7 +218,7 @@ function LoginForm({ notice, onEnter }) {
           )}
         </div>
         <p className="muted login-foot">
-          Ainda não usa o {COMPANY.name}? <a href="#/assinar">Assine agora</a>
+          Ainda não usa a {COMPANY.name}? <a href="#/assinar">Assine agora</a>
         </p>
       </form>
     </main>
@@ -345,10 +344,10 @@ export default function LoginGate({ children }) {
       <Message
         icon="fa-user-lock"
         title="Conta ainda não liberada"
-        text="Este e-mail ainda não tem uma gráfica no LUCK. Se você acabou de assinar, aguarde a confirmação do pagamento (Pix e cartão confirmam em minutos). Se é da equipe, peça para a dona da gráfica convidar este e-mail."
+        text="Este e-mail ainda não tem uma gráfica na Aval. Se você acabou de assinar, aguarde a confirmação do pagamento (Pix e cartão confirmam em minutos). Se é da equipe, peça para a dona da gráfica convidar este e-mail."
       >
         <a className="btn btn-primary btn-block" href="#/assinar">
-          Assinar o LUCK
+          Assinar a Aval
         </a>
         <button type="button" className="btn btn-block" onClick={refreshShop}>
           Já paguei, conferir de novo

@@ -60,13 +60,13 @@ export default async function handler(req, res) {
     } else if (result.action === "overdue" && result.email) {
       await sendNotice(
         result.email,
-        "LUCK: pagamento em atraso",
-        `Olá! Não identificamos o pagamento da sua assinatura do LUCK.\n\nVocê continua com acesso por mais 5 dias. Para não perder o acesso, pague aqui: ${payment?.invoiceUrl || SITE_URL}\n\nSe já pagou, desconsidere esta mensagem.`,
+        "Aval: pagamento em atraso",
+        `Olá! Não identificamos o pagamento da sua assinatura da Aval.\n\nVocê continua com acesso por mais 5 dias. Para não perder o acesso, pague aqui: ${payment?.invoiceUrl || SITE_URL}\n\nSe já pagou, desconsidere esta mensagem.`,
       );
     } else if (result.action === "suspended" && result.email) {
-      await sendNotice(result.email, "LUCK: acesso suspenso", `O acesso da sua gráfica ao LUCK foi suspenso por estorno ou contestação do pagamento. Fale com a gente para regularizar.`);
+      await sendNotice(result.email, "Aval: acesso suspenso", `O acesso da sua gráfica à Aval foi suspenso por estorno ou contestação do pagamento. Fale com a gente para regularizar.`);
     } else if (result.action === "canceled" && result.email) {
-      await sendNotice(result.email, "LUCK: assinatura cancelada", `Sua assinatura do LUCK foi cancelada. O acesso continua até o fim do período já pago${payment?.dueDate ? ` (${brDate(payment.dueDate)})` : ""}.`);
+      await sendNotice(result.email, "Aval: assinatura cancelada", `Sua assinatura da Aval foi cancelada. O acesso continua até o fim do período já pago${payment?.dueDate ? ` (${brDate(payment.dueDate)})` : ""}.`);
     }
   } catch (error) {
     // O pagamento já foi registrado; o e-mail pode ser reenviado pela tela de login ("Receber código").

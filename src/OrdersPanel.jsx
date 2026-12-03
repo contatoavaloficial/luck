@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import BrandMark from "./Brand.jsx";
 import AdminNav from "./AdminNav.jsx";
 import OrderDetail from "./OrderDetail.jsx";
 import StatusBadge from "./StatusBadge.jsx";
@@ -313,9 +314,7 @@ export default function OrdersPanel({ shop, orderId, go, onLogout, onNewVersion 
     <div className="app app-orders">
       <header className="topbar">
         <div className="brand" title={`${COMPANY.name} — ${COMPANY.tagline}`}>
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
+          <BrandMark />
           <span className="brand-name">{COMPANY.name}</span>
         </div>
         <AdminNav current="orders" go={go} />

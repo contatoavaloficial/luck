@@ -162,7 +162,7 @@ function Settings({ n }) {
   const { prefs, push, settings } = n;
   const info = push.info;
   let pushHint = "Avisa no celular ou no computador mesmo com o site fechado.";
-  if (info.needsInstall) pushHint = "No iPhone/iPad: toque em Compartilhar › Adicionar à Tela de Início e abra o LUCK pelo ícone.";
+  if (info.needsInstall) pushHint = "No iPhone/iPad: toque em Compartilhar › Adicionar à Tela de Início e abra a Aval pelo ícone.";
   else if (!info.supported) pushHint = "Este navegador não recebe push. Use Chrome, Edge, Firefox ou Safari atualizado.";
   else if (info.permission === "denied") pushHint = "Bloqueado neste navegador. Libere em Configurações do site (cadeado ao lado do endereço).";
 

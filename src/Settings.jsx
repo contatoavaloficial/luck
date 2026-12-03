@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import BrandMark from "./Brand.jsx";
 import AdminNav from "./AdminNav.jsx";
 import Toast from "./Toast.jsx";
 import Modal from "./Modal.jsx";
@@ -726,9 +727,7 @@ export default function Settings({ section, go, onLogout }) {
     <div className="app app-orders app-settings">
       <header className="topbar">
         <div className="brand" title={`${COMPANY.name} — ${COMPANY.tagline}`}>
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
+          <BrandMark />
           <span className="brand-name">{COMPANY.name}</span>
         </div>
         <AdminNav current="settings" go={go} />

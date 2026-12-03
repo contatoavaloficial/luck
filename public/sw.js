@@ -1,4 +1,4 @@
-// Service Worker do LUCK: recebe o push das notificações da gráfica e mostra o aviso
+// Service Worker da Aval: recebe o push das notificações da gráfica e mostra o aviso
 // do sistema (celular e computador), mesmo com o site fechado. Não guarda cache de
 // páginas: o site sempre carrega a versão mais nova.
 
@@ -12,9 +12,9 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: "LUCK", body: event.data ? event.data.text() : "Você tem um aviso novo." };
+    data = { title: "Aval", body: event.data ? event.data.text() : "Você tem um aviso novo." };
   }
-  const title = data.title || "LUCK — novo aviso";
+  const title = data.title || "Aval — novo aviso";
   const options = {
     body: data.body || "Um cliente respondeu a um pedido de aprovação.",
     tag: data.id ? `n${data.id}` : undefined,

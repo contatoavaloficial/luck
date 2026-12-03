@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import BrandMark from "./Brand.jsx";
 import { PART_CAMERA } from "./shirtParts.js";
 import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
@@ -867,9 +868,7 @@ export default function Editor({
     <>
       <header className="topbar">
         <div className="brand" title={`${COMPANY.name} — ${COMPANY.tagline}`}>
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
+          <BrandMark />
           <span className="brand-name">{COMPANY.name}</span>
         </div>
         {go && <AdminNav current="editor" go={go} />}

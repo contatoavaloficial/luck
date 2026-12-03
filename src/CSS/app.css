@@ -1,19 +1,28 @@
 /* =====================================================================
-   LUCK — sistema visual
+   Aval — sistema visual
    ===================================================================== */
 
 :root {
-  --bg: #10131b;
-  --panel: #191f2b;
-  --surface: #252d3b;
-  --surface-hover: #2c3546;
-  --blue: #2878f0;
-  --blue-hover: #4090ff;
-  --text: #e8edf5;
-  --muted: #9aa7b8;
-  --border: #303949;
+  /* Marca Aval: azul tinta, verde aprovado, magenta só em detalhes, papel. */
+  --ink: #0e1a36;
+  --green: #19c37d;
+  --green-text: #0a7d4f;
+  --magenta: #e5007d;
+  --paper: #f6f4ef;
+
+  --bg: #0a1328;
+  --panel: #0e1a36;
+  --surface: #18264a;
+  --surface-hover: #203158;
+  /* "--blue" é a cor de destaque (botões, seleção). Na Aval é o verde aprovado. */
+  --blue: #19c37d;
+  --blue-hover: #36d690;
+  --on-accent: #0e1a36;
+  --text: #eef1f6;
+  --muted: #9aa8c0;
+  --border: #26375c;
   --danger: #e5484d;
-  --success: #3ecf8e;
+  --success: #19c37d;
   --warn: #f5b041;
 
   --radius: 10px;
@@ -22,6 +31,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 140ms;
   --tap: 40px;
+  --font-display: "Sora Variable", Sora, "Inter Variable", Inter, system-ui, sans-serif;
 
   color-scheme: dark;
 }
@@ -114,7 +124,7 @@ a {
 
 .btn:hover {
   background: var(--surface-hover);
-  border-color: #3c475b;
+  border-color: #34477a;
 }
 
 .btn:active {
@@ -123,14 +133,14 @@ a {
 
 .btn.is-active {
   border-color: var(--blue);
-  background: rgba(40, 120, 240, 0.16);
-  color: #cfe1ff;
+  background: rgba(25, 195, 125, 0.16);
+  color: #c9f5e0;
 }
 
 .btn-primary {
   border-color: var(--blue);
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
@@ -195,7 +205,7 @@ a {
 
 .icon-btn.is-active {
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .icon-btn:disabled {
@@ -228,7 +238,7 @@ a {
 
 .chip.is-active {
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .segmented {
@@ -259,7 +269,7 @@ a {
 
 .segmented button.is-active {
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 /* ------------------------- Campos e controles ------------------------- */
@@ -391,7 +401,7 @@ input[type="range"]:disabled {
   height: 30px;
   border-radius: 8px;
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 800;
 }
 
@@ -540,7 +550,7 @@ input[type="range"]:disabled {
   padding: 0 4px;
   border-radius: 8px;
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 10px;
   font-style: normal;
   line-height: 16px;
@@ -672,7 +682,7 @@ input[type="range"]:disabled {
 .art-card.is-dragging {
   border-style: dashed;
   border-color: var(--blue-hover);
-  background: rgba(40, 120, 240, 0.12);
+  background: rgba(25, 195, 125, 0.12);
 }
 
 .art-card.is-flash {
@@ -1347,8 +1357,8 @@ button.preset:hover {
 .btn-approve {
   border-color: var(--blue);
   background: var(--blue);
-  color: #fff;
-  box-shadow: 0 6px 18px rgba(40, 120, 240, 0.28);
+  color: var(--on-accent);
+  box-shadow: 0 6px 18px rgba(25, 195, 125, 0.28);
 }
 
 .btn-approve:hover {
@@ -2522,8 +2532,8 @@ input[type="date"]:focus {
 .tag {
   padding: 1px 8px;
   border-radius: 999px;
-  background: rgba(40, 120, 240, 0.18);
-  color: #cfe1ff;
+  background: rgba(25, 195, 125, 0.18);
+  color: #c9f5e0;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
@@ -2691,12 +2701,12 @@ blockquote {
 }
 
 .stat-card:hover {
-  border-color: #3c475b;
+  border-color: #34477a;
 }
 
 .stat-card.is-active {
   border-color: var(--blue);
-  background: rgba(40, 120, 240, 0.1);
+  background: rgba(25, 195, 125, 0.1);
 }
 
 .stat-card span {
@@ -2802,7 +2812,7 @@ blockquote {
 }
 
 .order-row:hover {
-  border-color: #3c475b;
+  border-color: #34477a;
   background: #1d2432;
 }
 
@@ -3071,7 +3081,7 @@ blockquote {
 
 .file-links a:hover,
 .file-links button:hover {
-  border-color: #3c475b;
+  border-color: #34477a;
   background: var(--surface);
 }
 
@@ -3093,7 +3103,7 @@ blockquote {
 }
 
 .timeline-item.is-client .timeline-icon {
-  background: rgba(40, 120, 240, 0.22);
+  background: rgba(25, 195, 125, 0.22);
   color: #9cc3ff;
 }
 
@@ -3723,7 +3733,7 @@ textarea:disabled {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: repeating-conic-gradient(#202736 0% 25%, #1a202c 0% 50%) 50% / 16px 16px;
+  background: repeating-conic-gradient(#16233f 0% 25%, #111c36 0% 50%) 50% / 16px 16px;
 }
 
 .logo-box img {
@@ -3734,7 +3744,7 @@ textarea:disabled {
 
 .logo-box.is-empty {
   background: var(--blue);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 36px;
   font-weight: 800;
 }
@@ -3939,7 +3949,7 @@ code {
 
   .settings-nav-item.is-active {
     border-color: var(--blue);
-    background: rgba(40, 120, 240, 0.16);
+    background: rgba(25, 195, 125, 0.16);
   }
 }
 
@@ -4038,4 +4048,40 @@ code {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* =====================================================================
+   Marca Aval
+   ===================================================================== */
+
+.brand-mark-svg {
+  display: block;
+  flex: none;
+  border-radius: 8px;
+}
+
+.brand-name {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: lowercase;
+}
+
+h1,
+h2,
+.orders-title h1,
+.detail-head h1,
+.login-card h1 {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+.card h2 {
+  font-family: inherit;
+  letter-spacing: 0.08em;
+}
+
+::selection {
+  background: rgba(25, 195, 125, 0.35);
 }

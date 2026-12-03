@@ -13,7 +13,7 @@ const ERRORS = {
   invalid_name: [400, "Preencha o nome da gráfica e o seu nome."],
   invalid_whatsapp: [400, "Confira o WhatsApp, com DDD."],
   invalid_plan: [400, "Plano indisponível. Atualize a página."],
-  already_customer: [409, "Este e-mail já tem acesso ao LUCK. Use \"Entrar\" para acessar."],
+  already_customer: [409, "Este e-mail já tem acesso à Aval. Use \"Entrar\" para acessar."],
 };
 
 export default async function handler(req, res) {

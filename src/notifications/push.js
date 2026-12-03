@@ -64,7 +64,7 @@ async function publicKey() {
 /** Liga o push neste aparelho. Lança erro com mensagem para a tela. */
 export async function enablePush() {
   const info = pushInfo();
-  if (info.needsInstall) throw new Error("No iPhone/iPad, adicione o LUCK à Tela de Início e abra pelo ícone para ativar.");
+  if (info.needsInstall) throw new Error("No iPhone/iPad, adicione a Aval à Tela de Início e abra pelo ícone para ativar.");
   if (!info.supported) throw new Error("Este navegador não recebe notificações push.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") {

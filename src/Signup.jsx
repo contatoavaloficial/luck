@@ -3,11 +3,12 @@
 // confirmado, a dona recebe por e-mail o código de acesso.
 
 import { useEffect, useState } from "react";
+import BrandMark from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import { SUPABASE_KEY, SUPABASE_URL } from "./auth.js";
 
 const money = (value) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const FALLBACK_PLAN = { id: "mensal", name: "LUCK Mensal", price: 100, seat_limit: 3, device_limit: 2 };
+const FALLBACK_PLAN = { id: "mensal", name: "Aval Mensal", price: 100, seat_limit: 3, device_limit: 2 };
 
 function usePlans() {
   const [plans, setPlans] = useState([FALLBACK_PLAN]);
@@ -28,9 +29,7 @@ function usePlans() {
 function Brand() {
   return (
     <a className="brand" href="#/">
-      <span className="brand-mark" aria-hidden="true">
-        L
-      </span>
+      <BrandMark />
       <span className="brand-text">
         <span className="brand-name">{COMPANY.name}</span>
         <span className="brand-tagline">{COMPANY.tagline}</span>
@@ -83,7 +82,7 @@ function Terms() {
     <details className="terms">
       <summary>Ler os termos de uso</summary>
       <ol>
-        <li>A assinatura dá à gráfica contratante o direito de usar o {COMPANY.name} para atender os próprios clientes.</li>
+        <li>A assinatura dá à gráfica contratante o direito de usar a {COMPANY.name} para atender os próprios clientes.</li>
         <li>
           O acesso é pessoal e intransferível: cada pessoa da equipe usa o próprio e-mail, dentro do número de lugares do
           plano. É proibido revender, alugar, sublicenciar ou ceder o acesso a outras empresas ou pessoas.
@@ -159,7 +158,7 @@ export function SignupPage() {
     <main className="login signup">
       <form className="login-card signup-card" onSubmit={submit} noValidate>
         <Brand />
-        <h1>Assine o {COMPANY.name}</h1>
+        <h1>Assine a {COMPANY.name}</h1>
         <div className="plan-box">
           <div className="plan-price">
             <strong>{money(plan.price)}</strong>
@@ -258,7 +257,7 @@ export function WelcomePage() {
         <p className="muted small">
           Não chegou? Na tela de entrada, clique em “Receber código no e-mail”. Dúvidas:{" "}
           <a href={`https://wa.me/${COMPANY.whatsapp}`} target="_blank" rel="noopener noreferrer">
-            WhatsApp do {COMPANY.name}
+            WhatsApp da {COMPANY.name}
           </a>
           .
         </p>
