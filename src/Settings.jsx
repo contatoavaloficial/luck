@@ -23,16 +23,14 @@ import {
   useShop,
 } from "./shop.js";
 
-// Painel de plano e pagamento, quando existir no projeto (src/Billing.jsx).
-const billingModules = import.meta.glob("./Billing.jsx", { eager: true });
-const BillingPanel = Object.values(billingModules)[0]?.BillingPanel || null;
+import { BillingPanel } from "./Account.jsx";
 
 const SECTIONS = [
   { id: "grafica", label: "Gráfica", icon: "fa-store", hint: "Nome, logo e WhatsApp" },
   { id: "equipe", label: "Equipe", icon: "fa-users", hint: "Quem acessa a conta" },
   { id: "medidas", label: "Medidas", icon: "fa-ruler-combined", hint: "Tabela por modelo e tamanho" },
   { id: "preferencias", label: "Preferências", icon: "fa-sliders", hint: "Padrões do editor e mensagens" },
-  ...(BillingPanel ? [{ id: "plano", label: "Plano", icon: "fa-credit-card", hint: "Assinatura e pagamento" }] : []),
+  { id: "plano", label: "Plano e conta", icon: "fa-credit-card", hint: "Assinatura, senha e aparelhos" },
 ];
 
 /** "5593984102544" → "+55 93 98410-2544" (só para mostrar). */
@@ -199,7 +197,7 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
   const [confirm, setConfirm] = useState(null);
   const team = shop.team || [];
   const invites = shop.invites || [];
-  const seatLimit = Number(shop.seat_limit) || null;
+  const seatLimit = Number(shop.seat_limit ?? shop.billing?.seat_limit) || null;
   const used = team.length + invites.length;
   const full = seatLimit !== null && used >= seatLimit;
 
@@ -787,7 +785,26 @@ export default function Settings({ section, go, onLogout }) {
                 />
               )}
               {active.id === "preferencias" && <PreferencesSection {...props} />}
-              {active.id === "plano" && BillingPanel && <BillingPanel shop={shop} />}
+              {active.id === "plano" && (
+                <div className="set-stack">
+                  <section className="card">
+                    <BillingPanel shop={shop} />
+                  </section>
+                  <section className="card">
+                    <div className="card-head">
+                      <h2>
+                        <i className="fa-solid fa-user-shield" aria-hidden="true" /> Minha conta
+                      </h2>
+                    </div>
+                    <p className="muted">Trocar a senha e ver ou desconectar os aparelhos que estão usando esta conta.</p>
+                    <div className="logo-actions">
+                      <button type="button" className="btn" onClick={() => go("#/conta")}>
+                        <i className="fa-solid fa-key" aria-hidden="true" /> Senha e aparelhos
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              )}
             </div>
           </div>
         </div>

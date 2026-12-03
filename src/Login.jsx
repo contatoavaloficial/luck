@@ -1,77 +1,232 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { COMPANY } from "./config.js";
-import { hasSession, loadShop, login, logout } from "./auth.js";
+import {
+  callRpc,
+  deviceLabel,
+  hasSession,
+  loadShop,
+  login,
+  logout,
+  sendLoginCode,
+  takeLinkNotice,
+  verifyLoginCode,
+} from "./auth.js";
+import Account, { BillingBanner, BillingBlocked } from "./Account.jsx";
 
+function Brand() {
+  return (
+    <div className="brand">
+      <span className="brand-mark" aria-hidden="true">
+        L
+      </span>
+      <span className="brand-text">
+        <span className="brand-name">{COMPANY.name}</span>
+        <span className="brand-tagline">{COMPANY.tagline}</span>
+      </span>
+    </div>
+  );
+}
+
+function ErrorNotice({ text }) {
+  if (!text) return null;
+  return (
+    <p className="notice notice-error" role="alert">
+      <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+/**
+ * Entrada da gráfica. Padrão: código de 6 dígitos (ou link) por e-mail, sem senha para lembrar.
+ * Quem preferir usa e-mail e senha. "Esqueci a senha" = entrar com código e criar uma nova.
+ */
 function LoginForm({ notice, onEnter }) {
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState("code"); // code | password
+  const [step, setStep] = useState("email"); // email | verify (no modo código)
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem("luck:ultimo-email") || "";
+    } catch {
+      return "";
+    }
+  });
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(notice || "");
+  const [info, setInfo] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
-  async function submit(event) {
-    event.preventDefault();
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => setCooldown((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const remember = () => {
+    try {
+      localStorage.setItem("luck:ultimo-email", email.trim().toLowerCase());
+    } catch {
+      // sem armazenamento
+    }
+  };
+
+  async function run(task) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await login(email, password);
-      onEnter();
+      await task();
     } catch (failure) {
       setError(failure.message);
+    } finally {
       setBusy(false);
     }
   }
 
+  const askCode = () =>
+    run(async () => {
+      await sendLoginCode(email);
+      remember();
+      setStep("verify");
+      setCode("");
+      setCooldown(60);
+      setInfo(`Mandamos um código para ${email.trim().toLowerCase()}. Confira também a caixa de spam.`);
+    });
+
+  function submit(event) {
+    event.preventDefault();
+    if (mode === "password") {
+      run(async () => {
+        await login(email, password);
+        remember();
+        onEnter();
+      });
+    } else if (step === "email") {
+      askCode();
+    } else {
+      run(async () => {
+        await verifyLoginCode(email, code);
+        onEnter(resetting ? "#/conta" : null);
+      });
+    }
+  }
+
+  const switchMode = (next, reset = false) => {
+    setMode(next);
+    setStep("email");
+    setError("");
+    setInfo(reset ? "Entre com um código por e-mail. Depois disso, você cria a senha nova em Minha conta." : "");
+    setResetting(reset);
+  };
+
   return (
     <main className="login">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
-          <span className="brand-text">
-            <span className="brand-name">{COMPANY.name}</span>
-            <span className="brand-tagline">{COMPANY.tagline}</span>
-          </span>
+      <form className="login-card" onSubmit={submit} noValidate>
+        <Brand />
+        <h1>Entrar na sua gráfica</h1>
+
+        <div className="segmented login-modes" role="tablist" aria-label="Forma de entrar">
+          <button type="button" role="tab" aria-selected={mode === "code"} className={mode === "code" ? "is-active" : ""} onClick={() => switchMode("code")}>
+            Código por e-mail
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "password"} className={mode === "password" ? "is-active" : ""} onClick={() => switchMode("password")}>
+            Senha
+          </button>
         </div>
-        <h1>Entrar no editor</h1>
+
         <div className="field">
           <label htmlFor="login-email">E-mail</label>
           <input
             id="login-email"
             type="email"
+            inputMode="email"
             autoComplete="username"
             required
+            disabled={mode === "code" && step === "verify"}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
         </div>
-        <div className="field">
-          <label htmlFor="login-password">Senha</label>
-          <input
-            id="login-password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </div>
-        {error && (
-          <p className="notice notice-error" role="alert">
-            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
-            <span>{error}</span>
+
+        {mode === "password" && (
+          <div className="field">
+            <label htmlFor="login-password">Senha</label>
+            <input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+        )}
+
+        {mode === "code" && step === "verify" && (
+          <div className="field">
+            <label htmlFor="login-code">Código de acesso</label>
+            <input
+              id="login-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              className="code-input"
+              maxLength={10}
+              placeholder="000000"
+              autoFocus
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+            />
+          </div>
+        )}
+
+        {info && !error && (
+          <p className="notice" role="status">
+            <i className="fa-solid fa-envelope" aria-hidden="true" />
+            <span>{info}</span>
           </p>
         )}
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? "Entrando…" : "Entrar"}
+        <ErrorNotice text={error} />
+
+        <button type="submit" className="btn btn-primary btn-block" disabled={busy || !email.trim()}>
+          {busy
+            ? "Aguarde…"
+            : mode === "password"
+              ? "Entrar"
+              : step === "email"
+                ? "Receber código no e-mail"
+                : "Entrar com o código"}
         </button>
+
+        <div className="login-links">
+          {mode === "code" && step === "verify" && (
+            <>
+              <button type="button" className="link-button" disabled={busy || cooldown > 0} onClick={askCode}>
+                {cooldown > 0 ? `Mandar outro código (${cooldown}s)` : "Mandar outro código"}
+              </button>
+              <button type="button" className="link-button" onClick={() => switchMode("code")}>
+                Usar outro e-mail
+              </button>
+            </>
+          )}
+          {mode === "password" && (
+            <button type="button" className="link-button" onClick={() => switchMode("code", true)}>
+              Esqueci minha senha
+            </button>
+          )}
+        </div>
+        <p className="muted login-foot">
+          Ainda não usa o {COMPANY.name}? <a href="#/assinar">Assine agora</a>
+        </p>
       </form>
     </main>
   );
 }
 
-function Message({ icon, title, text, children }) {
+export function Message({ icon, title, text, children }) {
   return (
     <main className="login">
       <div className="login-card">
@@ -84,39 +239,100 @@ function Message({ icon, title, text, children }) {
   );
 }
 
+const DEVICE_PING = 5 * 60 * 1000; // confere o aparelho a cada 5 minutos
+
 /**
- * Só mostra o editor para quem entrou com uma conta liberada para alguma gráfica.
- * children recebe a função de sair e os dados da gráfica.
+ * Só mostra o editor para quem entrou com uma conta liberada para alguma gráfica
+ * com assinatura em dia. children recebe a função de sair e os dados da gráfica.
  */
 export default function LoginGate({ children }) {
-  const [state, setState] = useState(() => ({ status: hasSession() ? "checking" : "out" }));
+  const [state, setState] = useState(() => {
+    const notice = takeLinkNotice();
+    return hasSession() ? { status: "checking" } : { status: "out", notice };
+  });
+  const [accountOpen, setAccountOpen] = useState(() => window.location.hash === "#/conta");
+
+  useEffect(() => {
+    const onHash = () => setAccountOpen(window.location.hash === "#/conta");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   useEffect(() => {
     if (state.status !== "checking") return undefined;
     let active = true;
     loadShop()
-      .then((shop) => active && setState(shop ? { status: "in", shop } : { status: "blocked" }))
+      .then(async (shop) => {
+        if (!active) return;
+        if (!shop) return setState({ status: "blocked" });
+        // registra este aparelho (limite de aparelhos por pessoa)
+        await callRpc("register_device", { p_label: deviceLabel() }).catch(() => {});
+        if (!active) return;
+        if (!hasSession()) return setState({ status: "out", notice: "Este aparelho foi desconectado. Entre de novo." });
+        setState({ status: "in", shop });
+      })
       .catch((error) => {
         if (!active) return;
         // sessão vencida volta para o login; outros erros permitem tentar de novo
-        setState(hasSession() ? { status: "failed", notice: error.message } : { status: "out", notice: "Sua sessão terminou. Entre de novo." });
+        setState(hasSession() ? { status: "failed", notice: error.message } : { status: "out", notice: error.message || "Sua sessão terminou. Entre de novo." });
       });
     return () => {
       active = false;
     };
   }, [state.status]);
 
-  const leave = () => {
+  // Aparelho desconectado ou assinatura bloqueada no meio do uso: volta para a tela certa.
+  useEffect(() => {
+    const onAccess = (event) => {
+      if (event.detail === "session_revoked") {
+        setState({ status: "out", notice: "Este aparelho foi desconectado porque a conta entrou em outro aparelho. Entre de novo." });
+      } else {
+        setState({ status: "checking" });
+      }
+    };
+    window.addEventListener("luck:access", onAccess);
+    return () => window.removeEventListener("luck:access", onAccess);
+  }, []);
+
+  // Enquanto usa, confirma de tempos em tempos que este aparelho continua liberado.
+  useEffect(() => {
+    if (state.status !== "in") return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") callRpc("register_device", { p_label: deviceLabel() }).catch(() => {});
+    }, DEVICE_PING);
+    return () => clearInterval(timer);
+  }, [state.status]);
+
+  const leave = useCallback(() => {
     logout();
+    setAccountOpen(false);
     setState({ status: "out" });
-  };
+  }, []);
+  const closeAccount = useCallback(() => {
+    if (window.location.hash === "#/conta") window.history.back();
+    setAccountOpen(false);
+  }, []);
+  const refreshShop = useCallback(() => setState({ status: "checking" }), []);
+
   const leaveButton = (
     <button type="button" className="btn btn-block" onClick={leave}>
       <i className="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sair
     </button>
   );
 
-  if (state.status === "in") return children(leave, state.shop);
+  if (state.status === "in") {
+    const billing = state.shop.billing;
+    if (billing && billing.access === false) {
+      return <BillingBlocked shop={state.shop} onRetry={refreshShop} onLogout={leave} />;
+    }
+    return (
+      <>
+        {children(leave, state.shop)}
+        {billing?.warning && <BillingBanner shop={state.shop} />}
+        {accountOpen && <Account shop={state.shop} onClose={closeAccount} onLogout={leave} />}
+      </>
+    );
+  }
   if (state.status === "checking") {
     return (
       <main className="login" role="status" aria-label="Carregando">
@@ -129,8 +345,14 @@ export default function LoginGate({ children }) {
       <Message
         icon="fa-user-lock"
         title="Conta ainda não liberada"
-        text="Esta conta existe, mas não está ligada a nenhuma gráfica. Peça a liberação para o responsável pela plataforma."
+        text="Este e-mail ainda não tem uma gráfica no LUCK. Se você acabou de assinar, aguarde a confirmação do pagamento (Pix e cartão confirmam em minutos). Se é da equipe, peça para a dona da gráfica convidar este e-mail."
       >
+        <a className="btn btn-primary btn-block" href="#/assinar">
+          Assinar o LUCK
+        </a>
+        <button type="button" className="btn btn-block" onClick={refreshShop}>
+          Já paguei, conferir de novo
+        </button>
         {leaveButton}
       </Message>
     );
@@ -138,12 +360,20 @@ export default function LoginGate({ children }) {
   if (state.status === "failed") {
     return (
       <Message icon="fa-triangle-exclamation" title="Não foi possível abrir o editor" text={state.notice}>
-        <button type="button" className="btn btn-primary btn-block" onClick={() => setState({ status: "checking" })}>
+        <button type="button" className="btn btn-primary btn-block" onClick={refreshShop}>
           Tentar de novo
         </button>
         {leaveButton}
       </Message>
     );
   }
-  return <LoginForm notice={state.notice} onEnter={() => setState({ status: "checking" })} />;
+  return (
+    <LoginForm
+      notice={state.notice}
+      onEnter={(hash) => {
+        if (hash) window.location.hash = hash;
+        setState({ status: "checking" });
+      }}
+    />
+  );
 }

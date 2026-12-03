@@ -7,6 +7,7 @@ import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
 import ClientView from "./ClientView.jsx";
 import LoginGate from "./Login.jsx";
+import { SignupPage, WelcomePage } from "./Signup.jsx";
 import ApprovalPage from "./ApprovalPage.jsx";
 import OrdersPanel from "./OrdersPanel.jsx";
 import SendDialog from "./SendDialog.jsx";
@@ -683,12 +684,33 @@ function Workspace({ initialShop, onLogout }) {
   );
 }
 
+/** Páginas públicas da gráfica: cadastro (#/assinar) e depois do pagamento (#/bem-vindo). */
+function readPublicPage() {
+  const hash = window.location.hash;
+  if (hash.startsWith("#/assinar")) return "signup";
+  if (hash.startsWith("#/bem-vindo")) return "welcome";
+  return null;
+}
+
+function usePublicPage() {
+  const [page, setPage] = useState(readPublicPage);
+  useEffect(() => {
+    const onChange = () => setPage(readPublicPage());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return page;
+}
+
 export default function App() {
   const [client] = useState(parseClientLink);
+  const publicPage = usePublicPage();
   if (client?.approvalToken) return <ApprovalPage token={client.approvalToken} />;
   if (client?.cloudId) return <CloudClient id={client.cloudId} />;
   if (client) return <ClientMockup mockup={client.mockup} />;
   // Sem o Supabase não há conta para conferir (nem pedidos): o editor abre direto.
   if (!cloudReady) return <EditorApp />;
+  if (publicPage === "signup") return <SignupPage />;
+  if (publicPage === "welcome") return <WelcomePage />;
   return <LoginGate>{(logout, shop) => <ShopLoader shop={shop} onLogout={logout} />}</LoginGate>;
 }

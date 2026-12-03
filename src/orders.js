@@ -75,6 +75,7 @@ const MESSAGES = {
   invalid_measures: "Não foi possível salvar as medidas. Confira os números e tente de novo.",
   invalid_preferences: "Uma das preferências tem um valor que não é aceito.",
   cannot_remove_self: "Você não pode tirar a si mesma da equipe.",
+  seat_limit: "Todos os lugares do plano estão ocupados. Remova alguém da equipe ou fale com o LUCK para aumentar o plano.",
 };
 
 export async function rpc(name, args) {
