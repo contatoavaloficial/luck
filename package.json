@@ -11,7 +11,8 @@
     "deploy": "gh-pages -d dist",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
-    "test:db": "node supabase/tests/banco.test.mjs && node supabase/tests/assinatura.test.mjs && node supabase/tests/api.test.mjs",
+    "test:db": "node supabase/tests/banco.test.mjs && node supabase/tests/assinatura.test.mjs && node supabase/tests/api.test.mjs && node supabase/tests/seguranca.test.mjs",
+    "test:security": "node supabase/tests/seguranca.test.mjs",
     "test:local": "node supabase/tests/ambiente-local.mjs"
   },
   "dependencies": {

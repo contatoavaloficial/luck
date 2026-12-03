@@ -17,6 +17,16 @@
 -- painel ("Excluir pedido"), e ela deixa um registro de quem excluiu e quando.
 
 -- ============================================================================
+-- 0. BLINDAGEM: nada novo nasce aberto
+-- ============================================================================
+-- O Supabase dá, por padrão, acesso total a anon/authenticated em toda tabela e função
+-- criada em "public". Aqui isso é desligado: cada tabela ou função nova só fica
+-- acessível com um GRANT explícito (veja a seção 4 e as "TRAVAS FINAIS" no fim).
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+
+-- ============================================================================
 -- 1. TABELAS
 -- ============================================================================
 
@@ -387,12 +397,15 @@ language sql
 stable
 set search_path = public, pg_temp
 as $$
-  select coalesce(
+  -- cf-connecting-ip é gravado pela rede do Supabase (Cloudflare) e não pode ser forjado
+  -- pelo navegador; o x-forwarded-for fica só como reserva.
+  select left(coalesce(
+    nullif(btrim(nullif(current_setting('request.headers', true), '')::json ->> 'cf-connecting-ip'), ''),
     nullif(btrim(split_part(
       nullif(current_setting('request.headers', true), '')::json ->> 'x-forwarded-for', ',', 1
     )), ''),
     'desconhecido'
-  )
+  ), 64)
 $$;
 
 -- Limite de acessos: no máximo p_max chamadas por janela de p_seconds para a chave.
@@ -1705,3 +1718,39 @@ grant execute on function
   public.signup_start(text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
   public.billing_event(text, text, text, jsonb)
   to service_role;
+
+-- ============================================================================
+-- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)
+-- ============================================================================
+-- Rede de segurança contra esquecimentos em qualquer seção acima:
+--   * toda tabela de "public" fica com RLS ligado (sem política, ninguém lê nada);
+--   * o visitante anônimo não acessa tabela nenhuma direto (só as funções do link);
+--   * conta logada não insere nem apaga direto em tabela (só pelas funções);
+--   * funções internas (nome começando com "_") não podem ser chamadas pelo site.
+do $$
+declare
+  r record;
+begin
+  for r in select tablename from pg_tables where schemaname = 'public' loop
+    execute format('alter table public.%I enable row level security', r.tablename);
+    execute format('revoke all on public.%I from anon', r.tablename);
+    execute format('revoke insert, delete, truncate, references, trigger on public.%I from authenticated', r.tablename);
+  end loop;
+  for r in
+    select p.oid::regprocedure as fn
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname like '\_%'
+  loop
+    execute format('revoke execute on function %s from public, anon, authenticated', r.fn);
+  end loop;
+  -- O Postgres deixa toda função nova executável por PUBLIC (todo mundo). Aqui isso sai de
+  -- todas as funções de "public"; quem deve chamar cada uma recebe GRANT explícito acima.
+  for r in
+    select p.oid::regprocedure as fn
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+  loop
+    execute format('revoke execute on function %s from public', r.fn);
+  end loop;
+end
+$$;

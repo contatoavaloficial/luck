@@ -195,7 +195,7 @@ async function uploadVersionFiles({ shopId, orderId, folder, arts, preview }, on
       const original = await originalOf(art);
       const type = original ? typeOf(original) : "";
       if (original && ORIGINAL_TYPES[type] && original.size <= MAX_ORIGINAL_BYTES) {
-        entry.original = `original-${slug}-${random(8)}.${ORIGINAL_TYPES[type]}`;
+        entry.original = `original-${slug}-${random(16)}.${ORIGINAL_TYPES[type]}`;
         uploads.push({ name: entry.original, blob: original, type });
         if (art.vector) entry.vector = true;
       }
