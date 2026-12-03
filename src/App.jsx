@@ -13,6 +13,9 @@ import SendDialog from "./SendDialog.jsx";
 import Modal from "./Modal.jsx";
 import MockupStage from "./MockupStage.jsx";
 import Toast from "./Toast.jsx";
+import Settings from "./Settings.jsx";
+import { ShopContext, loadSettings, preferencesOf, saveMeasures } from "./shop.js";
+import { cleanTable, loadLocalMeasurements } from "./production/measurements.js";
 import { usePresenting, useToast, useViewControls } from "./hooks.js";
 import { COMPANY, DEFAULT_DESIGN, PART_LABELS } from "./config.js";
 import { buildApprovalLink, buildClientLink, buildCloudLink, normalizeMockup, parseClientLink } from "./link.js";
@@ -52,7 +55,12 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   const [toast, showToast] = useToast();
 
   const [name, setName] = useState("");
-  const [design, setDesign] = useState(DEFAULT_DESIGN);
+  // Modelo inicial: o que a gráfica escolheu em Configurações > Preferências.
+  const [design, setDesign] = useState(() => {
+    if (!shop) return DEFAULT_DESIGN;
+    const prefs = preferencesOf(shop);
+    return { ...DEFAULT_DESIGN, gender: prefs.default_gender, style: prefs.default_style };
+  });
   const [arts, setArts] = useState({});
   const [partsInfo, setPartsInfo] = useState({ parts: [], pieces: [], hasTrim: false });
   const [openSpinning, setOpenSpinning] = useState(true); // o link abre girando 360°
@@ -498,10 +506,15 @@ function CloudClient({ id }) {
 
 /* ------------------------------ Área da gráfica ------------------------------ */
 
-/** Área atual pelo endereço: #/ é o editor, #/aprovacoes o painel, #/aprovacoes/<id> um pedido. */
+/**
+ * Área atual pelo endereço: #/ é o editor, #/aprovacoes o painel, #/aprovacoes/<id> um pedido,
+ * #/configuracoes/<seção> as configurações da gráfica.
+ */
 function readRoute() {
   const [section, id] = window.location.hash.replace(/^#\/?/, "").split("/");
-  return section === "aprovacoes" ? { screen: "orders", orderId: id || null } : { screen: "editor", orderId: null };
+  if (section === "aprovacoes") return { screen: "orders", orderId: id || null };
+  if (section === "configuracoes") return { screen: "settings", section: id || null, orderId: null };
+  return { screen: "editor", orderId: null };
 }
 
 function useHashRoute() {
@@ -517,8 +530,97 @@ function useHashRoute() {
   return [route, go];
 }
 
-/** Editor 3D e Painel de Aprovações da gráfica logada. */
-function Workspace({ shop, onLogout }) {
+/**
+ * Gráfica logada com as configurações completas (logo, preferências, medidas, equipe).
+ * Se o banco ainda não tiver a função shop_settings (setup.sql antigo), segue com o que o
+ * login trouxe: nada quebra, só as telas novas ficam mais simples.
+ */
+function ShopLoader({ shop, onLogout }) {
+  const [state, setState] = useState({ status: "loading" });
+  useEffect(() => {
+    let active = true;
+    loadSettings()
+      .then((full) => active && setState({ status: "ready", shop: { ...shop, ...full } }))
+      .catch(() => active && setState({ status: "ready", shop: { preferences: {}, ...shop } }));
+    return () => {
+      active = false;
+    };
+  }, [shop]);
+  if (state.status === "loading") {
+    return (
+      <main className="login" role="status" aria-label="Carregando">
+        <span className="spinner spinner-lg" aria-hidden="true" />
+      </main>
+    );
+  }
+  return <Workspace initialShop={state.shop} onLogout={onLogout} />;
+}
+
+const isEmptyTable = (table) => !table || Object.keys(table).length === 0;
+
+/** Editor 3D, Painel de Aprovações e Configurações da gráfica logada. */
+function Workspace({ initialShop, onLogout }) {
+  const [shop, setShop] = useState(initialShop);
+  const updateShop = useCallback((patch) => setShop((current) => ({ ...current, ...patch })), []);
+
+  // Medidas da gráfica: mudam na tela na hora e são salvas no banco logo depois
+  // (várias digitações seguidas viram um envio só).
+  const [measureStatus, setMeasureStatus] = useState({ state: "idle" });
+  const pendingMeasures = useRef(null);
+  const measureTimer = useRef(null);
+  const flushMeasures = useCallback(async () => {
+    clearTimeout(measureTimer.current);
+    const table = pendingMeasures.current;
+    if (!table) return;
+    pendingMeasures.current = null;
+    setMeasureStatus({ state: "saving" });
+    try {
+      await saveMeasures(cleanTable(table));
+      if (!pendingMeasures.current) setMeasureStatus({ state: "saved" });
+    } catch (error) {
+      if (!pendingMeasures.current) pendingMeasures.current = table;
+      setMeasureStatus({ state: "error", message: error.message });
+    }
+  }, []);
+  const setMeasures = useCallback(
+    (update) => {
+      setShop((current) => {
+        const next = typeof update === "function" ? update(current.measures || {}) : update;
+        pendingMeasures.current = next;
+        return { ...current, measures: next };
+      });
+      setMeasureStatus({ state: "saving" });
+      clearTimeout(measureTimer.current);
+      measureTimer.current = setTimeout(flushMeasures, 700);
+    },
+    [flushMeasures],
+  );
+  // Fechar a página com medidas ainda não salvas: o navegador pergunta antes.
+  useEffect(() => {
+    const onLeave = (event) => {
+      if (!pendingMeasures.current) return;
+      flushMeasures();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [flushMeasures]);
+  // Medidas digitadas antes, quando ficavam só no navegador: vão para a conta uma vez.
+  useEffect(() => {
+    if (!isEmptyTable(initialShop.measures)) return;
+    const old = cleanTable(loadLocalMeasurements());
+    if (!isEmptyTable(old)) setMeasures(old);
+  }, [initialShop, setMeasures]);
+
+  const shopValue = useMemo(
+    () => ({ shop, updateShop, setMeasures, measureStatus, retryMeasures: () => {
+      pendingMeasures.current ||= shop.measures || {};
+      flushMeasures();
+    } }),
+    [shop, updateShop, setMeasures, measureStatus, flushMeasures],
+  );
+
   const [route, go] = useHashRoute();
   const [loadRequest, setLoadRequest] = useState(null);
   const [confirmLoad, setConfirmLoad] = useState(null); // pedido aguardando confirmação para ocupar o editor
@@ -543,7 +645,7 @@ function Workspace({ shop, onLogout }) {
   );
 
   return (
-    <>
+    <ShopContext.Provider value={shopValue}>
       <EditorApp
         shop={shop}
         hidden={route.screen !== "editor"}
@@ -555,6 +657,7 @@ function Workspace({ shop, onLogout }) {
       {route.screen === "orders" && (
         <OrdersPanel shop={shop} orderId={route.orderId} go={go} onLogout={onLogout} onNewVersion={requestNewVersion} />
       )}
+      {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
       {confirmLoad && (
         <Modal
           title="Substituir o que está no editor?"
@@ -576,7 +679,7 @@ function Workspace({ shop, onLogout }) {
           </p>
         </Modal>
       )}
-    </>
+    </ShopContext.Provider>
   );
 }
 
@@ -587,5 +690,5 @@ export default function App() {
   if (client) return <ClientMockup mockup={client.mockup} />;
   // Sem o Supabase não há conta para conferir (nem pedidos): o editor abre direto.
   if (!cloudReady) return <EditorApp />;
-  return <LoginGate>{(logout, shop) => <Workspace shop={shop} onLogout={logout} />}</LoginGate>;
+  return <LoginGate>{(logout, shop) => <ShopLoader shop={shop} onLogout={logout} />}</LoginGate>;
 }

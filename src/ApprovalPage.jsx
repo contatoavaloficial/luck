@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { logoUrl } from "./shop.js";
 import MockupStage from "./MockupStage.jsx";
 import { usePresenting } from "./hooks.js";
 import Modal from "./Modal.jsx";
@@ -41,13 +42,18 @@ const PROBLEMS = {
   },
 };
 
-function Header({ shop, preview }) {
+function Header({ shop, logo, preview }) {
+  const logoSrc = logoUrl(logo);
   return (
     <header className="client-head">
       <div className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          L
-        </span>
+        {logoSrc ? (
+          <img className="brand-logo" src={logoSrc} alt="" />
+        ) : (
+          <span className="brand-mark" aria-hidden="true">
+            {shop ? shop.trim().slice(0, 1).toUpperCase() : "L"}
+          </span>
+        )}
         <span className="brand-text">
           <span className={shop ? "brand-shop" : "brand-name"}>{shop || COMPANY.name}</span>
           <span className="brand-tagline">{shop ? "Aprovação de arte" : COMPANY.tagline}</span>
@@ -282,7 +288,7 @@ export default function ApprovalPage({ token }) {
   const model = modelLabel(data.design);
   return (
     <div className={`app app-client${presenting ? " is-presenting" : ""}`}>
-      <Header shop={data.shop} preview={data.staff_preview} />
+      <Header shop={data.shop} logo={data.shop_logo} preview={data.staff_preview} />
       <main className="client-main">
         <section className="client-stage">
           <MockupStage mockup={stage.mockup} remoteArts={stage.arts} presenting={presenting} onPresent={togglePresenting} />

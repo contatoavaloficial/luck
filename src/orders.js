@@ -72,9 +72,12 @@ const MESSAGES = {
   invalid_email: "E-mail inválido.",
   too_many_files: "Esta versão já tem arquivos demais.",
   files_remain: "Ainda há arquivos deste pedido no armazenamento.",
+  invalid_measures: "Não foi possível salvar as medidas. Confira os números e tente de novo.",
+  invalid_preferences: "Uma das preferências tem um valor que não é aceito.",
+  cannot_remove_self: "Você não pode tirar a si mesma da equipe.",
 };
 
-async function rpc(name, args) {
+export async function rpc(name, args) {
   try {
     return await callRpc(name, args);
   } catch (error) {

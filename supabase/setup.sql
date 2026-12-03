@@ -30,6 +30,11 @@ create table if not exists public.shops (
   measures jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+-- Logo da gráfica (arquivo em marcas/<gráfica>/) e preferências da tela Configurações.
+alter table public.shops add column if not exists logo text
+  check (logo is null or logo ~ '^[a-z0-9._-]{1,80}$');
+alter table public.shops add column if not exists preferences jsonb not null default '{}'::jsonb
+  check (jsonb_typeof(preferences) = 'object');
 
 -- Quem pode entrar em cada gráfica. Um usuário pertence a uma gráfica só.
 create table if not exists public.shop_members (
@@ -240,8 +245,8 @@ revoke all on public.shops, public.shop_members, public.shop_invites, public.ord
 grant select on public.shops, public.shop_members, public.shop_invites, public.orders,
   public.order_versions, public.order_events, public.notifications
   to authenticated;
--- A dona da gráfica ajusta nome, WhatsApp e medidas.
-grant update (name, whatsapp, measures) on public.shops to authenticated;
+-- Nome, WhatsApp, logo, preferências e medidas só mudam pelas funções (que conferem
+-- quem pode e o formato). Nenhuma escrita direta na tabela.
 
 drop policy if exists "shops: ver a propria" on public.shops;
 create policy "shops: ver a propria" on public.shops
@@ -1000,6 +1005,7 @@ begin
 
   return jsonb_build_object(
     'shop', v_shop.name,
+    'shop_logo', case when v_shop.logo is not null then v_shop.id::text || '/' || v_shop.logo end,
     'project', v_order.project_name,
     'client', v_order.client_name,
     'description', v_order.description,
@@ -1200,3 +1206,233 @@ with check (bucket_id = 'mockups' and public.my_shop() is not null);
 insert into public.shop_invites (email, shop_name)
 values ('luckfrost100@gmail.com', 'LUCK')
 on conflict (email) do nothing;
+
+-- ============================================================================
+-- 8. CONFIGURAÇÕES DA GRÁFICA (tela Configurações)
+-- ============================================================================
+--
+-- Tudo aqui vale só para a gráfica da conta logada: nenhuma função recebe o id da
+-- gráfica, ele sempre vem de _require_shop(). Mudanças de nome, logo, equipe e
+-- preferências são só da dona; medidas, qualquer pessoa da equipe.
+
+-- Tudo o que a tela Configurações mostra, numa chamada só.
+-- A equipe (com e-mails) e os convites pendentes só vão para a dona.
+create or replace function public.shop_settings()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_role text := public.my_role();
+  v_row public.shops;
+  v_team jsonb := null;
+  v_invites jsonb := null;
+begin
+  select * into v_row from public.shops where id = v_shop;
+  if v_role = 'owner' then
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'user_id', m.user_id, 'email', u.email, 'role', m.role, 'since', m.created_at,
+      'me', m.user_id = auth.uid()) order by m.role desc, m.created_at), '[]'::jsonb)
+    into v_team
+    from public.shop_members m left join auth.users u on u.id = m.user_id
+    where m.shop_id = v_shop;
+    select coalesce(jsonb_agg(jsonb_build_object('email', i.email, 'at', i.created_at)
+      order by i.created_at), '[]'::jsonb)
+    into v_invites
+    from public.shop_invites i
+    where i.shop_id = v_shop and i.used_at is null;
+  end if;
+  return jsonb_build_object(
+    'id', v_row.id,
+    'name', v_row.name,
+    'whatsapp', v_row.whatsapp,
+    'role', v_role,
+    'logo', case when v_row.logo is not null then v_row.id::text || '/' || v_row.logo end,
+    'preferences', v_row.preferences,
+    'measures', v_row.measures,
+    -- limite de lugares do plano, quando existir (seção de assinatura)
+    'seat_limit', to_jsonb(v_row) -> 'seat_limit',
+    'team', v_team,
+    'invites', v_invites
+  );
+end
+$$;
+
+-- Preferências da gráfica. Só entram chaves conhecidas, com o formato certo; as
+-- chaves enviadas substituem as atuais e as outras ficam como estavam.
+-- Chave com valor null volta ao padrão (é removida).
+create or replace function public.save_preferences(p_prefs jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_current jsonb;
+  v_key text;
+  v_value jsonb;
+  v_ok boolean;
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if p_prefs is null or jsonb_typeof(p_prefs) <> 'object' or pg_column_size(p_prefs) > 4000 then
+    raise exception 'invalid_preferences';
+  end if;
+  select preferences into v_current from public.shops where id = v_shop for update;
+  for v_key, v_value in select key, value from jsonb_each(p_prefs) loop
+    if jsonb_typeof(v_value) = 'null' then
+      v_ok := v_key in ('default_gender', 'default_style', 'default_size', 'default_dpi',
+        'sample_measures', 'client_message');
+      if v_ok then
+        v_current := v_current - v_key;
+        continue;
+      end if;
+    end if;
+    v_ok := case v_key
+      when 'default_gender' then v_value in ('"masc"', '"fem"')
+      when 'default_style' then v_value in ('"manga"', '"polo"', '"longa"', '"lakers"')
+      when 'default_size' then v_value in ('"PP"', '"P"', '"M"', '"G"', '"GG"', '"XG"', '"XGG"')
+      when 'default_dpi' then v_value in ('300', '200', '150')
+      when 'sample_measures' then jsonb_typeof(v_value) = 'boolean'
+      when 'client_message' then jsonb_typeof(v_value) = 'string'
+        and char_length(v_value #>> '{}') <= 600
+      else false
+    end;
+    if not v_ok then
+      raise exception 'invalid_preferences';
+    end if;
+    v_current := v_current || jsonb_build_object(v_key, v_value);
+  end loop;
+  update public.shops set preferences = v_current where id = v_shop;
+  return v_current;
+end
+$$;
+
+-- Logo da gráfica. O site envia o arquivo para marcas/<gráfica>/<nome> e depois chama
+-- aqui; vazio remove o logo. O arquivo antigo pode ser apagado depois pela dona.
+create or replace function public.set_logo(p_file text)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if p_file is null or p_file = '' then
+    update public.shops set logo = null where id = v_shop;
+    return null;
+  end if;
+  if p_file !~ '^[a-z0-9._-]{1,80}$' or not exists (
+    select 1 from storage.objects where bucket_id = 'marcas' and name = v_shop::text || '/' || p_file
+  ) then
+    raise exception 'missing_file';
+  end if;
+  update public.shops set logo = p_file where id = v_shop;
+  return v_shop::text || '/' || p_file;
+end
+$$;
+
+-- A dona tira alguém da equipe. A conta perde o acesso na hora (todas as regras
+-- passam por my_shop()), e o e-mail pode ser convidado de novo depois.
+create or replace function public.remove_member(p_user uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_email text;
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if p_user is null or p_user = auth.uid() then
+    raise exception 'cannot_remove_self';
+  end if;
+  delete from public.shop_members where user_id = p_user and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  select lower(btrim(email)) into v_email from auth.users where id = p_user;
+  delete from public.shop_invites where email = v_email and shop_id = v_shop;
+end
+$$;
+
+-- A dona cancela um convite que ainda não foi usado.
+create or replace function public.cancel_invite(p_email text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  delete from public.shop_invites
+  where email = lower(btrim(coalesce(p_email, ''))) and shop_id = v_shop and used_at is null;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+revoke execute on function
+  public.shop_settings(),
+  public.save_preferences(jsonb),
+  public.set_logo(text),
+  public.remove_member(uuid),
+  public.cancel_invite(text)
+  from public, anon;
+grant execute on function
+  public.shop_settings(),
+  public.save_preferences(jsonb),
+  public.set_logo(text),
+  public.remove_member(uuid),
+  public.cancel_invite(text)
+  to authenticated;
+
+-- "marcas": logo de cada gráfica, em <gráfica>/<arquivo>. Público porque aparece na
+-- página do cliente. Sem SVG (pode carregar código). Só a dona envia e apaga, e só
+-- na pasta da própria gráfica.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('marcas', 'marcas', true, 2097152, array['image/webp', 'image/png', 'image/jpeg'])
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "LUCK: enviar logo" on storage.objects;
+create policy "LUCK: enviar logo"
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'marcas'
+  and (storage.foldername(name))[1] = public.my_shop()::text
+  and public.my_role() = 'owner'
+);
+
+drop policy if exists "LUCK: ver logo" on storage.objects;
+create policy "LUCK: ver logo"
+on storage.objects for select to authenticated
+using (bucket_id = 'marcas' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "LUCK: apagar logo" on storage.objects;
+create policy "LUCK: apagar logo"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'marcas'
+  and (storage.foldername(name))[1] = public.my_shop()::text
+  and public.my_role() = 'owner'
+);

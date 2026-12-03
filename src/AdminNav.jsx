@@ -1,9 +1,10 @@
 const AREAS = [
   { id: "editor", label: "Editor", icon: "fa-shirt", hash: "#/" },
   { id: "orders", label: "Aprovações", icon: "fa-clipboard-check", hash: "#/aprovacoes" },
+  { id: "settings", label: "Configurações", icon: "fa-gear", hash: "#/configuracoes" },
 ];
 
-/** Navegação entre as áreas da gráfica: o editor 3D e o Painel de Aprovações. */
+/** Navegação entre as áreas da gráfica: o editor 3D, o Painel de Aprovações e as Configurações. */
 export default function AdminNav({ current, go }) {
   return (
     <nav className="admin-nav" aria-label="Áreas da gráfica">

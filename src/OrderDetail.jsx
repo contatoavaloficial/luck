@@ -4,6 +4,7 @@ import Modal from "./Modal.jsx";
 import StatusBadge from "./StatusBadge.jsx";
 import { PART_LABELS } from "./config.js";
 import { buildApprovalLink } from "./link.js";
+import { clientMessage, preferencesOf, useShop } from "./shop.js";
 import {
   cancelOrder,
   deleteOrder,
@@ -248,6 +249,7 @@ function ConfirmDialog({ title, text, warning, confirmLabel, withReason, busy, e
 
 /** Detalhes de um pedido: versão atual, link, informações, todas as versões e o histórico. */
 export default function OrderDetail({ orderId, go, onNewVersion, onChanged, showToast }) {
+  const shopCtx = useShop();
   const [state, setState] = useState({ status: "loading" });
   const [dialog, setDialog] = useState(null); // "edit" | "revoke" | "cancel"
   const [action, setAction] = useState({ busy: false, error: "" });
@@ -364,7 +366,12 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
   const link = buildApprovalLink(order.token);
   const opened = order.events.find((event) => event.type === "link_opened" && event.version === order.current_version);
   const whatsappText = encodeURIComponent(
-    `Olá, ${order.client_name}! Segue o projeto "${order.project_name}" para você conferir e aprovar: ${link}`,
+    clientMessage(preferencesOf(shopCtx?.shop).client_message, {
+      client: order.client_name,
+      project: order.project_name,
+      link,
+      shop: shopCtx?.shop?.name,
+    }),
   );
 
   const showPreview = (version) =>

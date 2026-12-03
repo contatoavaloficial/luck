@@ -13,7 +13,9 @@ import {
   modelKey,
   saveLocalMeasurements,
   setTyped,
+  USE_TEST_MEASUREMENTS,
 } from "./measurements.js";
+import { preferencesOf, useShop } from "../shop.js";
 import {
   aspectMismatch,
   buildMap,
@@ -75,10 +77,39 @@ function CmInput({ id, label, value, onChange }) {
   );
 }
 
+/** Situação do salvamento das medidas na conta da gráfica. */
+export function MeasureStatus({ status, onRetry }) {
+  if (!status || status.state === "idle") return null;
+  if (status.state === "error") {
+    return (
+      <p className="save-status is-error" role="alert">
+        <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" /> Medidas não salvas: {status.message}{" "}
+        <button type="button" className="link-btn" onClick={onRetry}>
+          Tentar de novo
+        </button>
+      </p>
+    );
+  }
+  return (
+    <p className={`save-status${status.state === "saved" ? " is-saved" : ""}`} role="status">
+      <i className={`fa-solid ${status.state === "saved" ? "fa-cloud" : "fa-arrows-rotate fa-spin"}`} aria-hidden="true" />{" "}
+      {status.state === "saved" ? "Medidas salvas na conta da gráfica" : "Salvando medidas…"}
+    </p>
+  );
+}
+
 export default function Production({ name, design, arts, partsInfo, viewerRef, onToast }) {
-  const [size, setSize] = useState(DEFAULT_SIZE);
-  const [local, setLocal] = useState(loadLocalMeasurements);
-  const [dpi, setDpi] = useState(300);
+  // Com conta, as medidas são da gráfica (banco, em todos os aparelhos da equipe);
+  // sem conta (demonstração), ficam neste navegador.
+  const shopCtx = useShop();
+  const shop = shopCtx?.shop || null;
+  const prefs = preferencesOf(shop);
+  const sample = shop ? Boolean(prefs.sample_measures) : USE_TEST_MEASUREMENTS;
+  const [size, setSize] = useState(shop ? prefs.default_size : DEFAULT_SIZE);
+  const [browserTable, setBrowserTable] = useState(loadLocalMeasurements);
+  const local = shop ? shop.measures || {} : browserTable;
+  const setLocal = shop ? shopCtx.setMeasures : setBrowserTable;
+  const [dpi, setDpi] = useState(shop ? Number(prefs.default_dpi) || 300 : 300);
   const [withPng, setWithPng] = useState(false);
   const [skipped, setSkipped] = useState(() => new Set());
   const [busy, setBusy] = useState(null);
@@ -96,7 +127,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
     () =>
       pieces.map((piece) => {
         const art = piece.kind === "art" ? arts[piece.part] || null : null;
-        const measure = getMeasure(local, key, size, piece);
+        const measure = getMeasure(local, key, size, piece, sample);
         const warnings = [];
         if (measure && aspectMismatch(piece, measure) > MISMATCH_LIMIT) {
           warnings.push(
@@ -114,12 +145,12 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
           art,
           color: design.colors[piece.colorKey] || design.colors.Frente,
           measure,
-          typed: getTyped(local, key, size, piece),
+          typed: getTyped(local, key, size, piece, sample),
           selected: !skipped.has(piece.id),
           warnings,
         };
       }),
-    [pieces, arts, local, key, size, skipped, design.colors],
+    [pieces, arts, local, key, size, skipped, design.colors, sample],
   );
 
   const thumbs = useMemo(
@@ -151,8 +182,8 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
 
   function typeMeasure(piece, index, value) {
     setLocal((current) => {
-      const next = setTyped(current, key, size, piece, index, value);
-      saveLocalMeasurements(next);
+      const next = setTyped(current, key, size, piece, index, value, sample);
+      if (!shop) saveLocalMeasurements(next);
       return next;
     });
   }
@@ -160,7 +191,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
   function restoreMeasures() {
     setLocal((current) => {
       const next = clearTyped(current, key, size);
-      saveLocalMeasurements(next);
+      if (!shop) saveLocalMeasurements(next);
       return next;
     });
   }
@@ -345,9 +376,9 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
           <p className="notice notice-test">
             <i className="fa-solid fa-flask" aria-hidden="true" />
             <span>
-              <strong>Medidas de teste carregadas.</strong> Vêm de tabelas de peça pronta de lojas na
+              <strong>Medidas de exemplo carregadas.</strong> Vêm de tabelas de peça pronta de lojas na
               internet, só para experimentar. Não são do seu molde: não use em produção. Digite as suas
-              medidas por cima para substituir.
+              medidas por cima para substituir{shop ? " ou desligue em Configurações > Preferências" : ""}.
             </span>
           </p>
         )}
@@ -365,7 +396,12 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
       <section className="section">
         <header className="section-head">
           <h3>Tamanho</h3>
-          <p>As medidas são cadastradas por modelo e por tamanho, e ficam salvas neste navegador.</p>
+          <p>
+            {shop
+              ? "As medidas são cadastradas por modelo e por tamanho e ficam salvas na conta da gráfica, para toda a equipe."
+              : "As medidas são cadastradas por modelo e por tamanho, e ficam salvas neste navegador."}
+          </p>
+          {shop && <MeasureStatus status={shopCtx.measureStatus} onRetry={shopCtx.retryMeasures} />}
         </header>
         <div className="size-row" role="group" aria-label="Tamanho da camisa">
           {SIZES.map((option) => (
@@ -390,7 +426,7 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
 
         {hasTyped && (
           <button type="button" className="btn btn-small" onClick={restoreMeasures}>
-            <i className="fa-solid fa-rotate-left" aria-hidden="true" /> Apagar o que digitei no tamanho {size}
+            <i className="fa-solid fa-rotate-left" aria-hidden="true" /> Apagar as medidas do tamanho {size}
           </button>
         )}
         {pieces.length === 0 ? (

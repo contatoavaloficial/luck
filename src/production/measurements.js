@@ -4,9 +4,12 @@
 // elas vêm deste cadastro. Sem medida cadastrada, a peça não é exportada.
 //
 // Fontes, nesta ordem de prioridade:
-//   1. O que foi digitado na área "Arquivos para produção" (fica salvo no navegador).
-//   2. A tabela oficial (OFFICIAL_MEASUREMENTS), que vale para todos os aparelhos.
-//   3. As medidas de TESTE (TEST_MEASUREMENTS), só para experimentar o sistema.
+//   1. A tabela da gráfica: o que foi digitado na aba Produção ou em Configurações >
+//      Medidas. Com conta, fica salva no banco (shops.measures) e vale em todos os
+//      aparelhos da equipe; sem conta, só no navegador.
+//   2. A tabela oficial (OFFICIAL_MEASUREMENTS), que vale para todas as gráficas.
+//   3. As medidas de EXEMPLO (TEST_MEASUREMENTS), só para experimentar o sistema.
+//      Com conta, a gráfica liga ou desliga em Configurações > Preferências.
 
 export const SIZES = ["PP", "P", "M", "G", "GG", "XG", "XGG"];
 export const DEFAULT_SIZE = "M";
@@ -45,7 +48,8 @@ export const OFFICIAL_MEASUREMENTS = {};
  *   da peça no modelo 3D ("auto"). Gola, vistas, barras e vieses não têm medida
  *   publicada e ficam sem cadastro.
  *
- * Para desligar, troque USE_TEST_MEASUREMENTS para false.
+ * Com conta de gráfica, quem decide é a preferência "Medidas de exemplo" (desligada
+ * por padrão). USE_TEST_MEASUREMENTS vale só para o editor sem Supabase (demonstração).
  * Ao preencher a tabela oficial, ela passa na frente automaticamente.
  */
 export const USE_TEST_MEASUREMENTS = true;
@@ -152,10 +156,10 @@ function resolve(pair, piece) {
   return valid([w, h]) ? { pair: [w, h], derived } : null;
 }
 
-function fromTables(key, size, piece) {
+function fromTables(key, size, piece, sample) {
   const official = resolve(OFFICIAL_MEASUREMENTS[key]?.[size]?.[piece.id], piece);
   if (official) return { ...official, source: "official" };
-  if (USE_TEST_MEASUREMENTS) {
+  if (sample) {
     const test = resolve(TEST_MEASUREMENTS[key]?.[size]?.[piece.id], piece);
     if (test) return { ...test, source: "test" };
   }
@@ -166,24 +170,24 @@ function fromTables(key, size, piece) {
  * Medida de uma peça: { w, h, source, derived } em cm, ou null se não houver
  * cadastro completo. source: "local" | "official" | "test".
  */
-export function getMeasure(local, key, size, piece) {
+export function getMeasure(local, key, size, piece, sample = USE_TEST_MEASUREMENTS) {
   const typed = local?.[key]?.[size]?.[piece.id];
   if (valid(typed)) return { w: typed[0], h: typed[1], source: "local", derived: false };
   // Algo digitado mas incompleto: a peça fica sem medida até completar.
   if (Array.isArray(typed)) return null;
-  const table = fromTables(key, size, piece);
+  const table = fromTables(key, size, piece, sample);
   return table ? { w: table.pair[0], h: table.pair[1], source: table.source, derived: table.derived } : null;
 }
 
 /** O que aparece nos campos (pode estar incompleto): [largura, altura], com null onde falta. */
-export function getTyped(local, key, size, piece) {
+export function getTyped(local, key, size, piece, sample = USE_TEST_MEASUREMENTS) {
   const typed = local?.[key]?.[size]?.[piece.id];
   if (Array.isArray(typed)) return typed;
-  return fromTables(key, size, piece)?.pair ?? [null, null];
+  return fromTables(key, size, piece, sample)?.pair ?? [null, null];
 }
 
-export function setTyped(local, key, size, piece, index, value) {
-  const current = getTyped(local, key, size, piece);
+export function setTyped(local, key, size, piece, index, value, sample = USE_TEST_MEASUREMENTS) {
+  const current = getTyped(local, key, size, piece, sample);
   const pair = [current[0] ?? null, current[1] ?? null];
   pair[index] = value;
   return {
@@ -202,3 +206,40 @@ export function clearTyped(local, key, size) {
   delete sizes[size];
   return { ...local, [key]: sizes };
 }
+
+/** Remove o que está vazio ou incompleto demais para guardar (tabela pronta para salvar). */
+export function cleanTable(table) {
+  const out = {};
+  Object.entries(table || {}).forEach(([key, sizes]) => {
+    if (!sizes || typeof sizes !== "object") return;
+    Object.entries(sizes).forEach(([size, pieces]) => {
+      if (!pieces || typeof pieces !== "object") return;
+      Object.entries(pieces).forEach(([id, pair]) => {
+        if (!Array.isArray(pair) || pair.length !== 2) return;
+        const clean = pair.map((n) => (Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null));
+        if (clean[0] === null && clean[1] === null) return;
+        out[key] ||= {};
+        out[key][size] ||= {};
+        out[key][size][id] = clean;
+      });
+    });
+  });
+  return out;
+}
+
+export const MODEL_KEYS = [
+  { key: "masc-manga", label: "Com manga · Masculino", sleeves: true },
+  { key: "fem-manga", label: "Com manga · Feminino", sleeves: true },
+  { key: "masc-polo", label: "Gola polo · Masculino", sleeves: true },
+  { key: "fem-polo", label: "Gola polo · Feminino", sleeves: true },
+  { key: "masc-longa", label: "Mangas compridas · Masculino", sleeves: true },
+  { key: "fem-longa", label: "Mangas compridas · Feminino", sleeves: true },
+  { key: "basquete", label: "Basquete (regata)", sleeves: false },
+];
+
+/** Peças principais que aparecem na tabela de Configurações (as outras, na aba Produção). */
+export const MAIN_PIECES = [
+  { id: "frente", label: "Frente" },
+  { id: "costas", label: "Costas" },
+  { id: "manga", label: "Mangas", ids: ["manga-esq", "manga-dir"] },
+];

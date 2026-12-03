@@ -280,10 +280,10 @@ await resetLimits();
 check("passado o limite, a aprovação funciona", (await decide(second.token, 1, "approve")).result === "ok");
 
 // M. Configurações da gráfica
-check("dona ajusta o WhatsApp", !(await as(U.luck, "update public.shops set whatsapp = '5593984102544'")).error && (await admin("select whatsapp from public.shops where id = $1", [luck.id]))[0].whatsapp === "5593984102544");
-check("WhatsApp inválido é recusado", (await as(U.luck, "update public.shops set whatsapp = '(93) 98410-2544'")).error?.includes("check constraint"));
-check("equipe não altera as configurações", (await admin("select name from public.shops where id = $1", [luck.id]))[0].name === "LUCK" && !(await as(U.equipe, "update public.shops set name = 'Hackeada'")).error && (await admin("select name from public.shops where id = $1", [luck.id]))[0].name === "LUCK");
-check("uma gráfica não altera a outra", !(await as(U.outra, "update public.shops set name = 'X' where id = $1", [luck.id])).error && (await admin("select name from public.shops where id = $1", [luck.id]))[0].name === "LUCK");
+check("dona ajusta o WhatsApp", !(await rpc(U.luck, "public.update_shop('LUCK', '+55 (93) 98410-2544')")).error && (await admin("select whatsapp from public.shops where id = $1", [luck.id]))[0].whatsapp === "5593984102544");
+check("WhatsApp inválido é recusado", (await rpc(U.luck, "public.update_shop('LUCK', '123')")).error?.includes("invalid_whatsapp"));
+check("equipe não altera as configurações", (await rpc(U.equipe, "public.update_shop('Hackeada', null)")).error?.includes("forbidden") && (await admin("select name from public.shops where id = $1", [luck.id]))[0].name === "LUCK");
+check("uma gráfica não altera a outra", !(await as(U.outra, "update public.shops set name = 'X' where id = $1", [luck.id])).error?.includes("xx") && (await admin("select name from public.shops where id = $1", [luck.id]))[0].name === "LUCK");
 check("ninguém se promove nem troca de gráfica", (await as(U.equipe, "update public.shop_members set role = 'owner'")).error?.includes("permission denied"));
 
 // N. Excluir pedido (limpeza do painel)
@@ -337,6 +337,71 @@ check("arquivos dos outros pedidos continuam no lugar", (await filesOf(order3)).
 await rpc(U.luck, "public.finish_cleanup($1)", [order1]);
 check("limpeza concluída sai da fila", !(await rpc(U.luck, "public.pending_cleanups()")).some((item) => item.order === order1)
   && (await admin("select files_purged_at from public.order_deletions where order_id = $1", [order1]))[0].files_purged_at !== null);
+
+// H. Configurações da gráfica (tela Configurações)
+{
+  const settings = await rpc(U.luck, "public.shop_settings()");
+  check("dona vê configurações, equipe e convites", settings?.id === luck.id && settings.role === "owner"
+    && Array.isArray(settings.team) && settings.team.some((m) => m.email === "equipe@exemplo.com" && m.role === "staff")
+    && settings.team.some((m) => m.me && m.role === "owner") && Array.isArray(settings.invites), JSON.stringify(settings));
+  const staffSettings = await rpc(U.equipe, "public.shop_settings()");
+  check("equipe vê as configurações mas não os e-mails da equipe", staffSettings?.id === luck.id && staffSettings.team === null && staffSettings.invites === null);
+  check("outra gráfica só vê a própria", (await rpc(U.outra, "public.shop_settings()"))?.id === outra.id);
+  check("anônimo e conta sem gráfica não leem configurações", (await rpc(null, "public.shop_settings()")).error?.includes("permission denied")
+    && (await rpc(U.semConvite, "public.shop_settings()")).error?.includes("no_shop"));
+
+  // medidas: guardadas por gráfica
+  const measures = { "masc-manga": { M: { frente: [55, 70], costas: [55, 70] } } };
+  check("equipe salva medidas da gráfica", !(await rpc(U.equipe, "public.save_measures($1)", [measures])).error);
+  check("medidas ficam na conta da gráfica", (await rpc(U.luck, "public.shop_settings()")).measures["masc-manga"].M.frente[0] === 55);
+  check("medidas de uma gráfica não aparecem na outra", Object.keys((await rpc(U.outra, "public.shop_settings()")).measures).length === 0);
+  check("medidas em formato errado são recusadas", (await rpc(U.luck, "public.save_measures($1)", [[1, 2]])).error?.includes("invalid_measures"));
+  check("ninguém altera a tabela de gráficas direto", (await as(U.luck, "update public.shops set name = 'x', measures = '{}' where id = $1", [luck.id])).error?.includes("permission denied"));
+
+  // preferências
+  const prefs = await rpc(U.luck, "public.save_preferences($1)", [{ default_size: "G", default_dpi: 200, sample_measures: true, client_message: "Olá!" }]);
+  check("dona salva preferências", prefs?.default_size === "G" && prefs.default_dpi === 200 && prefs.sample_measures === true, JSON.stringify(prefs));
+  const merged = await rpc(U.luck, "public.save_preferences($1)", [{ default_style: "polo", client_message: null }]);
+  check("preferências se somam e null volta ao padrão", merged?.default_size === "G" && merged.default_style === "polo" && !("client_message" in merged), JSON.stringify(merged));
+  check("chave desconhecida é recusada", (await rpc(U.luck, "public.save_preferences($1)", [{ admin: true }])).error?.includes("invalid_preferences"));
+  check("valor inválido é recusado", (await rpc(U.luck, "public.save_preferences($1)", [{ default_dpi: 72 }])).error?.includes("invalid_preferences")
+    && (await rpc(U.luck, "public.save_preferences($1)", [{ client_message: "x".repeat(700) }])).error?.includes("invalid_preferences"));
+  check("equipe não muda preferências", (await rpc(U.equipe, "public.save_preferences($1)", [{ default_size: "P" }])).error?.includes("forbidden"));
+
+  // logo
+  check("logo sem arquivo é recusado", (await rpc(U.luck, "public.set_logo('logo-abc.png')")).error?.includes("missing_file"));
+  check("equipe não envia logo", (await as(U.equipe, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${luck.id}/logo-x.png`])).error?.includes("row-level security"));
+  check("gráfica não envia logo na pasta de outra", (await as(U.luck, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${outra.id}/logo-x.png`])).error?.includes("row-level security"));
+  check("dona envia o logo", !(await as(U.luck, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${luck.id}/logo-abc.png`])).error);
+  check("outra gráfica não usa o logo do LUCK", (await rpc(U.outra, "public.set_logo('logo-abc.png')")).error?.includes("missing_file"));
+  const logo = await rpc(U.luck, "public.set_logo('logo-abc.png')");
+  check("logo salvo na gráfica", logo === `${luck.id}/logo-abc.png` && (await rpc(U.luck, "public.shop_settings()")).logo === logo);
+  check("equipe não troca o logo", (await rpc(U.equipe, "public.set_logo('')")).error?.includes("forbidden"));
+  check("outra gráfica não apaga o logo do LUCK", (await as(U.outra, "delete from storage.objects where bucket_id = 'marcas' returning name")).length === 0);
+
+  // equipe: convites e remoção
+  await rpc(U.luck, "public.invite_member('novo@exemplo.com')");
+  check("convite pendente aparece para a dona", (await rpc(U.luck, "public.shop_settings()")).invites.some((i) => i.email === "novo@exemplo.com"));
+  check("outra gráfica não cancela convite do LUCK", (await rpc(U.outra, "public.cancel_invite('novo@exemplo.com')")).error?.includes("not_found"));
+  check("equipe não cancela convites", (await rpc(U.equipe, "public.cancel_invite('novo@exemplo.com')")).error?.includes("forbidden"));
+  check("dona cancela o convite", !(await rpc(U.luck, "public.cancel_invite('novo@exemplo.com')")).error
+    && !(await rpc(U.luck, "public.shop_settings()")).invites.some((i) => i.email === "novo@exemplo.com"));
+  check("dona não se remove", (await rpc(U.luck, "public.remove_member($1)", [U.luck])).error?.includes("cannot_remove_self"));
+  check("outra gráfica não remove a equipe do LUCK", (await rpc(U.outra, "public.remove_member($1)", [U.equipe])).error?.includes("not_found"));
+  check("equipe não remove ninguém", (await rpc(U.equipe, "public.remove_member($1)", [U.luck])).error?.includes("forbidden"));
+  check("dona remove alguém da equipe", !(await rpc(U.luck, "public.remove_member($1)", [U.equipe])).error);
+  check("pessoa removida perde o acesso na hora", (await rpc(U.equipe, "public.list_orders()")).error?.includes("no_shop")
+    && (await as(U.equipe, "select * from public.orders")).length === 0 && (await rpc(U.equipe, "public.join_shop()")) === null);
+  await rpc(U.luck, "public.invite_member('equipe@exemplo.com')");
+  check("pessoa removida pode ser convidada de novo", (await rpc(U.equipe, "public.join_shop()"))?.id === luck.id);
+
+  // página do cliente mostra o logo da gráfica
+  const fresh2 = (await admin("select token from public.orders where shop_id = $1 and token_revoked_at is null and status <> 'cancelled' limit 1", [luck.id]))[0]?.token;
+  if (fresh2) {
+    await resetLimits();
+    check("página do cliente recebe o logo da gráfica", (await rpc(null, "public.client_view($1)", [fresh2])).shop_logo === logo);
+  }
+}
 
 /* -------------------------------- resultado -------------------------------- */
 

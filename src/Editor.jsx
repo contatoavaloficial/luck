@@ -4,6 +4,7 @@ import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
 import AdminNav from "./AdminNav.jsx";
 import { versionLabel } from "./orders.js";
+import { clientMessage, preferencesOf, useShop } from "./shop.js";
 import {
   ACCEPTED_LABEL,
   ACCEPTED_TYPES,
@@ -549,6 +550,7 @@ function SendSection({
   approvalStale,
   actions,
 }) {
+  const shopCtx = useShop();
   const styleLabel = STYLES.find((style) => style.id === design.style)?.label || "";
   const genderLabel = GENDERS.find((gender) => gender.id === design.gender)?.label || "";
   const artCount = Object.keys(arts).filter((part) => partsInfo.parts.includes(part)).length;
@@ -561,7 +563,12 @@ function SendSection({
     : "";
   const approvalText = linked
     ? encodeURIComponent(
-        `Olá, ${linked.client}! Segue o projeto "${linked.project}" para você conferir e aprovar: ${approvalLink}`,
+        clientMessage(preferencesOf(shopCtx?.shop).client_message, {
+          client: linked.client,
+          project: linked.project,
+          link: approvalLink,
+          shop: shopCtx?.shop?.name,
+        }),
       )
     : "";
 
