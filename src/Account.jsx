@@ -49,7 +49,10 @@ export function BillingPanel({ shop }) {
       <dl className="account-facts">
         <div>
           <dt>Plano</dt>
-          <dd>{courtesy ? "Cortesia (sem cobrança)" : billing.plan === "mensal" ? "Mensal" : billing.plan}</dd>
+          <dd>
+            {courtesy ? "Cortesia (sem cobrança)" : billing.plan_name || billing.plan}
+            {!courtesy && billing.status !== "trialing" && (billing.cycle === "yearly" ? " · anual" : " · mensal")}
+          </dd>
         </div>
         <div>
           <dt>Situação</dt>
@@ -57,14 +60,20 @@ export function BillingPanel({ shop }) {
         </div>
         {!courtesy && billing.current_period_end && (
           <div>
-            <dt>{billing.status === "canceled" ? "Acesso até" : "Pago até"}</dt>
+            <dt>{billing.status === "canceled" ? "Acesso até" : billing.status === "trialing" ? "Teste grátis até" : "Pago até"}</dt>
             <dd>{date(billing.current_period_end)}</dd>
           </div>
         )}
-        {billing.status === "past_due" && billing.grace_until && (
+        {billing.warning && billing.read_only_at && !billing.read_only && (
           <div>
-            <dt>Acesso garantido até</dt>
-            <dd>{date(billing.grace_until)}</dd>
+            <dt>Acesso normal até</dt>
+            <dd>{date(billing.read_only_at)}</dd>
+          </div>
+        )}
+        {billing.warning && billing.blocked_at && (
+          <div>
+            <dt>Bloqueio em</dt>
+            <dd>{date(billing.blocked_at)}</dd>
           </div>
         )}
         <div>
@@ -74,11 +83,20 @@ export function BillingPanel({ shop }) {
           </dd>
         </div>
         <div>
+          <dt>Projetos ativos</dt>
+          <dd>{billing.max_active_orders ? `${billing.active_orders} de ${billing.max_active_orders}` : `${billing.active_orders ?? 0} (ilimitado)`}</dd>
+        </div>
+        <div>
           <dt>Aparelhos por pessoa</dt>
           <dd>até {billing.device_limit}</dd>
         </div>
       </dl>
       {shop?.role === "owner" && <PayButton billing={billing} label="Pagar a cobrança em aberto" />}
+      {shop?.role === "owner" && billing.status === "trialing" && (
+        <a className="btn btn-primary btn-block" href="#/assinar">
+          Assinar agora e manter tudo
+        </a>
+      )}
       {!courtesy && shop?.role === "owner" && (
         <p className="muted small">
           Para trocar a forma de pagamento, mudar de plano, aumentar a equipe ou cancelar,{" "}
@@ -217,26 +235,32 @@ export default function Account({ shop, onClose, onLogout }) {
   );
 }
 
-/** Faixa de aviso quando o pagamento atrasou (ainda dentro da carência). */
+/** Faixa de aviso: pagamento atrasado (normal até D7, só leitura até D15) ou teste acabando. */
 export function BillingBanner({ shop }) {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
-  const until = date(shop.billing?.grace_until);
+  const billing = shop.billing || {};
+  const owner = shop.role === "owner";
+  const text = billing.read_only
+    ? `Conta só para consulta: a assinatura está com o pagamento em aberto. Dá para ver tudo, mas não criar nem enviar.${billing.blocked_at ? ` Bloqueio em ${date(billing.blocked_at)}.` : ""}`
+    : `Pagamento da assinatura em aberto.${billing.read_only_at ? ` Acesso normal até ${date(billing.read_only_at)}.` : ""}`;
   return (
-    <div className="billing-banner" role="alert">
-      <i className="fa-solid fa-circle-exclamation" aria-hidden="true" />
+    <div className={`billing-banner${billing.read_only ? " is-read-only" : ""}`} role="alert">
+      <i className={`fa-solid ${billing.read_only ? "fa-eye" : "fa-circle-exclamation"}`} aria-hidden="true" />
       <span>
-        Pagamento da assinatura em atraso.{until ? ` Seu acesso continua até ${until}.` : ""}
-        {shop.role !== "owner" && " Avise a dona da gráfica."}
+        {text}
+        {!owner && " Avise a dona da gráfica."}
       </span>
-      {shop.role === "owner" && shop.billing?.pay_url && (
-        <a className="btn btn-small btn-primary" href={shop.billing.pay_url} target="_blank" rel="noopener noreferrer">
+      {owner && billing.pay_url && (
+        <a className="btn btn-small btn-primary" href={billing.pay_url} target="_blank" rel="noopener noreferrer">
           Pagar agora
         </a>
       )}
-      <button type="button" className="icon-btn" aria-label="Fechar aviso" onClick={() => setHidden(true)}>
-        <i className="fa-solid fa-xmark" aria-hidden="true" />
-      </button>
+      {!billing.read_only && (
+        <button type="button" className="icon-btn" aria-label="Fechar aviso" onClick={() => setHidden(true)}>
+          <i className="fa-solid fa-xmark" aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }
@@ -248,14 +272,21 @@ export function BillingBlocked({ shop, onRetry, onLogout }) {
   const text =
     billing.status === "suspended"
       ? "O acesso foi suspenso por estorno ou contestação do pagamento. Fale com a gente para regularizar."
-      : billing.status === "canceled"
+      : billing.status === "trialing"
+        ? "Seu teste grátis terminou. Assine para continuar: tudo o que você fez no teste continua na conta."
+        : billing.status === "canceled"
         ? "A assinatura foi cancelada e o período pago terminou. Seus pedidos e arquivos continuam guardados: assine de novo para voltar a usar."
         : owner
-          ? "O pagamento da assinatura não foi identificado. Pague a cobrança em aberto e o acesso volta na hora. Seus pedidos e arquivos continuam guardados, e os links dos seus clientes seguem funcionando."
+          ? "O pagamento da assinatura está em aberto há mais de 15 dias. Pague a cobrança e o acesso volta na hora. Seus pedidos e arquivos ficam guardados por 60 dias, e os links dos seus clientes seguem funcionando."
           : "A assinatura da gráfica está com o pagamento em aberto. Avise a dona da conta para regularizar.";
   return (
     <Message icon="fa-lock" title="Assinatura bloqueada" text={text}>
       {owner && <PayButton billing={billing} />}
+      {owner && billing.can_subscribe && (
+        <a className="btn btn-primary btn-block" href="#/assinar">
+          Assinar agora
+        </a>
+      )}
       <button type="button" className="btn btn-block" onClick={onRetry}>
         Já paguei, conferir de novo
       </button>

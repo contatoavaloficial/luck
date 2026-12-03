@@ -60,20 +60,32 @@ check("cortesia usa o sistema", !(await rpc(U.luck, "public.list_orders()"))?.er
 
 /* B. Planos e cadastro */
 const plans = await rpc(null, "public.list_plans()");
-check("anônimo vê os planos", Array.isArray(plans) && plans[0]?.price == 100, JSON.stringify(plans));
-check("anônimo não chama signup_start", (await rpc(null, "public.signup_start('a@b.com','x','y',null,'12345678901','1','mensal')")).error?.includes("permission denied"));
+const byId = Object.fromEntries((Array.isArray(plans) ? plans : []).map((plan) => [plan.id, plan]));
+check("4 planos aprovados à venda", Array.isArray(plans) && plans.length === 4 && !byId.mensal, JSON.stringify(plans));
+check("Fundador R$99, 5 pessoas, 20 vagas", byId.fundador?.price == 99 && byId.fundador.seat_limit === 5 && byId.fundador.spots_left === 20);
+check("Essencial R$149, 2 pessoas, 40 projetos", byId.essencial?.price == 149 && byId.essencial.seat_limit === 2 && byId.essencial.max_active_orders === 40);
+check("Profissional R$249, 5 pessoas, ilimitado", byId.profissional?.price == 249 && byId.profissional.seat_limit === 5 && byId.profissional.max_active_orders === null);
+check("Equipe R$449, 15 pessoas", byId.equipe?.price == 449 && byId.equipe.seat_limit === 15);
+check("anual = 10 meses", byId.profissional?.price_yearly == 2490 && byId.essencial.price_yearly == 1490);
+check("anônimo não chama signup_start", (await rpc(null, "public.signup_start('a@b.com','x','y',null,'12345678901','1','essencial')")).error?.includes("permission denied"));
 check("logado não chama billing_event", (await rpc(U.intruso, "public.billing_event('e','PAYMENT_RECEIVED','sub_x','{}')")).error?.includes("permission denied"));
+check("logado não chama grant_trial", (await rpc(U.intruso, "public.grant_trial('x@y.com','G')")).error?.includes("permission denied"));
+check("logado não chama dunning_due", (await rpc(U.intruso, "public.dunning_due()")).error?.includes("permission denied"));
 check("site não lê cadastros", (await as(U.luck, "select * from public.signups")).error?.includes("permission denied"));
 check("site não lê o relatório de repasse", (await as(U.luck, "select * from public.sharing_report")).error?.includes("permission denied"));
+check("site não lê a lista de exclusão", (await as(U.luck, "select * from public.shops_to_purge")).error?.includes("permission denied"));
 
-check("CPF inválido é recusado", (await server("public.signup_start('x@y.com','G','D',null,'123','1.1.1.1','mensal')")).error?.includes("invalid_document"));
+check("CPF inválido é recusado", (await server("public.signup_start('x@y.com','G','D',null,'123','1.1.1.1','essencial')")).error?.includes("invalid_document"));
 check("plano inexistente é recusado", (await server("public.signup_start('x@y.com','G','D',null,'12345678901','1.1.1.1','ouro')")).error?.includes("invalid_plan"));
-check("cliente que já tem gráfica não se cadastra de novo", (await server("public.signup_start('luckfrost100@gmail.com','G','D',null,'12345678901','1.1.1.1','mensal')")).error?.includes("already_customer"));
-const signup = await server("public.signup_start(' Dona@GraficaNova.com ','Gráfica Nova','Maria','(93) 98888-7777','123.456.789-01','2.2.2.2','mensal')");
-check("cadastro válido devolve id e preço", signup?.id && signup.price == 100, JSON.stringify(signup));
+check("plano antigo de R$100 não é vendido", (await server("public.signup_start('x@y.com','G','D',null,'12345678901','1.1.1.1','mensal')")).error?.includes("invalid_plan"));
+check("cliente que já tem gráfica não se cadastra de novo", (await server("public.signup_start('luckfrost100@gmail.com','G','D',null,'12345678901','1.1.1.1','essencial')")).error?.includes("already_customer"));
+const yearly = await server("public.signup_start('anual@x.com','G','D',null,'12345678901','3.3.3.3','profissional','yearly')");
+check("anual cobra 10 meses", yearly?.price == 2490 && yearly.cycle === "yearly", JSON.stringify(yearly));
+const signup = await server("public.signup_start(' Dona@GraficaNova.com ','Gráfica Nova','Maria','(93) 98888-7777','123.456.789-01','2.2.2.2','essencial')");
+check("cadastro válido devolve id e preço", signup?.id && signup.price == 149 && signup.cycle === "monthly", JSON.stringify(signup));
 await server("public.signup_attach($1, 'cus_1', 'sub_1')", [signup.id]);
-for (let i = 0; i < 5; i += 1) await server("public.signup_start('spam'||$1||'@x.com','G','D',null,'12345678901','9.9.9.9','mensal')", [String(i)]);
-check("limite de cadastros por IP", (await server("public.signup_start('spam9@x.com','G','D',null,'12345678901','9.9.9.9','mensal')")).error?.includes("rate_limited"));
+for (let i = 0; i < 5; i += 1) await server("public.signup_start('spam'||$1||'@x.com','G','D',null,'12345678901','9.9.9.9','essencial')", [String(i)]);
+check("limite de cadastros por IP", (await server("public.signup_start('spam9@x.com','G','D',null,'12345678901','9.9.9.9','essencial')")).error?.includes("rate_limited"));
 
 /* C. Antes de pagar não há acesso */
 check("antes de pagar, a dona não entra", (await rpc(U.dona, "public.join_shop()")) === null);
@@ -86,21 +98,39 @@ check("mesmo aviso duas vezes não duplica", (await server("public.billing_event
 check("PAYMENT_RECEIVED depois do CONFIRMED só renova", (await server("public.billing_event('evt_1b','PAYMENT_RECEIVED','sub_1',$1)", [pay]))?.action === "renewed");
 check("só uma gráfica criada", (await admin("select count(*)::int n from public.shops where asaas_subscription = 'sub_1'"))[0].n === 1);
 const nova = await rpc(U.dona, "public.join_shop()");
-check("dona entra como owner da gráfica paga", nova?.role === "owner" && nova.name === "Gráfica Nova" && nova.billing.plan === "mensal", JSON.stringify(nova));
-check("assinatura ativa com período de 1 mês", nova?.billing?.access === true && nova.billing.status === "active");
+check("dona entra como owner da gráfica paga", nova?.role === "owner" && nova.name === "Gráfica Nova" && nova.billing.plan === "essencial", JSON.stringify(nova));
+check("assinatura ativa com limites do Essencial", nova?.billing?.access === true && nova.billing.status === "active" && nova.billing.max_active_orders === 40);
 check("gráfica nova não vê a do LUCK", (await as(U.dona, "select id from public.shops")).length === 1);
+const shopId = nova.id;
 
-/* E. Lugares (equipe) */
+/* E. Lugares (equipe): Essencial tem 2 */
 check("convite 1 ok", !(await rpc(U.dona, "public.invite_member('e1@graficanova.com')"))?.error);
-check("convite 2 ok", !(await rpc(U.dona, "public.invite_member('e2@graficanova.com')"))?.error);
 const bill = await rpc(U.dona, "public.billing_status()");
-check("3 de 3 lugares ocupados (dona + 2 convites)", bill?.seats_used === 3 && bill.seat_limit === 3, JSON.stringify(bill));
-check("4º lugar é recusado", (await rpc(U.dona, "public.invite_member('e3@graficanova.com')")).error?.includes("seat_limit"));
+check("2 de 2 lugares ocupados (dona + 1 convite)", bill?.seats_used === 2 && bill.seat_limit === 2, JSON.stringify(bill));
+check("3º lugar é recusado", (await rpc(U.dona, "public.invite_member('e2@graficanova.com')")).error?.includes("seat_limit"));
 check("repetir um convite existente não dá erro", !(await rpc(U.dona, "public.invite_member('e1@graficanova.com')"))?.error);
 await rpc(U.equipe1, "public.join_shop()");
-check("convite usado continua contando como lugar", (await rpc(U.dona, "public.billing_status()"))?.seats_used === 3);
+check("convite usado continua contando como lugar", (await rpc(U.dona, "public.billing_status()"))?.seats_used === 2);
 
-/* F. Aparelhos */
+/* F. Projetos ativos: Essencial tem 40 */
+const addOrders = async (n, status = "pending") => {
+  for (let i = 0; i < n; i += 1) {
+    await admin(
+      "insert into public.orders (id, shop_id, project_name, client_name, status, token) values (gen_random_uuid(), $1, 'P', 'C', $2, replace(gen_random_uuid()::text, '-', ''))",
+      [shopId, status],
+    );
+  }
+};
+await addOrders(39);
+await addOrders(5, "approved");
+const createBogus = () => rpc(U.dona, "public.create_order(gen_random_uuid(),'a','b','','','x','{}','{}',null)", [], "sess-3");
+check("39 ativos: ainda cria (falha só pelos arquivos)", !(await createBogus()).error?.includes("order_limit"));
+await addOrders(1);
+check("40 ativos: o 41º é recusado", (await createBogus()).error?.includes("order_limit"));
+check("aprovados não contam", (await rpc(U.dona, "public.billing_status()"))?.active_orders === 40);
+await admin("update public.orders set status = 'approved' where shop_id = $1 and status = 'pending'", [shopId]);
+
+/* G. Aparelhos */
 const dev = (n) => `sess-${n}`;
 check("1º aparelho", (await rpc(U.dona, "public.register_device('Chrome no Windows')", [], dev(1)))?.disconnected === 0);
 check("2º aparelho", (await rpc(U.dona, "public.register_device('Safari no iPhone')", [], dev(2)))?.disconnected === 0);
@@ -119,29 +149,88 @@ await rpc(U.dona, "public.revoke_device($1)", [dev(10)], dev(3));
 check("dona desconecta aparelho da equipe", (await rpc(U.equipe1, "public.list_orders()", [], dev(10))).error?.includes("session_revoked"));
 check("outra gráfica não desconecta aparelhos daqui", (await rpc(U.luck, "public.revoke_device($1)", [dev(2)]), !(await rpc(U.dona, "public.list_orders()", [], dev(2)))?.error));
 
-/* G. Atraso, carência e bloqueio */
-const od = await server("public.billing_event('evt_2','PAYMENT_OVERDUE','sub_1',$1)", [{ id: "pay_2", dueDate: "2027-01-03", invoiceUrl: "https://asaas/i/2" }]);
-check("atraso vira aviso", od?.action === "overdue");
+/* H. Atraso: D0-D7 normal com aviso, D7-D15 só leitura, D15 bloqueio */
+const setOverdue = (days) => admin("update public.shops set overdue_since = now() - make_interval(days => $1) where id = $2", [days, shopId]);
+const od = await server("public.billing_event('evt_2','PAYMENT_OVERDUE','sub_1',$1)", [{ id: "pay_2", dueDate: new Date().toISOString().slice(0, 10), invoiceUrl: "https://asaas/i/2" }]);
+check("atraso vira aviso (D0)", od?.action === "overdue");
 const warn = await rpc(U.dona, "public.billing_status()");
-check("na carência ainda usa, com aviso e link de pagamento", warn?.access === true && warn.warning === true && warn.pay_url === "https://asaas/i/2", JSON.stringify(warn));
-check("na carência o sistema funciona", !(await rpc(U.dona, "public.list_orders()", [], dev(3)))?.error);
-await admin("update public.shops set grace_until = now() - interval '1 minute' where asaas_subscription = 'sub_1'");
-check("depois da carência fica bloqueado", (await rpc(U.dona, "public.list_orders()", [], dev(3))).error?.includes("subscription_inactive"));
-check("bloqueado ainda vê a situação para pagar", (await rpc(U.dona, "public.billing_status()"))?.access === false);
-check("bloqueado ainda entra (para ver a tela de pagamento)", (await rpc(U.dona, "public.join_shop()"))?.billing?.access === false);
+check("D0: usa normal, com aviso e link de pagamento", warn?.level === "full" && warn.warning === true && warn.pay_url === "https://asaas/i/2", JSON.stringify(warn));
+check("D0: cria trabalho normalmente", !(await createBogus()).error?.match(/read_only|subscription_inactive/));
+check("rotina diária no D0 não manda nada (D0 já foi pelo webhook)", (await server("public.dunning_due()")).length === 0);
+await setOverdue(3);
+const d3 = await server("public.dunning_due()");
+check("D3: rotina manda o 2º aviso", d3.length === 1 && d3[0].kind === "d3" && d3[0].email === "dona@graficanova.com", JSON.stringify(d3));
+check("D3: não repete no mesmo estágio", (await server("public.dunning_due()")).length === 0);
+await setOverdue(8);
+check("D8: só leitura", (await rpc(U.dona, "public.billing_status()"))?.level === "read");
+check("D8: vê os pedidos", !(await rpc(U.dona, "public.list_orders()", [], dev(3)))?.error);
+check("D8: não cria pedido", (await createBogus()).error?.includes("read_only"));
+check("D8: não convida ninguém", (await rpc(U.dona, "public.invite_member('nova@x.com')", [], dev(3))).error?.includes("read_only"));
+check("D8: marca notificação como lida (permitido)", !(await rpc(U.dona, "public.mark_notifications_read(null)", [], dev(3)))?.error?.includes("read_only"));
+const d7 = await server("public.dunning_due()");
+check("D7: aviso de só leitura", d7.length === 1 && d7[0].kind === "d7", JSON.stringify(d7));
+await setOverdue(16);
+check("D16: bloqueado", (await rpc(U.dona, "public.list_orders()", [], dev(3))).error?.includes("subscription_inactive"));
+check("D16: ainda vê a situação para pagar", (await rpc(U.dona, "public.billing_status()"))?.access === false);
+check("D16: ainda entra (tela de pagamento)", (await rpc(U.dona, "public.join_shop()"))?.billing?.access === false);
+const d15 = await server("public.dunning_due()");
+check("D15: aviso de bloqueio", d15.length === 1 && d15[0].kind === "d15", JSON.stringify(d15));
 await server("public.billing_event('evt_3','PAYMENT_RECEIVED','sub_1',$1)", [{ id: "pay_2", dueDate: "2027-01-03" }]);
 const back = await rpc(U.dona, "public.billing_status()");
-check("pagou: volta na hora", back?.access === true && back.status === "active" && !back.pay_url && !back.grace_until, JSON.stringify(back));
+check("pagou: volta na hora", back?.level === "full" && back.status === "active" && !back.pay_url && !back.blocked_at, JSON.stringify(back));
+check("aviso zera depois de pagar", (await admin("select dunning_stage from public.shops where id = $1", [shopId]))[0].dunning_stage === 0);
+check("webhook perdido: fim do período vencido há 10 dias vira só leitura", (await admin("update public.shops set current_period_end = now() - interval '10 days' where id = $1", [shopId]), (await rpc(U.dona, "public.billing_status()"))?.level === "read"));
+await admin("update public.shops set current_period_end = now() + interval '20 days' where id = $1", [shopId]);
+check("60 dias bloqueada entra na lista de exclusão", (await admin("update public.shops set overdue_since = now() - interval '80 days' where id = $1", [shopId]), (await admin("select count(*)::int n from public.shops_to_purge where id = $1", [shopId]))[0].n === 1));
+await admin("update public.shops set overdue_since = null where id = $1", [shopId]);
 
-/* H. Estorno e cancelamento */
+/* I. Estorno e cancelamento */
 await server("public.billing_event('evt_4','PAYMENT_CHARGEBACK_REQUESTED','sub_1',$1)", [{ id: "pay_2" }]);
 check("chargeback suspende", (await rpc(U.dona, "public.list_orders()", [], dev(3))).error?.includes("subscription_inactive"));
 await server("public.billing_event('evt_5','PAYMENT_RECEIVED','sub_1',$1)", [{ id: "pay_3", dueDate: "2027-02-03" }]);
 await server("public.billing_event('evt_6','SUBSCRIPTION_DELETED','sub_1','{}')");
 check("cancelada: usa até o fim do período pago", (await rpc(U.dona, "public.billing_status()"))?.access === true);
 await admin("update public.shops set current_period_end = now() - interval '1 minute' where asaas_subscription = 'sub_1'");
-check("cancelada e vencida: bloqueia", (await rpc(U.dona, "public.billing_status()"))?.access === false);
+check("cancelada e vencida: bloqueia e pode assinar de novo", (await rpc(U.dona, "public.billing_status()"))?.access === false && (await rpc(U.dona, "public.billing_status()"))?.can_subscribe === true);
+const again = await server("public.signup_start('dona@graficanova.com','Gráfica Nova','Maria',null,'12345678901','4.4.4.4','profissional')");
+check("cancelada assina de novo para a mesma gráfica", again?.existing_shop === true, JSON.stringify(again));
+await server("public.signup_attach($1, 'cus_1', 'sub_1b')", [again.id]);
+const re = await server("public.billing_event('evt_6b','PAYMENT_RECEIVED','sub_1b',$1)", [{ id: "pay_4", dueDate: "2027-03-03" }]);
+const reShop = (await admin("select id, plan, seat_limit, status from public.shops where asaas_subscription = 'sub_1b'"))[0];
+check("reassinatura reativa a mesma gráfica com o plano novo", re?.action === "reactivated" && reShop?.id === shopId && reShop.plan === "profissional" && reShop.seat_limit === 5, JSON.stringify({ re, reShop }));
 check("evento de assinatura desconhecida é ignorado", (await server("public.billing_event('evt_7','PAYMENT_RECEIVED','sub_zz','{}')"))?.action === "ignored");
+
+/* J. Anual */
+await server("public.signup_attach($1, 'cus_a', 'sub_a')", [yearly.id]);
+await server("public.billing_event('evt_a','PAYMENT_RECEIVED','sub_a',$1)", [{ id: "pay_a", dueDate: "2026-12-03" }]);
+const annual = (await admin("select billing_cycle, current_period_end::date::text as end from public.shops where asaas_subscription = 'sub_a'"))[0];
+check("anual vale 1 ano", annual?.billing_cycle === "yearly" && annual.end === "2027-12-03", JSON.stringify(annual));
+
+/* K. Teste grátis de 7 dias depois da demo */
+const trialShop = await server("public.grant_trial('E3@graficanova.com','Gráfica Teste','profissional')");
+check("teste grátis criado", typeof trialShop === "string", JSON.stringify(trialShop));
+const trial = await rpc(U.equipe3, "public.join_shop()");
+check("pessoa do teste entra como dona, plano Profissional", trial?.role === "owner" && trial.billing.status === "trialing" && trial.billing.seat_limit === 5, JSON.stringify(trial));
+check("teste repetido para o mesmo e-mail é recusado", (await server("public.grant_trial('e3@graficanova.com','X')")).error?.includes("already_customer"));
+check("rotina avisa quando o teste está acabando", (await admin("update public.shops set current_period_end = now() + interval '1 day' where id = $1", [trialShop]), (await server("public.dunning_due()")).some((item) => item.kind === "trial_end")));
+await admin("update public.shops set current_period_end = now() - interval '1 minute' where id = $1", [trialShop]);
+const ended = await rpc(U.equipe3, "public.billing_status()");
+check("teste acabou: bloqueia e oferece assinar", ended?.access === false && ended.can_subscribe === true, JSON.stringify(ended));
+const conv = await server("public.signup_start('e3@graficanova.com','Gráfica Teste','Ana',null,'12345678901','5.5.5.5','fundador')");
+check("quem testou assina para a mesma gráfica", conv?.existing_shop === true && conv.price == 99, JSON.stringify(conv));
+await server("public.signup_attach($1, 'cus_t', 'sub_t')", [conv.id]);
+const convEv = await server("public.billing_event('evt_t','PAYMENT_CONFIRMED','sub_t',$1)", [{ id: "pay_t", dueDate: "2026-12-10" }]);
+const convShop = (await admin("select id, plan, status from public.shops where asaas_subscription = 'sub_t'"))[0];
+check("pagou depois do teste: mesma gráfica, plano Fundador", convEv?.action === "reactivated" && convShop?.id === trialShop && convShop.plan === "fundador" && convShop.status === "active", JSON.stringify(convShop));
+
+/* L. Fundador: 20 vagas */
+check("vagas do Fundador diminuem", (await rpc(null, "public.list_plans()")).find((plan) => plan.id === "fundador")?.spots_left === 19);
+await admin("insert into public.shops (name, plan) select 'F' || g, 'fundador' from generate_series(1, 19) g");
+check("Fundador some da venda com 20 assinantes", !(await rpc(null, "public.list_plans()")).some((plan) => plan.id === "fundador"));
+check("Fundador lotado é recusado no cadastro", (await server("public.signup_start('f21@x.com','G','D',null,'12345678901','6.6.6.6','fundador')")).error?.includes("invalid_plan"));
+await admin("delete from public.shops where name like 'F%' and plan = 'fundador'");
+await admin("update public.plans set available_until = now() - interval '1 minute' where id = 'fundador'");
+check("Fundador some da venda depois de 31/01", !(await rpc(null, "public.list_plans()")).some((plan) => plan.id === "fundador"));
 
 console.log(`\n${passed} verificações de assinatura passaram, ${failures.length} falharam.`);
 failures.forEach((failure) => console.log("  FALHOU:", failure));

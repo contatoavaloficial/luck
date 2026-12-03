@@ -500,7 +500,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_email text := lower(btrim(coalesce(p_email, '')));
 begin
   if public.my_role() <> 'owner' then
@@ -529,7 +529,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_name text := btrim(coalesce(p_name, ''));
   v_whatsapp text := nullif(regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g'), '');
 begin
@@ -555,7 +555,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
 begin
   if p_measures is null or jsonb_typeof(p_measures) <> 'object' or pg_column_size(p_measures) > 200000 then
     raise exception 'invalid_measures';
@@ -636,10 +636,11 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_order public.orders;
   v_token text := replace(gen_random_uuid()::text, '-', '');
 begin
+  perform public._check_order_limit(v_shop);
   if p_id is null then
     raise exception 'invalid_id';
   end if;
@@ -678,7 +679,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_order public.orders;
   v_number integer;
 begin
@@ -716,7 +717,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
 begin
   update public.orders
   set project_name = btrim(p_project), client_name = btrim(p_client),
@@ -762,10 +763,11 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_order public.orders;
   v_decision text;
 begin
+  perform public._check_order_limit(v_shop);
   select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
   if not found then
     raise exception 'not_found';
@@ -810,7 +812,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_token text := replace(gen_random_uuid()::text, '-', '');
 begin
   update public.orders set token = v_token, token_revoked_at = null, updated_at = now()
@@ -858,7 +860,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_version public.order_versions;
 begin
   select * into v_version from public.order_versions
@@ -1649,8 +1651,12 @@ grant execute on function
 --   2. Quando o pagamento entra, o Asaas avisa api/asaas-webhook.js, que chama billing_event:
 --      a gráfica é criada, o e-mail da dona vira um convite de "dona" e ela recebe por e-mail
 --      um código/link de acesso (sem precisar criar senha).
---   3. Pagamentos seguintes estendem o período. Atraso: 5 dias de carência com aviso na tela;
---      depois disso a gráfica fica bloqueada (o link dos clientes continua abrindo) até pagar.
+--   3. Pagamentos seguintes estendem o período (1 mês ou 1 ano). Atraso, contado do vencimento:
+--      D0 a D7 acesso normal com aviso; D7 a D15 só leitura (vê tudo, não cria nem envia);
+--      a partir de D15 bloqueado até pagar. Avisos por e-mail em D0, D3, D7 e D15
+--      (api/cobranca.js, todo dia). O link dos clientes continua abrindo; os dados ficam
+--      guardados por 60 dias depois do bloqueio (veja public.shops_to_purge).
+--   5. Teste grátis de 7 dias depois da demonstração: os donos rodam grant_trial (abaixo).
 --   4. Contra repasse/revenda: limite de pessoas por plano (seat_limit), limite de aparelhos
 --      conectados por pessoa (o mais antigo é desconectado) e registro de acessos (access_log).
 --
@@ -1667,6 +1673,10 @@ alter table public.shops add column if not exists owner_email text;
 alter table public.shops add column if not exists asaas_customer text;
 alter table public.shops add column if not exists asaas_subscription text;
 alter table public.shops add column if not exists terms_accepted_at timestamptz;
+alter table public.shops add column if not exists billing_cycle text not null default 'monthly';
+alter table public.shops add column if not exists max_active_orders integer; -- vazio = ilimitado
+alter table public.shops add column if not exists overdue_since timestamptz; -- vencimento da cobrança em atraso
+alter table public.shops add column if not exists dunning_stage integer not null default 0;
 do $$ begin
   alter table public.shops add constraint shops_status_check
     check (status in ('active', 'trialing', 'past_due', 'suspended', 'canceled'));
@@ -1695,9 +1705,28 @@ create table if not exists public.plans (
   active boolean not null default true,
   sort integer not null default 0
 );
-insert into public.plans (id, name, price, seat_limit, device_limit, sort)
-values ('mensal', 'LUCK Mensal', 100.00, 3, 2, 1)
+alter table public.plans add column if not exists price_yearly numeric(10, 2);   -- vazio = sem anual
+alter table public.plans add column if not exists max_active_orders integer;     -- vazio = ilimitado
+alter table public.plans add column if not exists max_subscribers integer;       -- vagas (plano Fundador)
+alter table public.plans add column if not exists available_until timestamptz;   -- vende até esta data
+alter table public.plans add column if not exists description text not null default '';
+
+-- Planos aprovados em 03/12/2026. Anual = preço de 10 meses.
+-- Fundador: R$ 99/mês travado para sempre (o valor da assinatura no Asaas não muda),
+-- 20 vagas, vendido até 31/01/2027.
+insert into public.plans (id, name, price, price_yearly, seat_limit, device_limit, max_active_orders,
+  max_subscribers, available_until, description, sort)
+values
+  ('fundador', 'Fundador', 99.00, 990.00, 5, 2, null, 20, '2027-02-01 03:00:00+00',
+   'Preço travado para sempre. Só 20 vagas, até 31/01.', 0),
+  ('essencial', 'Essencial', 149.00, 1490.00, 2, 2, 40, null, null, 'Para começar: 2 pessoas e até 40 projetos ativos.', 1),
+  ('profissional', 'Profissional', 249.00, 2490.00, 5, 2, null, null, null, 'Equipe de até 5 pessoas e projetos ilimitados.', 2),
+  ('equipe', 'Equipe', 449.00, 4490.00, 15, 2, null, null, null, 'Para gráficas maiores: até 15 pessoas.', 3)
 on conflict (id) do nothing;
+-- plano provisório de R$ 100 (antes da tabela aprovada) sai da venda
+insert into public.plans (id, name, price, seat_limit, active, sort)
+values ('mensal', 'Mensal (antigo)', 100.00, 3, false, 9)
+on conflict (id) do update set active = false;
 
 -- Cadastros feitos em #/assinar, antes e depois do pagamento.
 create table if not exists public.signups (
@@ -1717,6 +1746,14 @@ create table if not exists public.signups (
   created_at timestamptz not null default now()
 );
 create index if not exists signups_email on public.signups (email);
+alter table public.signups add column if not exists cycle text not null default 'monthly';
+alter table public.signups add column if not exists target_shop uuid references public.shops (id) on delete set null;
+do $$ begin
+  alter table public.signups add constraint signups_cycle_check check (cycle in ('monthly', 'yearly'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.shops add constraint shops_cycle_check check (billing_cycle in ('monthly', 'yearly'));
+exception when duplicate_object then null; end $$;
 
 -- Aparelhos conectados (uma linha por sessão de login do Supabase).
 create table if not exists public.user_devices (
@@ -1762,7 +1799,37 @@ alter table public.billing_events enable row level security;
 revoke all on public.plans, public.signups, public.user_devices, public.access_log, public.billing_events
   from anon, authenticated;
 
--- A gráfica pode usar o sistema agora?
+-- Nível de acesso da gráfica agora: 'full' (normal), 'read' (só leitura) ou 'none' (bloqueada).
+-- Atraso é contado do vencimento da cobrança em aberto (overdue_since) ou, se o aviso do
+-- Asaas não chegou, do fim do período pago: até 7 dias normal, até 15 só leitura, depois bloqueia.
+create or replace function public._shop_access_level(p_shop uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce((
+    select case
+      when s.status = 'suspended' then 'none'
+      when s.status = 'trialing' then case when s.current_period_end > now() then 'full' else 'none' end
+      when s.status = 'canceled' then case when coalesce(s.current_period_end, now()) > now() then 'full' else 'none' end
+      else (
+        select case
+          when ref is null then 'full'
+          when now() < ref + interval '7 days' then 'full'
+          when now() < ref + interval '15 days' then 'read'
+          else 'none'
+        end
+        from (select coalesce(s.overdue_since,
+                case when s.current_period_end < now() then s.current_period_end end) as ref) r
+      )
+    end
+    from public.shops s where s.id = p_shop
+  ), 'none')
+$$;
+
+-- A gráfica pode entrar e ver os dados?
 create or replace function public._shop_has_access(p_shop uuid)
 returns boolean
 language sql
@@ -1770,16 +1837,47 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select coalesce((
-    select case s.status
-      when 'active' then s.current_period_end is null or s.current_period_end + interval '5 days' > now()
-      when 'trialing' then s.current_period_end > now()
-      when 'past_due' then coalesce(s.grace_until, now()) > now()
-      when 'canceled' then coalesce(s.current_period_end, now()) > now()
-      else false
-    end
-    from public.shops s where s.id = p_shop
-  ), false)
+  select public._shop_access_level(p_shop) <> 'none'
+$$;
+
+-- Como _require_shop, mas recusa quem está só com leitura (atraso entre D7 e D15).
+-- Usada nas funções que criam ou mudam trabalho (pedido, versão, convite, configurações).
+create or replace function public._require_writable_shop()
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if public._shop_access_level(v_shop) <> 'full' then
+    raise exception 'read_only';
+  end if;
+  return v_shop;
+end
+$$;
+
+-- Limite de projetos ativos do plano (Essencial: 40). Ativo = aguardando o cliente ou em alteração.
+create or replace function public._check_order_limit(p_shop uuid)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_max integer;
+begin
+  select max_active_orders into v_max from public.shops where id = p_shop;
+  if v_max is not null and (
+    select count(*) from public.orders
+    where shop_id = p_shop and status in ('pending', 'changes_requested')
+  ) >= v_max then
+    raise exception 'order_limit';
+  end if;
+end
 $$;
 
 -- Lugares ocupados: pessoas na equipe + convites de equipe ainda não usados.
@@ -1805,15 +1903,29 @@ as $$
   select jsonb_build_object(
     'status', s.status,
     'plan', s.plan,
-    'access', public._shop_has_access(s.id),
-    'warning', s.status = 'past_due' and public._shop_has_access(s.id),
+    'plan_name', coalesce((select p.name from public.plans p where p.id = s.plan), initcap(s.plan)),
+    'cycle', s.billing_cycle,
+    'level', lvl.level,
+    'access', lvl.level <> 'none',
+    'read_only', lvl.level = 'read',
+    'warning', (s.status = 'past_due' or ref.ref is not null) and lvl.level <> 'none',
     'seat_limit', s.seat_limit,
     'seats_used', public._seats_used(s.id),
     'device_limit', s.device_limit,
+    'max_active_orders', s.max_active_orders,
+    'active_orders', (select count(*) from public.orders o
+                      where o.shop_id = s.id and o.status in ('pending', 'changes_requested')),
     'current_period_end', s.current_period_end,
-    'grace_until', s.grace_until,
-    'pay_url', s.pay_url)
-  from public.shops s where s.id = p_shop
+    'read_only_at', ref.ref + interval '7 days',
+    'blocked_at', ref.ref + interval '15 days',
+    'grace_until', ref.ref + interval '15 days',
+    'pay_url', s.pay_url,
+    'can_subscribe', s.status in ('trialing', 'canceled', 'suspended') or s.asaas_subscription is null and s.plan <> 'cortesia')
+  from public.shops s
+  cross join lateral (select public._shop_access_level(s.id) as level) lvl
+  cross join lateral (select case when s.status in ('active', 'past_due') then coalesce(s.overdue_since,
+      case when s.current_period_end < now() then s.current_period_end end) end as ref) ref
+  where s.id = p_shop
 $$;
 
 -- Situação da assinatura da gráfica logada (funciona mesmo com a gráfica bloqueada).
@@ -1937,16 +2049,25 @@ security definer
 set search_path = public, pg_temp
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id', id, 'name', name, 'price', price, 'seat_limit', seat_limit, 'device_limit', device_limit)
-    order by sort, price), '[]'::jsonb)
-  from public.plans where active
+    'id', p.id, 'name', p.name, 'price', p.price, 'price_yearly', p.price_yearly,
+    'seat_limit', p.seat_limit, 'device_limit', p.device_limit, 'max_active_orders', p.max_active_orders,
+    'description', p.description, 'available_until', p.available_until,
+    'spots_left', case when p.max_subscribers is null then null
+      else greatest(p.max_subscribers - (select count(*) from public.shops s where s.plan = p.id), 0) end)
+    order by p.sort, p.price), '[]'::jsonb)
+  from public.plans p
+  where p.active and (p.available_until is null or p.available_until > now())
+    and (p.max_subscribers is null or (select count(*) from public.shops s where s.plan = p.id) < p.max_subscribers)
 $$;
 
 -- --- Funções do servidor (só a chave service_role, usada em /api na Vercel) ---
 
--- Novo cadastro pelo site. Devolve o id do cadastro.
+-- Novo cadastro pelo site (ou assinatura de quem está no teste grátis / cancelou).
+-- Devolve { id, plan, name, cycle, price } — price já é o valor do ciclo (mensal ou anual).
+drop function if exists public.signup_start(text, text, text, text, text, text, text);
 create or replace function public.signup_start(
-  p_email text, p_shop_name text, p_owner_name text, p_whatsapp text, p_document text, p_ip text, p_plan text
+  p_email text, p_shop_name text, p_owner_name text, p_whatsapp text, p_document text, p_ip text,
+  p_plan text, p_cycle text default 'monthly'
 )
 returns jsonb
 language plpgsql
@@ -1957,8 +2078,11 @@ declare
   v_email text := lower(btrim(coalesce(p_email, '')));
   v_doc text := regexp_replace(coalesce(p_document, ''), '\D', '', 'g');
   v_whatsapp text := nullif(regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g'), '');
+  v_cycle text := coalesce(nullif(p_cycle, ''), 'monthly');
   v_id uuid;
   v_plan public.plans;
+  v_target uuid;
+  v_price numeric;
 begin
   if not public._allow('signup:' || coalesce(p_ip, '?'), 5, 3600) then
     raise exception 'rate_limited';
@@ -1976,20 +2100,44 @@ begin
   if v_whatsapp is not null and v_whatsapp !~ '^[0-9]{10,15}$' then
     raise exception 'invalid_whatsapp';
   end if;
-  if exists (
-    select 1 from public.shop_members m join auth.users u on u.id = m.user_id
-    where lower(u.email) = v_email
-  ) or exists (select 1 from public.shop_invites where email = v_email and used_at is null) then
-    raise exception 'already_customer';
-  end if;
-  select * into v_plan from public.plans where id = coalesce(p_plan, 'mensal') and active;
-  if v_plan.id is null then
+  if v_cycle not in ('monthly', 'yearly') then
     raise exception 'invalid_plan';
   end if;
-  insert into public.signups (email, shop_name, owner_name, whatsapp, document, plan, ip)
-  values (v_email, btrim(p_shop_name), btrim(p_owner_name), v_whatsapp, v_doc, v_plan.id, p_ip)
+
+  -- Dona de uma gráfica em teste, cancelada ou suspensa assina para a MESMA gráfica.
+  select m.shop_id into v_target
+  from public.shop_members m join auth.users u on u.id = m.user_id join public.shops s on s.id = m.shop_id
+  where lower(u.email) = v_email and m.role = 'owner'
+    and (s.status in ('trialing', 'canceled', 'suspended') or (s.asaas_subscription is null and s.plan <> 'cortesia'));
+  if v_target is null and (
+    exists (select 1 from public.shop_members m join auth.users u on u.id = m.user_id where lower(u.email) = v_email)
+    or exists (select 1 from public.shop_invites i where i.email = v_email and i.used_at is null
+               and not exists (select 1 from public.shops s where s.id = i.shop_id and s.status = 'trialing'))
+  ) then
+    raise exception 'already_customer';
+  end if;
+  if v_target is null then
+    -- convite de teste ainda não usado: a assinatura vale para a gráfica do teste
+    select i.shop_id into v_target from public.shop_invites i
+    where i.email = v_email and i.used_at is null and i.role = 'owner';
+  end if;
+
+  select * into v_plan from public.plans
+  where id = coalesce(nullif(p_plan, ''), 'profissional') and active
+    and (available_until is null or available_until > now());
+  if v_plan.id is null
+     or (v_plan.max_subscribers is not null
+         and (select count(*) from public.shops where plan = v_plan.id) >= v_plan.max_subscribers)
+     or (v_cycle = 'yearly' and v_plan.price_yearly is null) then
+    raise exception 'invalid_plan';
+  end if;
+  v_price := case when v_cycle = 'yearly' then v_plan.price_yearly else v_plan.price end;
+
+  insert into public.signups (email, shop_name, owner_name, whatsapp, document, plan, ip, cycle, target_shop)
+  values (v_email, btrim(p_shop_name), btrim(p_owner_name), v_whatsapp, v_doc, v_plan.id, p_ip, v_cycle, v_target)
   returning id into v_id;
-  return jsonb_build_object('id', v_id, 'plan', v_plan.id, 'name', v_plan.name, 'price', v_plan.price);
+  return jsonb_build_object('id', v_id, 'plan', v_plan.id, 'name', v_plan.name, 'cycle', v_cycle, 'price', v_price,
+    'existing_shop', v_target is not null);
 end
 $$;
 
@@ -2005,7 +2153,7 @@ as $$
 $$;
 
 -- Aviso do Asaas (webhook). Idempotente: o mesmo evento processado duas vezes não muda nada.
--- Devolve { action, email, shop } para o servidor saber se manda o e-mail de acesso.
+-- Devolve { action, email, shop } para o servidor saber se manda e-mail.
 create or replace function public.billing_event(
   p_event_id text, p_event text, p_subscription text, p_payment jsonb
 )
@@ -2017,7 +2165,9 @@ as $$
 declare
   v_shop public.shops;
   v_signup public.signups;
+  v_plan public.plans;
   v_due timestamptz;
+  v_step interval;
   v_action text := 'ignored';
   v_email text;
 begin
@@ -2042,25 +2192,40 @@ begin
     if v_shop.id is null then
       select * into v_signup from public.signups where asaas_subscription = p_subscription for update;
       if v_signup.id is not null then
-        insert into public.shops (name, whatsapp, status, plan, seat_limit, device_limit, current_period_end,
-          owner_email, asaas_customer, asaas_subscription, terms_accepted_at)
-        select v_signup.shop_name, v_signup.whatsapp, 'active', p.id, p.seat_limit, p.device_limit,
-          v_due + interval '1 month', v_signup.email, v_signup.asaas_customer, p_subscription,
-          v_signup.terms_accepted_at
-        from public.plans p where p.id = v_signup.plan
-        returning * into v_shop;
-        insert into public.shop_invites (email, shop_name, shop_id, role)
-        values (v_signup.email, v_signup.shop_name, v_shop.id, 'owner')
-        on conflict (email) do update
-          set shop_id = excluded.shop_id, shop_name = excluded.shop_name, role = 'owner', used_at = null;
+        select * into v_plan from public.plans where id = v_signup.plan;
+        v_step := case when v_signup.cycle = 'yearly' then interval '1 year' else interval '1 month' end;
+        if v_signup.target_shop is not null then
+          -- teste grátis / gráfica cancelada que assinou: continua a mesma gráfica, com os dados
+          update public.shops
+          set status = 'active', plan = v_plan.id, seat_limit = v_plan.seat_limit, device_limit = v_plan.device_limit,
+              max_active_orders = v_plan.max_active_orders, billing_cycle = v_signup.cycle,
+              current_period_end = v_due + v_step, overdue_since = null, dunning_stage = 0, pay_url = null,
+              owner_email = v_signup.email, asaas_customer = v_signup.asaas_customer,
+              asaas_subscription = p_subscription, terms_accepted_at = v_signup.terms_accepted_at
+          where id = v_signup.target_shop
+          returning * into v_shop;
+          v_action := 'reactivated';
+        else
+          insert into public.shops (name, whatsapp, status, plan, seat_limit, device_limit, max_active_orders,
+            billing_cycle, current_period_end, owner_email, asaas_customer, asaas_subscription, terms_accepted_at)
+          values (v_signup.shop_name, v_signup.whatsapp, 'active', v_plan.id, v_plan.seat_limit, v_plan.device_limit,
+            v_plan.max_active_orders, v_signup.cycle, v_due + v_step, v_signup.email, v_signup.asaas_customer,
+            p_subscription, v_signup.terms_accepted_at)
+          returning * into v_shop;
+          insert into public.shop_invites (email, shop_name, shop_id, role)
+          values (v_signup.email, v_signup.shop_name, v_shop.id, 'owner')
+          on conflict (email) do update
+            set shop_id = excluded.shop_id, shop_name = excluded.shop_name, role = 'owner', used_at = null;
+          v_action := 'activated';
+        end if;
         update public.signups set shop_id = v_shop.id, paid_at = now() where id = v_signup.id;
-        v_action := 'activated';
         v_email := v_signup.email;
       end if;
     else
+      v_step := case when v_shop.billing_cycle = 'yearly' then interval '1 year' else interval '1 month' end;
       update public.shops
-      set status = 'active', grace_until = null, pay_url = null,
-          current_period_end = greatest(coalesce(current_period_end, v_due), v_due + interval '1 month')
+      set status = 'active', overdue_since = null, dunning_stage = 0, pay_url = null,
+          current_period_end = greatest(coalesce(current_period_end, v_due), v_due + v_step)
       where id = v_shop.id;
       v_action := 'renewed';
       v_email := v_shop.owner_email;
@@ -2070,7 +2235,8 @@ begin
   elsif p_event = 'PAYMENT_OVERDUE' then
     update public.shops
     set status = case when status in ('active', 'trialing') then 'past_due' else status end,
-        grace_until = coalesce(grace_until, now() + interval '5 days'),
+        overdue_since = coalesce(overdue_since, v_due),
+        dunning_stage = greatest(dunning_stage, 1), -- o aviso do D0 sai agora, pelo webhook
         pay_url = coalesce(nullif(p_payment ->> 'invoiceUrl', ''), pay_url)
     where id = v_shop.id;
     v_action := 'overdue';
@@ -2094,6 +2260,103 @@ begin
 end
 $$;
 
+-- Teste grátis de 7 dias depois da demonstração. Os donos rodam no SQL Editor do Supabase:
+--   select public.grant_trial('dona@grafica.com', 'Gráfica Exemplo', 'profissional');
+-- A pessoa entra no site com esse e-mail (código por e-mail). Ao fim do teste, a tela pede
+-- para assinar; ao pagar, a mesma gráfica continua, com tudo o que foi feito no teste.
+create or replace function public.grant_trial(p_email text, p_shop_name text, p_plan text default 'profissional',
+  p_days integer default 7)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_plan public.plans;
+  v_shop uuid;
+begin
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'invalid_email';
+  end if;
+  if p_days not between 1 and 30 then
+    raise exception 'invalid_days';
+  end if;
+  if exists (select 1 from public.shop_members m join auth.users u on u.id = m.user_id where lower(u.email) = v_email)
+     or exists (select 1 from public.shop_invites where email = v_email and used_at is null) then
+    raise exception 'already_customer';
+  end if;
+  select * into v_plan from public.plans where id = p_plan;
+  if v_plan.id is null then
+    raise exception 'invalid_plan';
+  end if;
+  insert into public.shops (name, status, plan, seat_limit, device_limit, max_active_orders, current_period_end, owner_email)
+  values (coalesce(nullif(btrim(p_shop_name), ''), 'Minha gráfica'), 'trialing', v_plan.id, v_plan.seat_limit,
+    v_plan.device_limit, v_plan.max_active_orders, now() + make_interval(days => p_days), v_email)
+  returning id into v_shop;
+  insert into public.shop_invites (email, shop_name, shop_id, role)
+  values (v_email, coalesce(nullif(btrim(p_shop_name), ''), 'Minha gráfica'), v_shop, 'owner')
+  on conflict (email) do update set shop_id = excluded.shop_id, role = 'owner', used_at = null;
+  return v_shop;
+end
+$$;
+
+-- Rotina diária de cobrança (api/cobranca.js). Avança o estágio de aviso de cada gráfica
+-- e devolve quem deve receber e-mail hoje:
+--   d3: 3 dias de atraso   d7: entrou em só leitura   d15: bloqueada   trial_end: teste acaba em até 2 dias
+create or replace function public.dunning_due()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_out jsonb := '[]'::jsonb;
+  r record;
+  v_stage integer;
+  v_kind text;
+begin
+  for r in
+    select s.*, coalesce(s.overdue_since, case when s.current_period_end < now() then s.current_period_end end) as ref
+    from public.shops s
+    where s.plan <> 'cortesia' and s.status in ('active', 'past_due', 'trialing')
+    for update
+  loop
+    v_kind := null;
+    if r.status = 'trialing' then
+      if r.dunning_stage < 1 and r.current_period_end < now() + interval '2 days' then
+        v_stage := 1; v_kind := 'trial_end';
+      end if;
+    elsif r.ref is not null then
+      if now() >= r.ref + interval '15 days' and r.dunning_stage < 4 then
+        v_stage := 4; v_kind := 'd15';
+      elsif now() >= r.ref + interval '7 days' and now() < r.ref + interval '15 days' and r.dunning_stage < 3 then
+        v_stage := 3; v_kind := 'd7';
+      elsif now() >= r.ref + interval '3 days' and now() < r.ref + interval '7 days' and r.dunning_stage < 2 then
+        v_stage := 2; v_kind := 'd3';
+      end if;
+    end if;
+    if v_kind is not null then
+      update public.shops set dunning_stage = v_stage,
+        status = case when status = 'active' and v_kind <> 'trial_end' then 'past_due' else status end
+      where id = r.id;
+      v_out := v_out || jsonb_build_object('shop', r.id, 'name', r.name, 'email', r.owner_email, 'kind', v_kind,
+        'pay_url', r.pay_url, 'blocked_at', r.ref + interval '15 days', 'trial_end', r.current_period_end);
+    end if;
+  end loop;
+  return v_out;
+end
+$$;
+
+-- Gráficas bloqueadas há mais de 60 dias: os dados podem ser apagados (decisão manual dos donos).
+create or replace view public.shops_to_purge as
+select s.id, s.name, s.owner_email, s.status, s.plan,
+  coalesce(s.overdue_since + interval '15 days', s.current_period_end) as blocked_since
+from public.shops s
+where s.plan <> 'cortesia' and public._shop_access_level(s.id) = 'none'
+  and coalesce(s.overdue_since + interval '15 days', s.current_period_end, now()) < now() - interval '60 days';
+revoke all on public.shops_to_purge from anon, authenticated;
+
 -- Relatório para os donos do LUCK (painel do Supabase > SQL Editor):
 --   select * from public.sharing_report;
 -- Mostra, por gráfica, pessoas, aparelhos ativos e endereços de internet diferentes nos
@@ -2110,9 +2373,11 @@ from public.shops s;
 revoke all on public.sharing_report from anon, authenticated;
 
 revoke execute on function
+  public._shop_access_level(uuid), public._require_writable_shop(), public._check_order_limit(uuid),
+  public.grant_trial(text, text, text, integer), public.dunning_due(),
   public._shop_has_access(uuid), public._seats_used(uuid), public._billing_json(uuid),
   public.billing_status(), public.register_device(text), public.list_devices(), public.revoke_device(text),
-  public.list_plans(), public.signup_start(text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
+  public.list_plans(), public.signup_start(text, text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
   public.billing_event(text, text, text, jsonb)
   from public, anon, authenticated;
 grant execute on function
@@ -2120,8 +2385,9 @@ grant execute on function
   to authenticated;
 grant execute on function public.list_plans() to anon, authenticated;
 grant execute on function
-  public.signup_start(text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
-  public.billing_event(text, text, text, jsonb)
+  public.signup_start(text, text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
+  public.billing_event(text, text, text, jsonb), public.grant_trial(text, text, text, integer),
+  public.dunning_due()
   to service_role;
 
 -- ============================================================================
@@ -2188,7 +2454,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
   v_current jsonb;
   v_key text;
   v_value jsonb;
@@ -2239,7 +2505,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_shop uuid := public._require_shop();
+  v_shop uuid := public._require_writable_shop();
 begin
   if public.my_role() <> 'owner' then
     raise exception 'forbidden';

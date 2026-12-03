@@ -46,7 +46,8 @@ export default async function handler(req, res) {
       p_whatsapp: text(body.whatsapp, 30),
       p_document: text(body.document, 30),
       p_ip: clientIp(req),
-      p_plan: text(body.plan, 30) || "mensal",
+      p_plan: text(body.plan, 30) || "profissional",
+      p_cycle: body.cycle === "yearly" ? "yearly" : "monthly",
     });
   } catch (error) {
     const known = ERRORS[error.code];
@@ -74,8 +75,8 @@ export default async function handler(req, res) {
         billingType: "UNDEFINED", // a gráfica escolhe cartão, Pix ou boleto na página do Asaas
         value: Number(signup.price),
         nextDueDate: todayBrasilia(),
-        cycle: "MONTHLY",
-        description: `${signup.name} — ${text(body.shopName, 80)}`,
+        cycle: signup.cycle === "yearly" ? "YEARLY" : "MONTHLY",
+        description: `Aval ${signup.name} (${signup.cycle === "yearly" ? "anual" : "mensal"}) — ${text(body.shopName, 80)}`,
         externalReference: signup.id,
         ...(SITE_URL ? { callback: { successUrl: `${SITE_URL}/#/bem-vindo`, autoRedirect: true } } : {}),
       },

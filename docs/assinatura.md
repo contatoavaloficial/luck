@@ -1,34 +1,58 @@
 # Assinatura, cadastro e acesso das gráficas
 
-## Como a gráfica entra no LUCK
+## Planos (aprovados em 03/12/2026)
 
-1. **Assina** em `SEU-SITE/#/assinar`: nome da gráfica, nome, e-mail, WhatsApp e CPF/CNPJ, e aceita os termos (uso exclusivo, proibida a revenda).
-2. **Paga** na página segura do Asaas: cartão, Pix ou boleto. R$ 100/mês (o preço fica na tabela `plans`).
+| Plano | Mensal | Anual (10 meses) | Pessoas | Projetos ativos |
+|---|---|---|---|---|
+| Fundador | R$ 99 travado | R$ 990 | 5 | ilimitado |
+| Essencial | R$ 149 | R$ 1.490 | 2 | 40 |
+| Profissional | R$ 249 | R$ 2.490 | 5 | ilimitado |
+| Equipe | R$ 449 | R$ 4.490 | 15 | ilimitado |
+
+- **Fundador**: só 20 vagas e só até 31/01/2027. Some da página sozinho quando lota ou vence. O preço fica travado porque a assinatura no Asaas é criada com R$ 99 e nunca é reajustada.
+- Projeto ativo = pedido aguardando o cliente ou em alteração. Aprovados e cancelados não contam.
+- Preços e limites ficam na tabela `plans` (dá para editar no painel do Supabase). Mudanças valem para quem assinar depois.
+- Link direto para um plano: `SEU-SITE/#/assinar?plano=essencial&ciclo=anual`.
+
+## Como a gráfica entra na Aval
+
+1. **Assina** em `SEU-SITE/#/assinar`: escolhe o plano e mensal/anual, preenche nome da gráfica, nome, e-mail, WhatsApp e CPF/CNPJ e aceita os termos.
+2. **Paga** na página segura do Asaas: cartão, Pix ou boleto.
 3. Quando o pagamento é confirmado, o Asaas avisa o site (`/api/asaas-webhook`). A gráfica é criada e a dona **recebe por e-mail um código de 6 dígitos** (e um link) para entrar. Não precisa criar senha.
-4. **Depois**, entra sempre com código por e-mail ou, se criar uma senha em *Minha conta* (`#/conta`), com e-mail e senha.
-5. **Esqueceu a senha?** Na tela de entrada: *Senha > Esqueci minha senha*. Ela entra com um código e cria a senha nova em *Minha conta*.
-6. **Equipe**: a dona convida o e-mail da pessoa; a pessoa abre o site, pede o código com esse e-mail e já entra na gráfica.
+4. **Depois**, entra com código por e-mail ou, se criar senha em *Minha conta* (`#/conta`), com e-mail e senha. Esqueceu a senha: *Senha > Esqueci minha senha*.
+5. **Equipe**: a dona convida o e-mail; a pessoa pede o código com esse e-mail e já entra.
 
-## Cobrança e atraso
+## Teste grátis de 7 dias (depois da demonstração)
 
-| Situação | O que acontece |
+No Supabase > SQL Editor:
+
+```sql
+select public.grant_trial('dona@grafica.com', 'Nome da Gráfica', 'profissional');
+```
+
+A pessoa entra no site com esse e-mail (código por e-mail). Dois dias antes do fim ela recebe um aviso. Quando acaba, a tela pede para assinar; ao pagar, **continua a mesma gráfica, com tudo o que foi feito no teste**. Também vale para quem cancelou e quer voltar.
+
+## Atraso (contado do vencimento)
+
+| Dia | O que acontece |
 |---|---|
-| Pagamento em dia | Acesso normal. Cada pagamento estende o acesso por 1 mês. |
-| Atrasou | O Asaas manda os lembretes de cobrança. No LUCK aparece um aviso com o botão "Pagar agora". O acesso continua por **5 dias**. |
-| Passou a carência | A gráfica fica bloqueada até pagar, com a tela "Assinatura bloqueada" e o botão de pagamento. Pedidos e arquivos ficam guardados, e os links que os clientes dela já receberam continuam abrindo. |
-| Pagou | O acesso volta na hora. |
-| Estorno ou contestação | Bloqueio imediato. |
-| Cancelou | O acesso continua até o fim do período pago. |
+| D0 | E-mail de cobrança em aberto + aviso na tela com "Pagar agora". Uso normal. |
+| D3 | Segundo e-mail. Uso normal. |
+| D7 | E-mail: conta **só para consulta** (vê pedidos e arquivos, não cria nem envia). |
+| D15 | E-mail: **bloqueada** até pagar. Os links já enviados aos clientes continuam abrindo. |
+| Pagou | Tudo volta na hora. |
+| D15 + 60 dias | Dados podem ser apagados: `select * from public.shops_to_purge;` lista essas gráficas (exclusão manual). |
 
-Gráficas criadas por convite manual (como a do próprio LUCK) ficam no plano **cortesia**, sem cobrança.
+Estorno ou contestação bloqueia na hora. Cancelamento mantém o acesso até o fim do período pago. O Asaas também manda os lembretes de cobrança dele. Os e-mails D0/D3/D7/D15 da Aval saem pelo Resend (`RESEND_API_KEY` e `EMAIL_FROM`); a rotina roda todo dia às 9h (`/api/cobranca`, agendada no `vercel.json`).
+
+Gráficas criadas por convite manual (como a do próprio time) ficam no plano **cortesia**, sem cobrança.
 
 ## Contra repasse e revenda
 
-- **Lugares por plano**: o plano mensal tem 3 lugares (dona + 2 da equipe). O 4º convite é recusado. Para mudar, edite `seat_limit` na tabela `plans` (vale para cadastros novos) ou em `shops` (para uma gráfica específica).
-- **Aparelhos por pessoa**: até 2 conectados ao mesmo tempo (ex.: celular e computador). Ao entrar num 3º, o mais antigo é desconectado na hora. A dona vê e desconecta aparelhos da equipe em *Minha conta*.
-- **Registro de acessos**: cada aparelho novo e cada uso (de hora em hora) ficam registrados com o IP.
-- **Relatório para vocês**: no Supabase > SQL Editor, rode `select * from public.sharing_report order by kicked_7d desc, ips_7d desc;`. Muitos IPs ou aparelhos derrubados para poucas pessoas indicam conta repassada.
-- **Termos de uso** aceitos no cadastro, com data guardada (`terms_accepted_at`).
+- **Pessoas por plano** (tabela acima): o convite além do limite é recusado.
+- **Aparelhos por pessoa**: até 2 conectados ao mesmo tempo. Ao entrar num 3º, o mais antigo é desconectado. A dona vê e desconecta aparelhos da equipe em *Minha conta*.
+- **Registro de acessos** com IP, e o relatório `select * from public.sharing_report order by kicked_7d desc, ips_7d desc;`.
+- **Termos de uso** aceitos no cadastro, com data guardada.
 
 ## O que configurar (uma vez)
 
@@ -63,7 +87,8 @@ Gráficas criadas por convite manual (como a do próprio LUCK) ficam no plano **
 | `ASAAS_ENV` | `sandbox` para testes, `production` para valer |
 | `ASAAS_WEBHOOK_TOKEN` | o mesmo token do webhook no Asaas |
 | `SITE_URL` | ex.: `https://luck.vercel.app` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | opcionais: e-mails nossos de atraso/bloqueio/cancelamento |
+| `RESEND_API_KEY`, `EMAIL_FROM` | e-mails da régua de atraso (D0/D3/D7/D15) e de fim de teste |
+| `CRON_SECRET` | opcional: qualquer texto longo; protege a rotina diária `/api/cobranca` |
 
 ## Testes
 

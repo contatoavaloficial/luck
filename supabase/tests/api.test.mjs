@@ -48,6 +48,7 @@ globalThis.fetch = async (input, options = {}) => {
 
 const { default: assinar } = await import("../../api/assinar.js");
 const { default: webhook } = await import("../../api/asaas-webhook.js");
+const { default: cobranca } = await import("../../api/cobranca.js");
 
 function call(handler, { method = "POST", body = {}, headers = {} } = {}) {
   return new Promise((resolve) => {
@@ -78,7 +79,7 @@ const form = {
   email: "ana@teste.com",
   whatsapp: "5593988887777",
   document: "52998224725",
-  plan: "mensal",
+  plan: "profissional",
   terms: true,
 };
 
@@ -90,8 +91,8 @@ const ok = await call(assinar, { body: form });
 check("cadastro devolve a página de pagamento", ok.status === 200 && ok.body.payUrl === "https://asaas/i/9", JSON.stringify(ok));
 const sub = calls.find((item) => item.url.endsWith("/v3/subscriptions"));
 check(
-  "assinatura mensal de R$100 com cartão/Pix/boleto",
-  sub?.body.value === 100 && sub.body.cycle === "MONTHLY" && sub.body.billingType === "UNDEFINED",
+  "assinatura mensal do Profissional (R$249) com cartão/Pix/boleto",
+  sub?.body.value === 249 && sub.body.cycle === "MONTHLY" && sub.body.billingType === "UNDEFINED",
   JSON.stringify(sub?.body),
 );
 check("volta para #/bem-vindo depois de pagar", sub?.body.callback?.successUrl === "https://luck.test/#/bem-vindo");
@@ -117,9 +118,19 @@ check(
 const repeat = await hook({ id: "evt_a", event: "PAYMENT_CONFIRMED", payment: { id: "pay_9", subscription: "sub_9" } });
 check("aviso repetido não manda outro e-mail", repeat.body.action === "duplicate" && otp().length === 1);
 const shop = (await db.query("select status, plan, seat_limit from public.shops where asaas_subscription = 'sub_9'")).rows[0];
-check("gráfica criada com o plano certo", shop?.status === "active" && shop.plan === "mensal" && shop.seat_limit === 3, JSON.stringify(shop));
+check("gráfica criada com o plano certo", shop?.status === "active" && shop.plan === "profissional" && shop.seat_limit === 5, JSON.stringify(shop));
 const again = await call(assinar, { body: form });
 check("mesmo e-mail não assina duas vezes", again.status === 409, JSON.stringify(again));
+
+const yearlyForm = { ...form, email: "anual@teste.com", plan: "essencial", cycle: "yearly" };
+await call(assinar, { body: yearlyForm });
+const subs = calls.filter((item) => item.url.endsWith("/v3/subscriptions"));
+check("anual vai para o Asaas como YEARLY de 10 meses", subs.at(-1)?.body.cycle === "YEARLY" && subs.at(-1).body.value === 1490, JSON.stringify(subs.at(-1)?.body));
+
+process.env.CRON_SECRET = "segredo-cron";
+check("rotina diária sem o segredo é recusada", (await call(cobranca, { method: "GET" })).status === 401);
+const daily = await call(cobranca, { method: "GET", headers: { authorization: "Bearer segredo-cron" } });
+check("rotina diária com o segredo roda", daily.status === 200 && daily.body.ok === true, JSON.stringify(daily));
 
 console.log(`\n${passed} verificações das rotas /api passaram, ${failures.length} falharam.`);
 failures.forEach((failure) => console.log("  FALHOU:", failure));

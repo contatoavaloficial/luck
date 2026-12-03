@@ -75,6 +75,8 @@ const MESSAGES = {
   invalid_measures: "Não foi possível salvar as medidas. Confira os números e tente de novo.",
   invalid_preferences: "Uma das preferências tem um valor que não é aceito.",
   cannot_remove_self: "Você não pode tirar a si mesma da equipe.",
+  read_only: "A assinatura está com o pagamento em aberto e a conta ficou só para consulta. Pague para voltar a criar e enviar.",
+  order_limit: "Você chegou ao limite de projetos ativos do seu plano. Finalize ou cancele algum pedido, ou mude para o plano Profissional (ilimitado).",
   seat_limit: "Todos os lugares do plano estão ocupados. Remova alguém da equipe ou fale com a Aval para aumentar o plano.",
 };
 

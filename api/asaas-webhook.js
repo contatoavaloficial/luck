@@ -60,8 +60,8 @@ export default async function handler(req, res) {
     } else if (result.action === "overdue" && result.email) {
       await sendNotice(
         result.email,
-        "Aval: pagamento em atraso",
-        `Olá! Não identificamos o pagamento da sua assinatura da Aval.\n\nVocê continua com acesso por mais 5 dias. Para não perder o acesso, pague aqui: ${payment?.invoiceUrl || SITE_URL}\n\nSe já pagou, desconsidere esta mensagem.`,
+        "Aval: pagamento da assinatura em aberto",
+        `Olá! A cobrança da sua assinatura da Aval venceu e ainda não identificamos o pagamento.\n\nSeu acesso continua normal por 7 dias. Depois disso a conta fica só para consulta e, no 15º dia, é bloqueada até o pagamento.\n\nPague aqui: ${payment?.invoiceUrl || SITE_URL}\n\nSe já pagou, desconsidere esta mensagem.`,
       );
     } else if (result.action === "suspended" && result.email) {
       await sendNotice(result.email, "Aval: acesso suspenso", `O acesso da sua gráfica à Aval foi suspenso por estorno ou contestação do pagamento. Fale com a gente para regularizar.`);
