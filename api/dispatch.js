@@ -46,7 +46,12 @@ export const allowedEndpoint = (endpoint) => {
 async function rpc(name, args) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
     method: "POST",
-    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+    // a chave secreta nova (sb_secret_...) não é JWT: vai só no "apikey"
+    headers: {
+      apikey: SERVICE_KEY,
+      ...(SERVICE_KEY.startsWith("sb_") ? {} : { Authorization: `Bearer ${SERVICE_KEY}` }),
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify(args),
   });
   const data = await response.json().catch(() => null);

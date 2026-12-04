@@ -374,7 +374,12 @@ async function publicRpc(name, args) {
   const call = (bearer) =>
     fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
       method: "POST",
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+      // As chaves novas do Supabase (sb_publishable_...) não são JWT: vão só no "apikey".
+      headers: {
+        apikey: SUPABASE_KEY,
+        ...(bearer && !bearer.startsWith("sb_") ? { Authorization: `Bearer ${bearer}` } : {}),
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(args),
     });
   let response;

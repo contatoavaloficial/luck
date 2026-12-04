@@ -49,7 +49,8 @@ export async function rpc(name, args) {
     method: "POST",
     headers: {
       apikey: SERVICE_KEY,
-      Authorization: `Bearer ${SERVICE_KEY}`,
+      // a chave secreta nova (sb_secret_...) não é JWT: vai só no "apikey"
+      ...(SERVICE_KEY.startsWith("sb_") ? {} : { Authorization: `Bearer ${SERVICE_KEY}` }),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(args),
