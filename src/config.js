@@ -99,6 +99,42 @@ export const LIGHTING_PRESETS = [
 
 export const DEFAULT_LIGHTING = { preset: "estudio", intensity: 1 };
 
+// Ambientes 3D atrás da camisa (src/scene/). "liso" = o fundo de cor de sempre:
+// versões antigas, sem ambiente guardado, continuam aparecendo exatamente como antes.
+// primary/secondary = cores padrão das luzes de destaque de cada ambiente.
+export const ENVIRONMENTS = [
+  { id: "liso", label: "Fundo liso", hint: "Cor e desfoque, como sempre" },
+  { id: "estudio-premium", label: "Estúdio Premium", hint: "Escuro, recorte de luz atrás", primary: "#ffffff", secondary: "#8fa6bd" },
+  { id: "cinema", label: "Luzes Cinematográficas", hint: "Feixes verdes e brancos", primary: "#028d3e", secondary: "#ffffff" },
+  { id: "janela", label: "Janela com Luz Natural", hint: "Luz do dia entrando", primary: "#fff1d6", secondary: "#bcd3ff" },
+  { id: "quarto", label: "Quarto Moderno", hint: "Aconchegante, luz quente", primary: "#ffb867", secondary: "#7b8ca6" },
+  { id: "foto", label: "Estúdio de Fotografia", hint: "Três pontos de luz, catálogo", primary: "#ffffff", secondary: "#ffe6c7" },
+  { id: "tech", label: "Ambiente Tecnológico", hint: "Verde, linhas de luz", primary: "#028d3e", secondary: "#3df5a6" },
+];
+
+export const DEFAULT_SCENE = {
+  env: "liso",
+  brightness: 1, // brilho do cenário (0.3 a 1.6)
+  primary: null, // null = cor padrão do ambiente
+  secondary: null,
+  speed: 1, // velocidade das animações (0.2 a 2)
+  blur: 0.35, // desfoque do cenário (0 a 1)
+  depth: 0.5, // profundidade / paralaxe (0 a 1)
+  animate: true,
+};
+
+/** Ambiente escolhido, com as cores de destaque já resolvidas. */
+export function resolveScene(scene) {
+  const merged = { ...DEFAULT_SCENE, ...(scene || {}) };
+  const env = ENVIRONMENTS.find((item) => item.id === merged.env) || ENVIRONMENTS[0];
+  return {
+    ...merged,
+    env: env.id,
+    primary: merged.primary || env.primary || "#ffffff",
+    secondary: merged.secondary || env.secondary || "#ffffff",
+  };
+}
+
 // Envio de artes
 export const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
 export const ACCEPTED_LABEL = "PNG, JPG, WEBP ou SVG";
@@ -111,6 +147,7 @@ export const DEFAULT_DESIGN = {
   colors: DEFAULT_COLORS,
   bg: DEFAULT_BG,
   lighting: DEFAULT_LIGHTING,
+  scene: DEFAULT_SCENE,
   camera: "front",
   spinning: false,
 };

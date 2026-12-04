@@ -966,6 +966,107 @@ button.preset:hover {
   border-radius: 50%;
 }
 
+/* ------------------------------ Ambientes 3D ------------------------------ */
+
+.ambient-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ambient-card {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--fast), background var(--fast), transform var(--fast);
+}
+
+.ambient-card:hover {
+  background: var(--surface-hover);
+}
+
+.ambient-card.is-active {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue), 0 6px 18px rgba(2, 141, 62, 0.18);
+}
+
+.ambient-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: calc(var(--radius) - 4px);
+  background: #0b0c0f center / cover no-repeat;
+}
+
+.ambient-thumb i {
+  color: #f4f4f4;
+  font-size: 22px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+
+.ambient-thumb.is-plain i {
+  color: #ffffff;
+  mix-blend-mode: difference;
+}
+
+.ambient-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambient-controls {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  animation: fade-up 200ms var(--ease);
+}
+
+.ambient-colors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ambient-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.ambient-color label {
+  flex: 1 1 auto;
+}
+
+.ambient-color .color-swatch {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+
+.ambient-color .link-btn {
+  font-size: 11.5px;
+}
+
+.viewer.has-ambient {
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
 /* ------------------------------ Projeto ------------------------------ */
 
 .link-box {

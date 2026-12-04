@@ -12,11 +12,13 @@ import { ContactShadows, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import TShirtModel from "./TShirtModel.jsx";
+import SceneEnvironment, { ENV_TUNING, NEUTRAL_LOOK } from "./scene/SceneEnvironment.jsx";
 import {
   CAMERA_ANGLES,
   LIGHTING_PRESETS,
   isMobileDevice,
   previewUrl,
+  resolveScene,
 } from "./config.js";
 
 const FOV = 35;
@@ -78,7 +80,7 @@ function fitDistance(size, width, height, reserve = BAR_SPACE) {
 }
 
 /** Iluminação de estúdio: ambiente suave (sem baixar nada da internet) + 3 luzes. */
-function StudioLights({ lighting }) {
+function StudioLights({ lighting, look = NEUTRAL_LOOK }) {
   const { gl, scene, invalidate } = useThree();
   const preset =
     LIGHTING_PRESETS.find((item) => item.id === lighting.preset) || LIGHTING_PRESETS[0];
@@ -99,16 +101,16 @@ function StudioLights({ lighting }) {
   }, [gl, scene, invalidate]);
 
   useEffect(() => {
-    scene.environmentIntensity = preset.env * k;
+    scene.environmentIntensity = preset.env * k * look.env;
     invalidate();
-  }, [scene, preset, k, invalidate]);
+  }, [scene, preset, k, look, invalidate]);
 
   return (
     <>
-      <directionalLight position={[3.5, 5, 6]} intensity={preset.key * k} color="#fff6ec" />
-      <directionalLight position={[-6, 1.5, 4]} intensity={preset.fill * k} color="#e2ebff" />
-      <directionalLight position={[-3, 4, -6]} intensity={preset.rim * k} />
-      <directionalLight position={[4, 2, -5]} intensity={preset.rim * k * 0.6} />
+      <directionalLight position={[3.5, 5, 6]} intensity={preset.key * k * look.key} color="#fff6ec" />
+      <directionalLight position={[-6, 1.5, 4]} intensity={preset.fill * k * look.fill} color="#e2ebff" />
+      <directionalLight position={[-3, 4, -6]} intensity={preset.rim * k * look.rim} />
+      <directionalLight position={[4, 2, -5]} intensity={preset.rim * k * look.rim * 0.6} />
     </>
   );
 }
@@ -240,7 +242,7 @@ function CameraRig({ view, viewNonce, spinning, size, rigRef, onInteract }) {
 }
 
 /** Guarda as funções que tiram "fotos" da cena: a imagem inteira e as miniaturas por ângulo. */
-function Capture({ captureRef, rigRef, bgColor }) {
+function Capture({ captureRef, rigRef, sceneRef, bgColor }) {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
     captureRef.current = {
@@ -279,6 +281,7 @@ function Capture({ captureRef, rigRef, bgColor }) {
           probe.position.setFromSpherical(sph.set(distance, angle.polar, angle.azimuth));
           probe.lookAt(0, 0, 0);
           probe.updateMatrixWorld();
+          sceneRef.current?.sync(probe); // o cenário vai junto para trás da camisa
           gl.render(scene, probe);
           ctx.fillStyle = bgColor;
           ctx.fillRect(0, 0, size, size);
@@ -295,11 +298,12 @@ function Capture({ captureRef, rigRef, bgColor }) {
           );
           result[id] = thumb.toDataURL("image/webp", 0.82);
         });
+        sceneRef.current?.sync(camera);
         gl.render(scene, camera); // devolve a tela ao ângulo atual
         return result;
       },
     };
-  }, [gl, scene, camera, captureRef, rigRef, bgColor]);
+  }, [gl, scene, camera, captureRef, rigRef, sceneRef, bgColor]);
   return null;
 }
 
@@ -311,6 +315,8 @@ const Viewer = forwardRef(function Viewer(
     partArts,
     bg,
     lighting,
+    scene,
+    sceneActive = true,
     view,
     viewNonce = 0,
     spinning,
@@ -327,6 +333,10 @@ const Viewer = forwardRef(function Viewer(
   const [size, setSize] = useState(DEFAULT_SIZE);
   const rigRef = useRef(null);
   const captureRef = useRef(null);
+  const sceneRef = useRef(null);
+  // Ambiente 3D (Estúdio Premium, Janela...). "liso" = o fundo de cor de sempre.
+  const ambient = useMemo(() => resolveScene(scene), [scene]);
+  const tuning = ENV_TUNING[ambient.env];
   // Se o navegador derrubar o 3D (falta de memória de vídeo, aba em segundo plano no
   // celular...), o visualizador é recriado sozinho em vez de ficar vazio.
   const [canvasKey, setCanvasKey] = useState(0);
@@ -361,14 +371,19 @@ const Viewer = forwardRef(function Viewer(
     setFailed(Boolean(error));
   }, []);
 
-  const style = useMemo(() => backgroundStyle(bg.color, bg.blur), [bg.color, bg.blur]);
+  const style = useMemo(
+    () => (tuning ? { background: "#050607" } : backgroundStyle(bg.color, bg.blur)),
+    [tuning, bg.color, bg.blur],
+  );
 
   return (
-    <div className="viewer" style={style}>
-      <div className="viewer-blobs" aria-hidden="true">
-        <span className="viewer-blob viewer-blob-light" />
-        <span className="viewer-blob viewer-blob-dark" />
-      </div>
+    <div className={`viewer${tuning ? " has-ambient" : ""}`} style={style}>
+      {!tuning && (
+        <div className="viewer-blobs" aria-hidden="true">
+          <span className="viewer-blob viewer-blob-light" />
+          <span className="viewer-blob viewer-blob-dark" />
+        </div>
+      )}
 
       {webgl ? (
         <Canvas
@@ -388,8 +403,22 @@ const Viewer = forwardRef(function Viewer(
           }}
           camera={{ fov: FOV, near: 0.1, far: 100 }}
         >
-          <Capture captureRef={captureRef} rigRef={rigRef} bgColor={bg.color} />
-          <StudioLights lighting={lighting} />
+          <Capture
+            captureRef={captureRef}
+            rigRef={rigRef}
+            sceneRef={sceneRef}
+            bgColor={tuning ? "#050607" : bg.color}
+          />
+          <StudioLights lighting={lighting} look={tuning?.look} />
+          {tuning && (
+            <SceneEnvironment
+              scene={ambient}
+              intensity={lighting.intensity}
+              size={size}
+              active={sceneActive}
+              sceneRef={sceneRef}
+            />
+          )}
           <CameraRig
             view={view}
             viewNonce={viewNonce}
