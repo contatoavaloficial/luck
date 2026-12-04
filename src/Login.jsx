@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import {
   callRpc,
@@ -14,17 +13,7 @@ import {
 } from "./auth.js";
 import Account, { BillingBanner, BillingBlocked } from "./Account.jsx";
 import PageScroll from "./PageScroll.jsx";
-
-function Brand() {
-  return (
-    <div className="brand">
-      <span className="brand-text">
-        <BrandMark height={30} />
-        <BrandTagline />
-      </span>
-    </div>
-  );
-}
+import LoginExperience from "./showcase/LoginExperience.jsx";
 
 function ErrorNotice({ text }) {
   if (!text) return null;
@@ -122,10 +111,11 @@ function LoginForm({ notice, onEnter }) {
   };
 
   return (
-    <main className="login">
+    <main className="login login-showcase">
       <PageScroll />
+      {/* Apresentação e vitrine 3D em volta do formulário (src/showcase/). O formulário é o mesmo. */}
+      <LoginExperience>
       <form className="login-card" onSubmit={submit} noValidate>
-        <Brand />
         <h1>Entrar na sua gráfica</h1>
 
         <div className="segmented login-modes" role="tablist" aria-label="Forma de entrar">
@@ -222,6 +212,7 @@ function LoginForm({ notice, onEnter }) {
           Ainda não usa a {COMPANY.name}? <a href="#/assinar">Assine agora</a>
         </p>
       </form>
+      </LoginExperience>
     </main>
   );
 }
