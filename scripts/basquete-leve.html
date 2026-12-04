@@ -1,0 +1,109 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Gerar basquete.glb</title></head><body>
+<!--
+  Gera public/models/basquete.glb (versão leve do modelo de basquete) a partir do FBX original
+  em scripts/fonte/. O FBX tinha 22 MB e 1,5 milhão de vértices; o GLB fica com ~4 MB e o mesmo visual.
+  Como usar:  npx vite   e abra  http://localhost:5173/scripts/basquete-leve.html   e clique no botão.
+  A preparação das peças (shirtParts.js) continua igual: TShirtModel.jsx junta de volta as malhas
+  com vários materiais (regroupMeshes).
+-->
+<button id="go">Gerar e baixar basquete.glb</button> <span id="out"></span>
+<script type="module">
+import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils";
+import { BufferAttribute, BufferGeometry, MeshStandardMaterial, DoubleSide } from "three";
+import { MeshoptSimplifier } from "meshoptimizer";
+
+const RATIO = (name, verts) => name.startsWith("BindedTrim_") ? window.TRIM_RATIO : verts > 100000 ? window.BODY_RATIO : window.SMALL_RATIO;
+
+function simplifyPart(geo, ratio) {
+  // geo: não indexada, só position/normal/uv
+  const merged = mergeVertices(geo, 1e-5);
+  const index = new Uint32Array(merged.index.array);
+  const pos = merged.attributes.position.array;
+  const target = Math.max(3, Math.floor(index.length * ratio / 3) * 3);
+  let out = index;
+  if (ratio < 1) {
+    const [res] = MeshoptSimplifier.simplify(index, pos, 3, target, 0.01, ["LockBorder"]);
+    out = res;
+  }
+  const g = new BufferGeometry();
+  for (const k of ["position", "normal", "uv"]) if (merged.attributes[k]) g.setAttribute(k, merged.attributes[k]);
+  g.setIndex(new BufferAttribute(out, 1));
+  return g;
+}
+
+function compact(g) {
+  // remove vértices não usados
+  const idx = g.index.array; const map = new Int32Array(g.attributes.position.count).fill(-1); let n = 0;
+  const newIdx = new Uint32Array(idx.length);
+  for (let i = 0; i < idx.length; i++) { let v = idx[i]; if (map[v] < 0) map[v] = n++; newIdx[i] = map[v]; }
+  const out = new BufferGeometry();
+  for (const [k, a] of Object.entries(g.attributes)) {
+    const arr = new Float32Array(n * a.itemSize);
+    for (let v = 0; v < map.length; v++) if (map[v] >= 0) for (let c = 0; c < a.itemSize; c++) arr[map[v] * a.itemSize + c] = a.array[v * a.itemSize + c];
+    out.setAttribute(k, new BufferAttribute(arr, a.itemSize));
+  }
+  out.setIndex(new BufferAttribute(newIdx, 1));
+  return out;
+}
+
+function mergeParts(parts) {
+  // junta partes indexadas mantendo um grupo por parte
+  let vtx = 0, idxCount = 0; parts.forEach((p) => { vtx += p.attributes.position.count; idxCount += p.index.count; });
+  const out = new BufferGeometry();
+  for (const k of ["position", "normal", "uv"]) {
+    if (!parts[0].attributes[k]) continue;
+    const size = parts[0].attributes[k].itemSize; const arr = new Float32Array(vtx * size); let off = 0;
+    parts.forEach((p) => { arr.set(p.attributes[k].array, off); off += p.attributes[k].array.length; });
+    out.setAttribute(k, new BufferAttribute(arr, size));
+  }
+  const index = new Uint32Array(idxCount); let io = 0, vo = 0;
+  parts.forEach((p, gi) => { const a = p.index.array; for (let i = 0; i < a.length; i++) index[io + i] = a[i] + vo; out.addGroup(io, a.length, gi); io += a.length; vo += p.attributes.position.count; });
+  out.setIndex(new BufferAttribute(index, 1));
+  return out;
+}
+
+window.convert = async (trim, body, small) => {
+  window.TRIM_RATIO = trim; window.BODY_RATIO = body; window.SMALL_RATIO = small;
+  await MeshoptSimplifier.ready;
+  const scene = await new FBXLoader().loadAsync("/scripts/fonte/lakers-short-sleeve.fbx");
+  const mats = new Map();
+  const std = (m) => { if (!mats.has(m)) mats.set(m, new MeshStandardMaterial({ name: m.name, color: m.color, side: m.side, roughness: 0.82, metalness: 0 })); return mats.get(m); };
+  const remove = []; const stats = { before: 0, after: 0 };
+  scene.traverse((n) => {
+    if (!n.isMesh) return;
+    if (n.name.startsWith("MatShape_") || n.name.toLowerCase() === "plane") { remove.push(n); return; }
+    const geo = n.geometry; stats.before += geo.attributes.position.count;
+    const groups = geo.groups.length ? geo.groups : [{ start: 0, count: geo.attributes.position.count, materialIndex: 0 }];
+    const ratio = RATIO(n.name, geo.attributes.position.count);
+    const parts = groups.map((gr) => {
+      const sub = new BufferGeometry();
+      for (const k of ["position", "normal", "uv"]) { const a = geo.attributes[k]; if (!a) continue; sub.setAttribute(k, new BufferAttribute(a.array.slice(gr.start * a.itemSize, (gr.start + gr.count) * a.itemSize), a.itemSize)); }
+      return compact(simplifyPart(sub, ratio));
+    });
+    const out = parts.length > 1 ? mergeParts(parts) : parts[0];
+    out.computeBoundingBox(); out.computeBoundingSphere();
+    stats.after += out.index.count;
+    n.geometry = out;
+    const m = Array.isArray(n.material) ? n.material : [n.material];
+    n.material = parts.length > 1 ? groups.map((g, i) => std(m[g.materialIndex] || m[i] || m[0])) : std(m[0]);
+  });
+  remove.forEach((n) => n.parent.remove(n));
+  const glb = await new GLTFExporter().parseAsync(scene, { binary: true });
+  const bytes = new Uint8Array(glb); let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { stats, size: bytes.length, b64: btoa(s) };
+};
+window.READY = true;
+document.getElementById("go").onclick = async () => {
+  const out = document.getElementById("out");
+  out.textContent = "Gerando…";
+  const r = await window.convert(0.06, 0.25, 0.5);
+  const bytes = Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type: "model/gltf-binary" }));
+  a.download = "basquete.glb";
+  a.click();
+  out.textContent = `Pronto: ${(r.size / 1e6).toFixed(2)} MB (${r.stats.before} → ${r.stats.after} vértices).`;
+};
+</script></body></html>

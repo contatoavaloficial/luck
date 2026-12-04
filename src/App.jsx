@@ -3,7 +3,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/sora";
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import "./CSS/app.css";
-import Viewer from "./Viewer.jsx";
+import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
 import ClientView from "./ClientView.jsx";

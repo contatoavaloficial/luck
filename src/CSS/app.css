@@ -2271,9 +2271,12 @@ button.preset:hover {
 .login {
   display: grid;
   place-items: center;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding: 20px 16px;
+  /* o body não rola (o editor ocupa a tela toda): estas páginas rolam sozinhas */
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 20px 16px max(20px, env(safe-area-inset-bottom));
 }
 
 .login-card {

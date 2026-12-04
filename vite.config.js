@@ -7,7 +7,7 @@ export default defineConfig(({ command, isPreview }) => ({
   server: {
     host: true,
     watch: {
-      ignored: ["**/lakers-short-sleeve.fbx"],
+      ignored: ["**/scripts/fonte/**"],
     },
   },
   plugins: [react(), glsl()],

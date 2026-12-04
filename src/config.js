@@ -121,3 +121,13 @@ export const isMobileDevice = () =>
 
 export const previewUrl = (gender, style) =>
   `${import.meta.env.BASE_URL}previews/${style === "lakers" ? "lakers" : `${gender}-${style}`}.webp`;
+
+export const PART_ORDER = ["Frente", "Verso", "Manga esq.", "Manga dir."];
+
+// Ângulo da câmera usado quando o usuário escolhe uma peça.
+export const PART_CAMERA = {
+  Frente: "front",
+  Verso: "back",
+  "Manga esq.": "left",
+  "Manga dir.": "right",
+};

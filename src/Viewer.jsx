@@ -22,13 +22,24 @@ import {
 const FOV = 35;
 const DEFAULT_SIZE = [3.2, 3.2, 1.2];
 
+let webglSupport; // conferido uma vez só
+
+/**
+ * O aparelho abre 3D? O teste cria um contexto WebGL e o libera na hora: o navegador
+ * só deixa poucos abertos (no iPhone, bem poucos) e, quando passa do limite, derruba o
+ * mais antigo, que era o do editor (a camisa sumia).
+ */
 function hasWebGL() {
+  if (webglSupport !== undefined) return webglSupport;
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    webglSupport = Boolean(gl);
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
-    return false;
+    webglSupport = false;
   }
+  return webglSupport;
 }
 
 /**
@@ -316,6 +327,20 @@ const Viewer = forwardRef(function Viewer(
   const [size, setSize] = useState(DEFAULT_SIZE);
   const rigRef = useRef(null);
   const captureRef = useRef(null);
+  // Se o navegador derrubar o 3D (falta de memória de vídeo, aba em segundo plano no
+  // celular...), o visualizador é recriado sozinho em vez de ficar vazio.
+  const [canvasKey, setCanvasKey] = useState(0);
+  const handleCreated = useCallback(({ gl }) => {
+    const element = gl.domElement;
+    element.addEventListener(
+      "webglcontextlost",
+      (event) => {
+        event.preventDefault();
+        setTimeout(() => setCanvasKey((key) => key + 1), 250);
+      },
+      { once: true },
+    );
+  }, []);
 
   useImperativeHandle(ref, () => ({
     zoomBy: (factor) => rigRef.current?.zoomBy(factor),
@@ -347,6 +372,8 @@ const Viewer = forwardRef(function Viewer(
 
       {webgl ? (
         <Canvas
+          key={canvasKey}
+          onCreated={handleCreated}
           className="viewer-canvas"
           frameloop="demand"
           dpr={[1, mobile ? 1.75 : 2]}

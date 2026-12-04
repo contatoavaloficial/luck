@@ -140,6 +140,25 @@ for (const table of ["shops", "shop_members", "shop_invites", "orders", "order_v
   const text = JSON.stringify(rows);
   check(`gráfica B não lê nada da A em ${table}`, Array.isArray(rows) && !text.includes(A.id) && !text.includes(oA.id), text.slice(0, 200));
 }
+// Toda tabela que a conta logada consegue ler (inclusive as que forem criadas depois):
+// nada da gráfica A pode aparecer para a gráfica B, nem para a equipe de outra gráfica.
+const readable = await admin(`
+  select distinct table_name from information_schema.role_table_grants
+  where table_schema = 'public' and grantee = 'authenticated' and privilege_type = 'SELECT'`);
+for (const { table_name: table } of readable) {
+  const rows = await as(U.b, `select * from public.${table}`);
+  const text = JSON.stringify(rows);
+  check(`[qualquer tabela] gráfica B não lê nada da A em ${table}`, Array.isArray(rows) && !text.includes(A.id) && !text.includes(oA.id) && !text.includes(U.a), text.slice(0, 200));
+}
+
+// Logo da gráfica (bucket "marcas")
+check("dona da A envia o próprio logo", !(await as(U.a, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${A.id}/logo.png`])).error);
+check("gráfica B não envia logo na pasta da A", denied(await as(U.b, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${A.id}/falso.png`])));
+check("equipe da A não troca o logo (só a dona)", denied(await as(U.aStaff, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${A.id}/equipe.png`])));
+check("gráfica B não apaga nem lista o logo da A", (await as(U.b, "delete from storage.objects where bucket_id = 'marcas' returning id")).length === 0
+  && (await as(U.b, "select name from storage.objects where bucket_id = 'marcas'")).length === 0);
+check("anônimo não envia logo", denied(await as(null, "insert into storage.objects (bucket_id, name) values ('marcas', $1)", [`${A.id}/x.png`])));
+
 check("gráfica B não lê a A nem filtrando pelo id", (await as(U.b, "select * from public.orders where shop_id = $1", [A.id])).length === 0
   && (await as(U.b, "select * from public.shops where id = $1", [A.id])).length === 0);
 check("gráfica B não vê medidas nem WhatsApp da A", !JSON.stringify(await as(U.b, "select * from public.shops")).includes("5511999990000")

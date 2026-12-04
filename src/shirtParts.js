@@ -19,15 +19,10 @@ import {
  *     { kind: "stitch", trim: bool }            -> costura (mantém a textura)
  */
 
-export const PART_ORDER = ["Frente", "Verso", "Manga esq.", "Manga dir."];
+// (ficam em config.js para quem não precisa carregar o three.js)
+import { PART_ORDER } from "./config.js";
 
-// Ângulo da câmera usado quando o usuário escolhe uma peça.
-export const PART_CAMERA = {
-  Frente: "front",
-  Verso: "back",
-  "Manga esq.": "left",
-  "Manga dir.": "right",
-};
+export { PART_CAMERA, PART_ORDER } from "./config.js";
 
 /*
  * Peças de produção: além de pintar o 3D, cada modelo informa a lista das suas

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
-import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
-import { Box3, MeshStandardMaterial, Vector3 } from "three";
+import { Box3, Mesh, MeshStandardMaterial, Vector3 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils";
 import { buildPartTexture, prepareShirtParts } from "./shirtParts.js";
 
 const BASE = import.meta.env.BASE_URL;
@@ -13,7 +13,9 @@ const BASE = import.meta.env.BASE_URL;
  */
 export function getModelSource(gender, style) {
   if (style === "lakers") {
-    return { url: `${BASE}models/lakers-short-sleeve.fbx`, format: "fbx" };
+    // Versão leve do modelo de basquete (o FBX original tinha 22 MB e 1,5 milhão de
+    // vértices, e travava o celular). Gerada por scripts/basquete-leve.html.
+    return { url: `${BASE}models/basquete.glb`, format: "gltf", regroup: true };
   }
   const folder = gender === "fem" ? "fem" : "masc";
   const file = { manga: "manga", polo: "polo", longa: "longa" }[style] || "manga";
@@ -61,7 +63,40 @@ function toFabricMaterial(material) {
   return fabric;
 }
 
-function loadModel({ url, format }) {
+/*
+ * O glTF guarda uma malha com vários materiais como várias malhas dentro de um grupo.
+ * A preparação das peças espera a malha única com "groups" (como no FBX original):
+ * aqui elas são juntadas de volta, na mesma ordem, e voltam a ser não indexadas.
+ */
+function regroupMeshes(scene) {
+  const groups = [];
+  scene.traverse((node) => {
+    if (!node.isMesh && node.children.length > 1 && node.children.every((child) => child.isMesh)) groups.push(node);
+  });
+  groups.forEach((group) => {
+    const parts = group.children;
+    const merged = mergeGeometries(parts.map((part) => part.geometry), true);
+    if (!merged) return;
+    const mesh = new Mesh(merged, parts.map((part) => part.material));
+    mesh.name = group.name;
+    mesh.position.copy(group.position);
+    mesh.quaternion.copy(group.quaternion);
+    mesh.scale.copy(group.scale);
+    parts.forEach((part) => part.geometry.dispose());
+    group.parent.add(mesh);
+    group.parent.remove(group);
+  });
+  scene.traverse((node) => {
+    if (node.isMesh && node.geometry.index) {
+      const flat = node.geometry.toNonIndexed();
+      node.geometry.dispose();
+      node.geometry = flat;
+    }
+  });
+  scene.updateMatrixWorld(true);
+}
+
+function loadModel({ url, regroup }) {
   if (modelCache.has(url)) {
     // Move para o fim: é o usado mais recentemente.
     const cached = modelCache.get(url);
@@ -71,16 +106,17 @@ function loadModel({ url, format }) {
   }
 
   const promise = new Promise((resolve, reject) => {
-    const loader = format === "fbx" ? new FBXLoader() : new GLTFLoader();
+    const loader = new GLTFLoader();
     loader.load(
       url,
       (loaded) => {
-        const scene = format === "fbx" ? loaded : loaded.scene;
+        const { scene } = loaded;
+        if (regroup) regroupMeshes(scene);
         scene.traverse((node) => {
           if (!node.isMesh) return;
           if (node.name.toLowerCase() === "plane") node.visible = false;
-          // O FBX vem com material antigo (Phong), que fica com cara de plástico:
-          // troca por material de tecido, mantendo as texturas originais.
+          // Material antigo (Phong) fica com cara de plástico: troca por material de
+          // tecido, mantendo as texturas originais.
           node.material = Array.isArray(node.material)
             ? node.material.map(toFabricMaterial)
             : toFabricMaterial(node.material);
@@ -106,6 +142,12 @@ function loadModel({ url, format }) {
           scene.position.copy(center).multiplyScalar(-scale);
           size.multiplyScalar(scale);
         }
+        // Dados que só serviram para montar "info": tirados da cena para que cada cópia
+        // (uma por visualizador aberto) seja leve de criar.
+        scene.traverse((node) => {
+          delete node.userData.pieces;
+          delete node.userData.originalColor;
+        });
         resolve({ scene, info: { ...info, size: size.toArray() } });
       },
       undefined,
@@ -128,6 +170,30 @@ function trimCache(keepUrl) {
   }
 }
 
+/*
+ * Cada visualizador (editor, prévia de um pedido, página do cliente...) recebe a SUA cópia
+ * do modelo. Um objeto 3D só pode estar numa cena por vez: quando dois visualizadores
+ * usavam o mesmo, abrir a prévia de um pedido "roubava" a camisa do editor, que sumia.
+ * A cópia divide a malha com o original (memória) mas tem materiais próprios (cores e artes).
+ */
+function instanceOf(template) {
+  const copy = template.clone(true);
+  copy.traverse((node) => {
+    if (!node.isMesh || !node.material) return;
+    node.material = Array.isArray(node.material)
+      ? node.material.map((material) => material.clone())
+      : node.material.clone();
+  });
+  return copy;
+}
+
+function disposeInstance(instance) {
+  instance.traverse((node) => {
+    if (!node.isMesh || !node.material) return;
+    (Array.isArray(node.material) ? node.material : [node.material]).forEach((material) => material.dispose());
+  });
+}
+
 export default function TShirtModel({
   gender = "masc",
   shirtStyle = "manga",
@@ -144,13 +210,15 @@ export default function TShirtModel({
 
   useEffect(() => {
     let active = true;
+    let instance = null;
     onLoadingChange?.(true);
 
     loadModel(getModelSource(gender, shirtStyle))
       .then(({ scene, info }) => {
         if (!active) return;
         trimCache(modelUrl);
-        setModel(scene);
+        instance = instanceOf(scene);
+        setModel(instance);
         onReady?.(info);
         onLoadingChange?.(false);
       })
@@ -162,6 +230,7 @@ export default function TShirtModel({
 
     return () => {
       active = false;
+      if (instance) disposeInstance(instance);
     };
     // Os avisos (onReady/onLoadingChange) não devem recarregar o modelo.
     // eslint-disable-next-line react-hooks/exhaustive-deps

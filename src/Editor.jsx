@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import BrandMark from "./Brand.jsx";
-import { PART_CAMERA } from "./shirtParts.js";
 import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
 import AdminNav from "./AdminNav.jsx";
@@ -17,6 +16,7 @@ import {
   GENDERS,
   LIGHTING_PRESETS,
   MIN_GOOD_RESOLUTION,
+  PART_CAMERA,
   PART_LABELS,
   STYLES,
   previewUrl,

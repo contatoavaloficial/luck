@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import Viewer from "./Viewer.jsx";
+import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import { loadRemoteArt } from "./artFiles.js";
 import { useViewControls } from "./hooks.js";
