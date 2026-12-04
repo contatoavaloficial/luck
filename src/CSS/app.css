@@ -2268,14 +2268,25 @@ button.preset:hover {
 
 /* ---------- Login do editor ---------- */
 
+/* Páginas de texto (assinar, entrar, bem-vindo): o PageScroll põe "doc-scroll" no <html>
+   e a página volta a rolar como um site comum. O editor continua sem rolagem do body. */
+html.doc-scroll,
+html.doc-scroll body,
+html.doc-scroll #root {
+  height: auto;
+  min-height: 100%;
+}
+
+html.doc-scroll body {
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+
 .login {
   display: grid;
   place-items: center;
-  /* o body não rola (o editor ocupa a tela toda): estas páginas rolam sozinhas */
-  height: 100%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  min-height: 100vh;
+  min-height: 100dvh;
   padding: 20px 16px max(20px, env(safe-area-inset-bottom));
 }
 

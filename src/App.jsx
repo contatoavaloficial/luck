@@ -25,6 +25,7 @@ import { buildApprovalLink, buildClientLink, buildCloudLink, normalizeMockup, pa
 import { loadRemoteArt } from "./artFiles.js";
 import { cloudReady, fetchMockup, publishMockup } from "./cloud.js";
 import { addVersion, createOrder, fileUrl, getOrder, logLink, modelLabel, newDraft, versionLabel, versionToMockup } from "./orders.js";
+import PageScroll from "./PageScroll.jsx";
 
 const slug = (text) =>
   (text || "mockup")
@@ -552,6 +553,7 @@ function ShopLoader({ shop, onLogout }) {
   if (state.status === "loading") {
     return (
       <main className="login" role="status" aria-label="Carregando">
+        <PageScroll />
         <span className="spinner spinner-lg" aria-hidden="true" />
       </main>
     );

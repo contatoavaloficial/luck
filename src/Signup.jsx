@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import BrandMark from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import { SUPABASE_KEY, SUPABASE_URL } from "./auth.js";
+import PageScroll from "./PageScroll.jsx";
 
 const money = (value) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Usados só se a lista do servidor não carregar (a fonte de verdade é a tabela public.plans).
@@ -188,6 +189,7 @@ export function SignupPage() {
 
   return (
     <main className="login signup">
+      <PageScroll />
       <form className="login-card signup-card" onSubmit={submit} noValidate>
         <Brand />
         <h1>Assine a {COMPANY.name}</h1>
@@ -302,6 +304,7 @@ export function SignupPage() {
 export function WelcomePage() {
   return (
     <main className="login">
+      <PageScroll />
       <div className="login-card">
         <Brand />
         <i className="fa-solid fa-circle-check login-icon welcome-icon" aria-hidden="true" />

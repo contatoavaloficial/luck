@@ -13,6 +13,7 @@ import {
   verifyLoginCode,
 } from "./auth.js";
 import Account, { BillingBanner, BillingBlocked } from "./Account.jsx";
+import PageScroll from "./PageScroll.jsx";
 
 function Brand() {
   return (
@@ -123,6 +124,7 @@ function LoginForm({ notice, onEnter }) {
 
   return (
     <main className="login">
+      <PageScroll />
       <form className="login-card" onSubmit={submit} noValidate>
         <Brand />
         <h1>Entrar na sua gráfica</h1>
@@ -228,6 +230,7 @@ function LoginForm({ notice, onEnter }) {
 export function Message({ icon, title, text, children }) {
   return (
     <main className="login">
+      <PageScroll />
       <div className="login-card">
         <i className={`fa-solid ${icon} login-icon`} aria-hidden="true" />
         <h1>{title}</h1>
@@ -335,6 +338,7 @@ export default function LoginGate({ children }) {
   if (state.status === "checking") {
     return (
       <main className="login" role="status" aria-label="Carregando">
+        <PageScroll />
         <span className="spinner spinner-lg" aria-hidden="true" />
       </main>
     );

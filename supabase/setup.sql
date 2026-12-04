@@ -180,6 +180,7 @@ create index if not exists order_deletions_pending on public.order_deletions (sh
 create or replace function public._version_is_immutable()
 returns trigger
 language plpgsql
+set search_path = public, pg_temp
 as $$
 begin
   if new.order_id is distinct from old.order_id
