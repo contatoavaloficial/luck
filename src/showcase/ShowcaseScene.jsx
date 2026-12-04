@@ -76,7 +76,7 @@ function makeKnitNormalMap() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(16, 16);
+  texture.repeat.set(44, 44);
   texture.anisotropy = 4;
   return texture;
 }
@@ -246,6 +246,7 @@ function Director({
     lastModel: null,
     time: 0,
     pointer: { x: 0, y: 0 },
+    look: new THREE.Vector3(),
   });
   const tmp = useMemo(
     () => ({
@@ -267,11 +268,13 @@ function Director({
   // (Re)começa a abertura.
   useEffect(() => {
     const s = state.current;
-    s.t = 0;
+    // Pulou no meio da abertura: a luz não apaga, a câmera só desliza até a pose final.
+    const skipped = mode === "quick" && s.phase === "intro" && s.t > 0.4;
+    s.t = skipped ? QUICK_LENGTH * 0.6 : 0;
     s.lastPhase = null;
     s.phase = mode === "intro" ? "intro" : mode === "quick" ? "quick" : "done";
-    s.fade = mode === "static" ? 1 : 0;
-    s.yaw = mode === "intro" ? 0.32 : 0;
+    s.fade = mode === "static" || skipped ? 1 : 0;
+    if (!skipped) s.yaw = mode === "intro" ? 0.32 : 0;
     inputRef.current.yawGoal = 0;
     liveRef.current.moving = true;
   }, [mode, introNonce, inputRef, liveRef]);
@@ -297,7 +300,7 @@ function Director({
         (Array.isArray(node.material) ? node.material : [node.material]).forEach((material) => {
           if (!material.isMeshStandardMaterial || /button/i.test(material.name)) return;
           material.normalMap = knitMap;
-          material.normalScale.set(0.2, 0.2);
+          material.normalScale.set(0.35, 0.35);
           material.roughness = 0.86;
           material.envMapIntensity = 1;
           material.needsUpdate = true;
@@ -370,9 +373,8 @@ function Director({
           onPhase("brand");
         }
       } else {
-        tmp.cam.copy(ambientCam);
         tmp.look.copy(ambientLook);
-        introYaw = 0;
+        introYaw = damp(s.yaw, 0, 4, dt);
       }
       const length = s.phase === "intro" ? INTRO_LENGTH : QUICK_LENGTH;
       if (t >= length) {
@@ -384,14 +386,15 @@ function Director({
       }
     }
 
-    if (s.phase === "done") {
+    if (s.phase === "done" || s.phase === "quick") {
       camera.position.lerp(ambientCam, 1 - Math.exp(-5 * dt));
-      tmp.look.copy(ambientLook);
+      s.look.lerp(ambientLook, 1 - Math.exp(-5 * dt));
     } else {
       camera.position.copy(tmp.cam);
+      s.look.copy(tmp.look);
     }
     camera.up.copy(UP);
-    camera.lookAt(tmp.look);
+    camera.lookAt(s.look);
 
     // ---------- Giro do modelo ----------
     if (introYaw !== null) s.yaw = introYaw;
@@ -408,7 +411,9 @@ function Director({
     const t = s.phase === "intro" ? s.t : INTRO_LENGTH;
     const quick = s.phase === "quick" ? smooth(0, QUICK_LENGTH, s.t) : 1;
     s.fade = damp(s.fade, 1, 3, dt);
-    const level = (s.phase === "intro" ? 1 : s.fade * quick) * (0.15 + 0.85 * s.swap);
+    // Enquanto a marca aparece (5,5–7 s) a camisa escurece um pouco para a logo ler bem.
+    const brandDim = s.phase === "intro" ? smooth(5.2, 5.8, t) - smooth(6.6, 7, t) : 0;
+    const level = (s.phase === "intro" ? 1 - brandDim * 0.7 : s.fade * quick) * (0.15 + 0.85 * s.swap);
 
     // 1) luz lateral na borda direita (cena 1)
     lights.side.current.intensity = level * (smooth(0.2, 1.6, t) * 0.9 - smooth(4, 6, t) * 0.35);
@@ -441,7 +446,8 @@ function Director({
       Math.abs(p.y - (follow ? pointerRef.current.y : 0)) < 0.001 &&
       Math.abs(1 - s.swap) < 0.002 &&
       Math.abs(1 - s.fade) < 0.002 &&
-      camera.position.distanceToSquared(ambientCam) < 1e-6;
+      camera.position.distanceToSquared(ambientCam) < 1e-6 &&
+      s.look.distanceToSquared(ambientLook) < 1e-6;
     liveRef.current.moving = !settled;
   });
 

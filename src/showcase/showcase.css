@@ -505,6 +505,7 @@
 .lx-overlay {
   position: absolute;
   inset: 0;
+  grid-area: stage; /* centraliza a marca sobre a camisa */
   z-index: 5;
   display: grid;
   place-items: center;
