@@ -68,19 +68,28 @@ export default async function handler(req, res) {
         externalReference: signup.id,
       },
     });
-    const subscription = await asaas("/subscriptions", {
-      method: "POST",
-      body: {
-        customer: customer.id,
-        billingType: "UNDEFINED", // a gráfica escolhe cartão, Pix ou boleto na página do Asaas
-        value: Number(signup.price),
-        nextDueDate: todayBrasilia(),
-        cycle: signup.cycle === "yearly" ? "YEARLY" : "MONTHLY",
-        description: `Aval ${signup.name} (${signup.cycle === "yearly" ? "anual" : "mensal"}) — ${text(body.shopName, 80)}`,
-        externalReference: signup.id,
-        ...(SITE_URL ? { callback: { successUrl: `${SITE_URL}/#/bem-vindo`, autoRedirect: true } } : {}),
-      },
-    });
+    const subscriptionBody = {
+      customer: customer.id,
+      billingType: "UNDEFINED", // a gráfica escolhe cartão, Pix ou boleto na página do Asaas
+      value: Number(signup.price),
+      nextDueDate: todayBrasilia(),
+      cycle: signup.cycle === "yearly" ? "YEARLY" : "MONTHLY",
+      description: `Aval ${signup.name} (${signup.cycle === "yearly" ? "anual" : "mensal"}) — ${text(body.shopName, 80)}`,
+      externalReference: signup.id,
+    };
+    let subscription;
+    try {
+      // Volta para #/bem-vindo depois de pagar. O Asaas só aceita se o domínio do site
+      // estiver cadastrado na conta; se recusar, cria sem o retorno automático.
+      subscription = await asaas("/subscriptions", {
+        method: "POST",
+        body: SITE_URL ? { ...subscriptionBody, callback: { successUrl: `${SITE_URL}/#/bem-vindo`, autoRedirect: true } } : subscriptionBody,
+      });
+    } catch (error) {
+      if (!SITE_URL || error.status !== 400) throw error;
+      console.warn("assinar: Asaas recusou o retorno automático, criando sem ele:", error.message);
+      subscription = await asaas("/subscriptions", { method: "POST", body: subscriptionBody });
+    }
     await rpc("signup_attach", { p_signup: signup.id, p_customer: customer.id, p_subscription: subscription.id });
     const payments = await asaas(`/subscriptions/${subscription.id}/payments`);
     const first = payments?.data?.[0];
