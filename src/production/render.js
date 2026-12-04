@@ -13,6 +13,8 @@ const INK = "#10131b";
 const GREY = "#5b6677";
 const LINE = "#c9d1dc";
 const BLUE = "#2878f0";
+const BRAND_GREEN = "#028d3e";
+const BRAND_FONT = '"Montserrat Variable", Montserrat, ' + FONT;
 
 export const cmToPx = (cm, dpi) => Math.max(1, Math.round((cm / INCH_CM) * dpi));
 const formatCm = (value) => String(Math.round(value * 10) / 10).replace(".", ",");
@@ -243,8 +245,8 @@ export function pieceThumb({ piece, art, color, measure, size = 240 }) {
 
 /* ------------------------------ Texto no canvas ------------------------------ */
 
-function text(ctx, value, x, y, { size = 30, weight = 400, color = INK, align = "left", spacing = 0 } = {}) {
-  ctx.font = `${weight} ${size}px ${FONT}`;
+function text(ctx, value, x, y, { size = 30, weight = 400, color = INK, align = "left", spacing = 0, font = FONT } = {}) {
+  ctx.font = `${weight} ${size}px ${font}`;
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
@@ -289,12 +291,29 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 function brand(ctx, x, y, size) {
-  ctx.fillStyle = BLUE;
+  // Selo da Aval: quadrado preto com o check verde, "aval" e o slogan com "Aprovou." em verde.
+  ctx.fillStyle = "#000";
   roundRect(ctx, x, y, size, size, size * 0.24);
   ctx.fill();
-  text(ctx, "L", x + size / 2, y + size * 0.72, { size: size * 0.62, weight: 800, color: "#fff", align: "center" });
-  text(ctx, COMPANY.name, x + size * 1.3, y + size * 0.5, { size: size * 0.52, weight: 800, spacing: size * 0.07 });
-  text(ctx, COMPANY.tagline, x + size * 1.3, y + size * 0.92, { size: size * 0.3, color: GREY });
+  ctx.save();
+  ctx.strokeStyle = BRAND_GREEN;
+  ctx.lineWidth = size * 0.15;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.24, y + size * 0.48);
+  ctx.lineTo(x + size * 0.43, y + size * 0.7);
+  ctx.lineTo(x + size * 0.78, y + size * 0.3);
+  ctx.stroke();
+  ctx.restore();
+  const tx = x + size * 1.3;
+  text(ctx, COMPANY.name.toLowerCase(), tx, y + size * 0.5, { size: size * 0.56, weight: 800, font: BRAND_FONT });
+  const first = "Mostrou. ";
+  const tagSize = size * 0.3;
+  text(ctx, first, tx, y + size * 0.92, { size: tagSize, weight: 500, color: INK, font: BRAND_FONT });
+  ctx.font = `500 ${tagSize}px ${BRAND_FONT}`;
+  const offset = ctx.measureText(first).width;
+  text(ctx, "Aprovou.", tx + offset, y + size * 0.92, { size: tagSize, weight: 700, color: BRAND_GREEN, font: BRAND_FONT });
 }
 
 /* -------------------------------- Mapa técnico -------------------------------- */

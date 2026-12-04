@@ -727,8 +727,7 @@ export default function Settings({ section, go, onLogout }) {
     <div className="app app-orders app-settings">
       <header className="topbar">
         <div className="brand" title={`${COMPANY.name} — ${COMPANY.tagline}`}>
-          <BrandMark />
-          <span className="brand-name">{COMPANY.name}</span>
+          <BrandMark height={24} />
         </div>
         <AdminNav current="settings" go={go} />
         <span className="topbar-shop" title="Gráfica desta conta">

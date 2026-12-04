@@ -868,8 +868,7 @@ export default function Editor({
     <>
       <header className="topbar">
         <div className="brand" title={`${COMPANY.name} — ${COMPANY.tagline}`}>
-          <BrandMark />
-          <span className="brand-name">{COMPANY.name}</span>
+          <BrandMark height={24} />
         </div>
         {go && <AdminNav current="editor" go={go} />}
         <input

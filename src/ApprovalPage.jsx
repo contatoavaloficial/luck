@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logoUrl } from "./shop.js";
+import BrandMark, { BrandTagline } from "./Brand.jsx";
 import MockupStage from "./MockupStage.jsx";
 import { usePresenting } from "./hooks.js";
 import Modal from "./Modal.jsx";
-import { COMPANY, isMobileDevice } from "./config.js";
+import { isMobileDevice } from "./config.js";
 import { kickDispatch } from "./notifications/api.js";
 import { clientDecide, clientView, formatDateTime, modelLabel, versionLabel, versionToMockup } from "./orders.js";
 
@@ -47,19 +48,28 @@ function Header({ shop, logo, preview }) {
   const logoSrc = logoUrl(logo);
   return (
     <header className="client-head">
-      <div className="brand">
-        {logoSrc ? (
-          <img className="brand-logo" src={logoSrc} alt="" />
-        ) : (
-          <span className="brand-mark" aria-hidden="true">
-            {shop ? shop.trim().slice(0, 1).toUpperCase() : "L"}
+      {shop || logoSrc ? (
+        <div className="brand">
+          {logoSrc ? (
+            <img className="brand-logo" src={logoSrc} alt="" />
+          ) : (
+            <span className="brand-mark" aria-hidden="true">
+              {(shop || "").trim().slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <span className="brand-text">
+            <span className="brand-shop">{shop}</span>
+            <span className="brand-tagline">Aprovação de arte</span>
           </span>
-        )}
-        <span className="brand-text">
-          <span className={shop ? "brand-shop" : "brand-name"}>{shop || COMPANY.name}</span>
-          <span className="brand-tagline">{shop ? "Aprovação de arte" : COMPANY.tagline}</span>
-        </span>
-      </div>
+        </div>
+      ) : (
+        <div className="brand">
+          <span className="brand-text">
+            <BrandMark height={30} />
+            <BrandTagline />
+          </span>
+        </div>
+      )}
       {preview && (
         <span className="preview-flag" title="Você está logado como gráfica: esta visita não entra no histórico do pedido.">
           <i className="fa-solid fa-eye" aria-hidden="true" /> Prévia da gráfica

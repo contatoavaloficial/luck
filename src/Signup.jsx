@@ -3,7 +3,7 @@
 // confirmado, a dona recebe por e-mail o código de acesso.
 
 import { useEffect, useState } from "react";
-import BrandMark from "./Brand.jsx";
+import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import { SUPABASE_KEY, SUPABASE_URL } from "./auth.js";
 import PageScroll from "./PageScroll.jsx";
@@ -41,10 +41,9 @@ function usePlans() {
 function Brand() {
   return (
     <a className="brand" href="#/">
-      <BrandMark />
       <span className="brand-text">
-        <span className="brand-name">{COMPANY.name}</span>
-        <span className="brand-tagline">{COMPANY.tagline}</span>
+        <BrandMark height={30} />
+        <BrandTagline />
       </span>
     </a>
   );

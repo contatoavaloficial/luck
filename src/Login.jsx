@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import BrandMark from "./Brand.jsx";
+import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import {
   callRpc,
@@ -18,10 +18,9 @@ import PageScroll from "./PageScroll.jsx";
 function Brand() {
   return (
     <div className="brand">
-      <BrandMark />
       <span className="brand-text">
-        <span className="brand-name">{COMPANY.name}</span>
-        <span className="brand-tagline">{COMPANY.tagline}</span>
+        <BrandMark height={30} />
+        <BrandTagline />
       </span>
     </div>
   );

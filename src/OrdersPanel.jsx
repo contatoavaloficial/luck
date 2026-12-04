@@ -314,8 +314,7 @@ export default function OrdersPanel({ shop, orderId, go, onLogout, onNewVersion 
     <div className="app app-orders">
       <header className="topbar">
         <div className="brand" title={`${COMPANY.name} — ${COMPANY.tagline}`}>
-          <BrandMark />
-          <span className="brand-name">{COMPANY.name}</span>
+          <BrandMark height={24} />
         </div>
         <AdminNav current="orders" go={go} />
         <span className="topbar-shop" title="Gráfica desta conta">
