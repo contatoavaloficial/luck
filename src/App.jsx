@@ -153,6 +153,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         colors: design.colors,
         bg: design.bg,
         lighting: design.lighting,
+        scene: design.scene,
         view: controls.view,
         spinning: openSpinning,
       };
@@ -430,6 +431,8 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
           partArts={arts}
           bg={design.bg}
           lighting={design.lighting}
+          scene={design.scene}
+          sceneActive={!hidden}
           view={controls.view}
           viewNonce={controls.viewNonce}
           spinning={controls.spinning && !hidden /* escondido atrás do painel, o 3D não gasta a placa de vídeo */}

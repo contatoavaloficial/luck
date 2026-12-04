@@ -8,6 +8,8 @@ import {
   DEFAULT_BG,
   DEFAULT_COLORS,
   DEFAULT_LIGHTING,
+  DEFAULT_SCENE,
+  ENVIRONMENTS,
   GENDERS,
   LEGACY_STYLES,
   LIGHTING_PRESETS,
@@ -83,7 +85,24 @@ export function normalizeMockup(raw = {}) {
         preset: pick(design.lighting?.preset, LIGHTING_PRESETS.map((l) => l.id), DEFAULT_LIGHTING.preset),
         intensity: clamp(design.lighting?.intensity, DEFAULT_LIGHTING.intensity, 0.4, 1.6),
       },
+      scene: normalizeScene(design.scene),
     },
+  };
+}
+
+/** Ambiente 3D: sem nada guardado (versões antigas) vira o fundo liso de sempre. */
+export function normalizeScene(raw) {
+  const scene = raw && typeof raw === "object" ? raw : {};
+  const d = DEFAULT_SCENE;
+  return {
+    env: pick(scene.env, ENVIRONMENTS.map((e) => e.id), d.env),
+    brightness: clamp(scene.brightness, d.brightness, 0.3, 1.6),
+    primary: hexColor(scene.primary),
+    secondary: hexColor(scene.secondary),
+    speed: clamp(scene.speed, d.speed, 0.2, 2),
+    blur: clamp(scene.blur, d.blur, 0, 1),
+    depth: clamp(scene.depth, d.depth, 0, 1),
+    animate: scene.animate === undefined ? d.animate : scene.animate === true || scene.animate === "1",
   };
 }
 
@@ -103,6 +122,17 @@ export function buildClientLink({ name, design, view, spinning }) {
   p.set("bgBlur", String(design.bg.blur));
   p.set("light", design.lighting.preset);
   p.set("li", String(design.lighting.intensity));
+  const scene = design.scene;
+  if (scene && scene.env && scene.env !== "liso") {
+    p.set("amb", scene.env);
+    if (scene.primary) p.set("ac1", scene.primary.replace("#", ""));
+    if (scene.secondary) p.set("ac2", scene.secondary.replace("#", ""));
+    p.set("abr", String(scene.brightness));
+    p.set("avel", String(scene.speed));
+    p.set("ades", String(scene.blur));
+    p.set("aprof", String(scene.depth));
+    p.set("aanim", scene.animate ? "1" : "0");
+  }
   return url.toString();
 }
 
@@ -138,6 +168,18 @@ export function parseClientLink() {
         colors,
         bg: { color: p.get("bgColor"), blur: p.has("bgBlur") ? p.get("bgBlur") : undefined },
         lighting: { preset: p.get("light"), intensity: p.has("li") ? p.get("li") : undefined },
+        scene: p.has("amb")
+          ? {
+              env: p.get("amb"),
+              primary: p.get("ac1"),
+              secondary: p.get("ac2"),
+              brightness: p.get("abr") ?? undefined,
+              speed: p.get("avel") ?? undefined,
+              blur: p.get("ades") ?? undefined,
+              depth: p.get("aprof") ?? undefined,
+              animate: p.has("aanim") ? p.get("aanim") : undefined,
+            }
+          : undefined,
       },
     }),
   };

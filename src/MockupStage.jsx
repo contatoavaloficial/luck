@@ -63,6 +63,7 @@ export default function MockupStage({ mockup, remoteArts, presenting = false, on
       partArts={arts}
       bg={design.bg}
       lighting={design.lighting}
+      scene={design.scene}
       view={controls.view}
       viewNonce={controls.viewNonce}
       spinning={controls.spinning}

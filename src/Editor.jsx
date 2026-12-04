@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { backdropThumb } from "./scene/backdrop.js";
 import BrandMark from "./Brand.jsx";
 import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
@@ -13,6 +14,8 @@ import {
   COLOR_PARTS,
   COLOR_PRESETS,
   COMPANY,
+  DEFAULT_SCENE,
+  ENVIRONMENTS,
   GENDERS,
   LIGHTING_PRESETS,
   MIN_GOOD_RESOLUTION,
@@ -20,6 +23,7 @@ import {
   PART_LABELS,
   STYLES,
   previewUrl,
+  resolveScene,
 } from "./config.js";
 
 const TABS = [
@@ -429,6 +433,145 @@ function ColorsSection({ design, partsInfo, actions }) {
 
 /* ------------------------------- VISUALIZAÇÃO ------------------------------- */
 
+/** Miniatura de um ambiente (pintada uma vez, na cor padrão dele). */
+function useEnvThumbs() {
+  return useMemo(() => {
+    const thumbs = {};
+    ENVIRONMENTS.forEach((env) => {
+      if (env.id === "liso") return;
+      try {
+        thumbs[env.id] = backdropThumb(env.id, { primary: env.primary, secondary: env.secondary });
+      } catch {
+        thumbs[env.id] = "";
+      }
+    });
+    return thumbs;
+  }, []);
+}
+
+function ColorField({ id, label, value, isDefault, onChange, onReset }) {
+  return (
+    <div className="ambient-color">
+      <label htmlFor={id}>{label}</label>
+      <span className="color-swatch" style={{ background: value }}>
+        <input id={id} type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+      </span>
+      {!isDefault && (
+        <button type="button" className="link-btn" onClick={onReset}>
+          Padrão
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** AMBIENTES: cenários 3D atrás da camisa, com luzes que se mexem devagar. */
+function AmbientSection({ design, actions }) {
+  const thumbs = useEnvThumbs();
+  const raw = { ...DEFAULT_SCENE, ...(design.scene || {}) };
+  const scene = resolveScene(raw);
+  const set = (patch) => actions.updateDesign({ scene: { ...raw, ...patch } });
+  const active = scene.env !== "liso";
+
+  return (
+    <Section
+      title="Ambientes"
+      hint="Cenários 3D com luz e profundidade. O cliente vê exatamente o que você escolher."
+    >
+      <div className="ambient-grid" role="group" aria-label="Ambiente">
+        {ENVIRONMENTS.map((env) => (
+          <button
+            key={env.id}
+            type="button"
+            aria-pressed={scene.env === env.id}
+            className={`ambient-card${scene.env === env.id ? " is-active" : ""}`}
+            // Trocar de ambiente volta às cores de luz padrão dele.
+            onClick={() => set({ env: env.id, primary: null, secondary: null })}
+            title={env.hint}
+          >
+            <span
+              className={`ambient-thumb${env.id === "liso" ? " is-plain" : ""}`}
+              style={
+                env.id === "liso"
+                  ? { background: design.bg.color }
+                  : { backgroundImage: thumbs[env.id] ? `url(${thumbs[env.id]})` : undefined }
+              }
+            >
+              <i className="fa-solid fa-shirt" aria-hidden="true" />
+            </span>
+            <span className="ambient-name">{env.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {active && (
+        <div className="ambient-controls">
+          <div className="ambient-colors">
+            <ColorField
+              id="amb-primary"
+              label="Luz principal"
+              value={scene.primary}
+              isDefault={!raw.primary}
+              onChange={(primary) => set({ primary })}
+              onReset={() => set({ primary: null })}
+            />
+            <ColorField
+              id="amb-secondary"
+              label="Luz secundária"
+              value={scene.secondary}
+              isDefault={!raw.secondary}
+              onChange={(secondary) => set({ secondary })}
+              onReset={() => set({ secondary: null })}
+            />
+          </div>
+          <Slider
+            id="amb-brightness"
+            label="Brilho do ambiente"
+            min={0.3}
+            max={1.6}
+            value={scene.brightness}
+            onChange={(brightness) => set({ brightness })}
+          />
+          <Slider
+            id="amb-blur"
+            label="Desfoque do fundo"
+            min={0}
+            max={1}
+            value={scene.blur}
+            onChange={(blur) => set({ blur })}
+          />
+          <Slider
+            id="amb-depth"
+            label="Profundidade"
+            min={0}
+            max={1}
+            value={scene.depth}
+            onChange={(depth) => set({ depth })}
+          />
+          <Slider
+            id="amb-speed"
+            label="Velocidade das animações"
+            min={0.2}
+            max={2}
+            value={scene.speed}
+            disabled={!scene.animate}
+            onChange={(speed) => set({ speed })}
+          />
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={scene.animate}
+              onChange={(event) => set({ animate: event.target.checked })}
+            />
+            <span className="switch-track" aria-hidden="true" />
+            <span>Luzes em movimento</span>
+          </label>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function ViewSection({ design, controls, presenting, onPresent, actions }) {
   const { bg, lighting } = design;
   return (
@@ -463,6 +606,8 @@ function ViewSection({ design, controls, presenting, onPresent, actions }) {
         </div>
       </Section>
 
+      <AmbientSection design={design} actions={actions} />
+
       <Section title="Iluminação">
         <div className="segmented" role="group" aria-label="Tipo de iluminação">
           {LIGHTING_PRESETS.map(({ id, label }) => (
@@ -487,6 +632,7 @@ function ViewSection({ design, controls, presenting, onPresent, actions }) {
         />
       </Section>
 
+      {(design.scene?.env || "liso") === "liso" && (
       <Section title="Fundo">
         <div className="swatches" role="group" aria-label="Cor do fundo">
           {BG_SWATCHES.map((swatch) => (
@@ -518,6 +664,7 @@ function ViewSection({ design, controls, presenting, onPresent, actions }) {
           onChange={(blur) => actions.updateDesign({ bg: { ...bg, blur } })}
         />
       </Section>
+      )}
 
       <Section title="Apresentação">
         <div className="btn-row">
