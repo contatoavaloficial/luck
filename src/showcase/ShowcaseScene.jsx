@@ -206,16 +206,24 @@ function Environment({ envRef }) {
 /* Diretor: câmera, luzes, giro e interação, tudo num único useFrame     */
 /* ------------------------------------------------------------------ */
 
-// Espaço livre no palco (px): embaixo, a barra de controles; em cima, o nome do modelo.
+// Dentro da área livre (px): embaixo, a barra de controles; em cima, o nome do modelo.
 const TOOLS_SPACE = 92;
 const TITLE_SPACE = 64;
+const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 };
 
-function fitDistance(size, aspect, usable = 1) {
+/**
+ * Distância para a camisa caber inteira numa área livre (freeW x freeH) de uma tela
+ * (width x height). A imagem ocupa a tela toda; a camisa fica centralizada na área livre.
+ */
+function fitDistance(size, width, height, freeW, freeH) {
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-  const halfH = ((size[1] / 2) * 1.14) / usable;
+  const aspect = width / Math.max(1, height);
+  const halfH = (size[1] / 2) * 1.12;
   const depth = Math.max(size[0], size[2]);
-  const halfW = (Math.max(size[0], size[2] * 0.8) / 2) * 1.14;
-  return Math.max(halfH / tan, halfW / (tan * aspect)) + depth / 2;
+  const halfW = (Math.max(size[0], size[2] * 0.8) / 2) * 1.12;
+  const fy = Math.max(0.2, freeH / Math.max(1, height));
+  const fx = Math.max(0.2, freeW / Math.max(1, width));
+  return Math.max(halfH / (tan * fy), halfW / (tan * aspect * fx)) + depth / 2;
 }
 
 function Director({
@@ -232,6 +240,8 @@ function Director({
   modelRef,
   knitMap,
   readyRef,
+  insetsRef,
+  framedRef,
   onPhase,
 }) {
   const { camera, size: viewport } = useThree();
@@ -247,6 +257,11 @@ function Director({
     time: 0,
     pointer: { x: 0, y: 0 },
     look: new THREE.Vector3(),
+    ins: { left: 0, top: 0, right: 0, bottom: 0, k: 0, tools: TOOLS_SPACE },
+    shiftX: NaN,
+    shiftY: NaN,
+    vw: 0,
+    vh: 0,
   });
   const tmp = useMemo(
     () => ({
@@ -258,12 +273,7 @@ function Director({
     [],
   );
 
-  // Centraliza a camisa na área livre entre o nome do modelo e a barra de controles.
-  useEffect(() => {
-    const { width, height } = viewport;
-    camera.setViewOffset(width, height, 0, (TOOLS_SPACE - TITLE_SPACE) / 2, width, height);
-    return () => camera.clearViewOffset();
-  }, [camera, viewport]);
+  useEffect(() => () => camera.clearViewOffset(), [camera]);
 
   // (Re)começa a abertura.
   useEffect(() => {
@@ -285,9 +295,30 @@ function Director({
     const dt = Math.min(rawDelta, 0.05);
     s.time += dt;
 
-    const aspect = viewport.width / Math.max(1, viewport.height);
-    const usable = Math.max(0.5, (viewport.height - TOOLS_SPACE - TITLE_SPACE) / Math.max(1, viewport.height));
-    const fit = fitDistance(size, aspect, usable);
+    // Área livre: tela inteira na abertura; depois, o espaço entre os painéis de vidro.
+    // A troca é suave: a câmera "abre espaço" enquanto os painéis entram.
+    const { width, height } = viewport;
+    const goalIns = framedRef.current ? insetsRef.current : NO_INSETS;
+    const ins = s.ins;
+    const rate = 2.6;
+    ins.left = damp(ins.left, goalIns.left, rate, dt);
+    ins.right = damp(ins.right, goalIns.right, rate, dt);
+    ins.top = damp(ins.top, goalIns.top, rate, dt);
+    ins.bottom = damp(ins.bottom, goalIns.bottom, rate, dt);
+    ins.k = damp(ins.k, framedRef.current ? 1 : 0, rate, dt);
+    ins.tools = damp(ins.tools ?? TOOLS_SPACE, goalIns.tools ?? TOOLS_SPACE, rate, dt);
+    const freeW = Math.max(80, width - ins.left - ins.right);
+    const freeH = Math.max(80, height - ins.top - ins.bottom - (ins.tools + TITLE_SPACE) * ins.k);
+    const fit = fitDistance(size, width, height, freeW, freeH);
+    const shiftX = ins.left + freeW / 2 - width / 2;
+    const shiftY = ins.top + TITLE_SPACE * ins.k + freeH / 2 - height / 2;
+    if (Math.abs(shiftX - s.shiftX) > 0.05 || Math.abs(shiftY - s.shiftY) > 0.05 || width !== s.vw || height !== s.vh) {
+      s.shiftX = shiftX;
+      s.shiftY = shiftY;
+      s.vw = width;
+      s.vh = height;
+      camera.setViewOffset(width, height, -shiftX, -shiftY, width, height);
+    }
     const halfH = size[1] / 2;
     const frontZ = size[2] * 0.36;
 
@@ -446,6 +477,8 @@ function Director({
       Math.abs(p.y - (follow ? pointerRef.current.y : 0)) < 0.001 &&
       Math.abs(1 - s.swap) < 0.002 &&
       Math.abs(1 - s.fade) < 0.002 &&
+      Math.abs(ins.left - goalIns.left) + Math.abs(ins.right - goalIns.right) + Math.abs(ins.top - goalIns.top) + Math.abs(ins.bottom - goalIns.bottom) + Math.abs(ins.tools - (goalIns.tools ?? TOOLS_SPACE)) < 0.2 &&
+      Math.abs(ins.k - (framedRef.current ? 1 : 0)) < 0.002 &&
       camera.position.distanceToSquared(ambientCam) < 1e-6 &&
       s.look.distanceToSquared(ambientLook) < 1e-6;
     liveRef.current.moving = !settled;
@@ -458,13 +491,56 @@ function Director({
 /* Componente principal                                                */
 /* ------------------------------------------------------------------ */
 
-const DEMO_COLORS = {
-  Frente: "#f1f1ee",
-  Verso: "#f1f1ee",
-  "Manga esq.": "#f1f1ee",
-  "Manga dir.": "#f1f1ee",
-  trim: "#141414",
-};
+/**
+ * Cores da demonstração. Só o tecido muda: o TShirtModel já separa, em cada GLB,
+ * as malhas de tecido (frente, costas, mangas), a gola/punhos ("trim"), as costuras
+ * e a arte do peito. Gola e acabamentos mantêm a cor própria do modelo.
+ */
+const DEMO_TRIM = "#141414";
+function demoColors(color) {
+  return {
+    Frente: color,
+    Verso: color,
+    "Manga esq.": color,
+    "Manga dir.": color,
+    trim: DEMO_TRIM,
+  };
+}
+
+/** Transição curta entre duas cores (sem reiniciar nada na cena). */
+function useColorTransition(target, instant) {
+  const [shown, setShown] = useState(target);
+  const shownRef = useRef(target);
+  useEffect(() => {
+    if (instant || shownRef.current === target) {
+      shownRef.current = target;
+      setShown(target);
+      return undefined;
+    }
+    const from = new THREE.Color(shownRef.current);
+    const to = new THREE.Color(target);
+    const mix = new THREE.Color();
+    const duration = 320;
+    const start = performance.now();
+    let last = 0;
+    let frame = 0;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      // ~25 passos por segundo bastam: cada passo repinta a textura do peito.
+      if (t === 1 || now - last > 38) {
+        last = now;
+        const eased = 1 - Math.pow(1 - t, 3);
+        const value = t === 1 ? target : `#${mix.copy(from).lerp(to, eased).getHexString()}`;
+        shownRef.current = value;
+        setShown(value);
+      }
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, instant]);
+  return shown;
+}
 
 /**
  * model         { gender, style, ... } da vitrine (só leitura)
@@ -475,7 +551,7 @@ const DEMO_COLORS = {
  * onLoading     (carregando, erro)
  */
 const ShowcaseScene = forwardRef(function ShowcaseScene(
-  { model, mode, introNonce, motion, quality, coarse, onPhase, onLoading, logoSrc },
+  { model, color = "#f1f1ee", mode, introNonce, motion, quality, coarse, framed, frameRef, heroRef, onPhase, onLoading, logoSrc },
   ref,
 ) {
   const wrapRef = useRef(null);
@@ -503,6 +579,51 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
   const floorMap = useMemo(() => makeFloorTexture(), []);
   const stripeMap = useMemo(() => makeStripeTexture(), []);
   const chestArt = useChestArt(logoSrc);
+  const shownColor = useColorTransition(color, motion?.ambient === false);
+  const colors = useMemo(() => demoColors(shownColor), [shownColor]);
+  const insetsRef = useRef({ ...NO_INSETS });
+  const framedRef = useRef(Boolean(framed));
+  useEffect(() => {
+    framedRef.current = Boolean(framed);
+    liveRef.current.moving = true;
+  }, [framed]);
+  useEffect(() => {
+    liveRef.current.moving = true;
+  }, [shownColor]);
+
+  // Área livre para a camisa = o retângulo .lx-frame (definido no CSS para cada tela).
+  useEffect(() => {
+    const measure = () => {
+      const frame = frameRef?.current;
+      const wrap = wrapRef.current;
+      if (!frame || !wrap) return;
+      const f = frame.getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      // Espaço embaixo para a paleta de cores + controles (medido, muda por tela).
+      const controls = frame.querySelector(".lx-palette") || frame.querySelector(".lx-tools");
+      const tools = controls ? Math.max(0, f.bottom - controls.getBoundingClientRect().top + 8) : TOOLS_SPACE;
+      insetsRef.current = {
+        left: Math.max(0, f.left - w.left),
+        top: Math.max(0, f.top - w.top),
+        right: Math.max(0, w.right - f.right),
+        bottom: Math.max(0, w.bottom - f.bottom),
+        tools,
+      };
+      liveRef.current.moving = true;
+    };
+    measure();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (observer && frameRef?.current) {
+      observer.observe(frameRef.current);
+      frameRef.current.querySelectorAll(".lx-palette, .lx-tools").forEach((el) => observer.observe(el));
+    }
+    if (observer && wrapRef.current) observer.observe(wrapRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [frameRef]);
   const partArts = useMemo(() => (chestArt ? { Frente: chestArt } : {}), [chestArt]);
 
   useEffect(
@@ -545,16 +666,18 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
     [onLoading],
   );
 
-  // Visível na tela? Fora dela (rolou até o formulário no celular) o 3D para.
+  // Visível? No celular a camisa fica fixa atrás e o conteúdo rola por cima: quando a
+  // área da camisa (heroRef) sai da tela, o 3D para. Sem heroRef visível, conta como visível.
   useEffect(() => {
-    const element = wrapRef.current;
+    const element = heroRef?.current || wrapRef.current;
     if (!element || typeof IntersectionObserver === "undefined") return undefined;
     const observer = new IntersectionObserver(([entry]) => {
-      liveRef.current.visible = entry.isIntersecting;
+      liveRef.current.visible = entry.isIntersecting || entry.target.offsetHeight === 0;
+      liveRef.current.moving = true;
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [heroRef]);
 
   // Mouse: a camisa acompanha de leve (só com mouse, não no toque).
   useEffect(() => {
@@ -700,6 +823,8 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
           modelRef={modelRef}
           knitMap={knitMap}
           readyRef={readyRef}
+          insetsRef={insetsRef}
+          framedRef={framedRef}
           onPhase={onPhase}
         />
 
@@ -720,7 +845,7 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
             <TShirtModel
               gender={shown.gender}
               shirtStyle={shown.style}
-              colors={DEMO_COLORS}
+              colors={colors}
               partArts={partArts}
               textureSize={quality.textureSize}
               onReady={handleReady}

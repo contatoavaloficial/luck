@@ -1,0 +1,297 @@
+/* =====================================================================
+   Vidro fosco (glassmorphism) das telas de acesso da Aval:
+   entrar, cadastro (#/assinar), boas-vindas, recuperação de senha, mensagens
+   ("conta ainda não liberada", "assinatura bloqueada") e o modal "Minha conta".
+   Só visual: nenhuma regra de login, cadastro ou segurança muda aqui.
+   Tudo fica preso a .login (as telas de acesso) e ao modal da conta.
+   ===================================================================== */
+
+:root {
+  --glass-bg: rgba(18, 18, 18, 0.5);
+  --glass-bg-strong: rgba(14, 14, 14, 0.72);
+  --glass-line: rgba(255, 255, 255, 0.1);
+  --glass-line-strong: rgba(255, 255, 255, 0.18);
+  --glass-blur: 22px;
+  --glass-shadow: 0 30px 70px -32px rgba(0, 0, 0, 0.95), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --glass-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Fundo das telas de acesso (sem a camisa 3D): brilhos suaves para o vidro ter profundidade. */
+.login:not(.login-showcase) {
+  position: relative;
+  isolation: isolate;
+}
+
+.login:not(.login-showcase)::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 50% 45% at 15% 85%, rgba(2, 141, 62, 0.16), transparent 70%),
+    radial-gradient(ellipse 45% 40% at 88% 12%, rgba(255, 255, 255, 0.06), transparent 70%),
+    radial-gradient(ellipse 30% 30% at 70% 70%, rgba(2, 141, 62, 0.06), transparent 70%),
+    #000;
+  pointer-events: none;
+}
+
+/* ---------- Painel de vidro ---------- */
+
+.login .login-card,
+.lx-glass,
+.modal:has(.account-section) {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--glass-line);
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015) 42%), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Reflexo fino na borda: mais claro em cima à esquerda, um toque de verde embaixo à direita. */
+.login .login-card::before,
+.lx-glass::before,
+.modal:has(.account-section)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.03) 38%, rgba(255, 255, 255, 0.02) 62%, rgba(2, 141, 62, 0.4));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* Entrada suave dos painéis. */
+.login .login-card {
+  animation: glass-in 700ms var(--glass-ease) both;
+}
+
+/* Sem suporte a desfoque (navegadores antigos): vidro mais opaco, para continuar legível. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .login .login-card,
+  .lx-glass,
+  .modal:has(.account-section) {
+    background: var(--glass-bg-strong);
+  }
+}
+
+/* ---------- Campos de vidro ---------- */
+
+.login .login-card input[type="text"],
+.login .login-card input[type="email"],
+.login .login-card input[type="password"],
+.modal:has(.account-section) input[type="text"],
+.modal:has(.account-section) input[type="email"],
+.modal:has(.account-section) input[type="password"] {
+  min-height: 46px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: border-color 180ms ease, box-shadow 200ms ease, background-color 180ms ease;
+}
+
+.login .login-card input:hover:not(:disabled),
+.modal:has(.account-section) input:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.login .login-card input:focus,
+.modal:has(.account-section) input:focus {
+  border-color: rgba(2, 141, 62, 0.9);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 3px rgba(2, 141, 62, 0.22), inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.login .login-card input:disabled {
+  opacity: 0.6;
+}
+
+/* ---------- Seletor (código/senha, mensal/anual) ---------- */
+
+.login .segmented {
+  border-color: var(--glass-line);
+  border-radius: 13px;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.login .segmented button {
+  border-radius: 9px;
+  transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease;
+}
+
+.login .segmented button.is-active {
+  box-shadow: 0 6px 18px -8px rgba(2, 141, 62, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* ---------- Botões ---------- */
+
+.login .btn,
+.modal:has(.account-section) .btn {
+  border-radius: 12px;
+  transition: transform 160ms var(--glass-ease), box-shadow 220ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.login .btn:not(.btn-primary),
+.modal:has(.account-section) .btn:not(.btn-primary) {
+  border-color: var(--glass-line-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.login .btn:not(.btn-primary):not(:disabled):hover,
+.modal:has(.account-section) .btn:not(.btn-primary):not(:disabled):hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.login .btn-primary {
+  position: relative;
+  min-height: 48px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #03a149, var(--green));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 26px -14px rgba(2, 141, 62, 0.9);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.login .btn-primary:not(:disabled):hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 14px 32px -12px rgba(2, 141, 62, 0.95);
+  transform: translateY(-1px);
+}
+
+.login .btn-primary:not(:disabled):active,
+.login .btn:not(:disabled):active {
+  transform: translateY(0) scale(0.99);
+}
+
+/* Reflexo que passa pelo botão principal ao passar o mouse. */
+.login .btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -40%;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  transform: skewX(-18deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.login .btn-primary:not(:disabled):hover::after {
+  animation: glass-shine 900ms var(--glass-ease);
+}
+
+.login .btn-primary:disabled {
+  background: rgba(2, 141, 62, 0.35);
+  box-shadow: none;
+}
+
+/* ---------- Avisos e cartões internos ---------- */
+
+.login .notice,
+.modal:has(.account-section) .notice {
+  border-color: var(--glass-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.login .notice-error {
+  border-color: rgba(229, 72, 77, 0.45);
+  background: rgba(229, 72, 77, 0.08);
+}
+
+.login .plan-card {
+  border-color: var(--glass-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.login .plan-card:hover {
+  border-color: var(--glass-line-strong);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.login .plan-card.is-active {
+  border-color: rgba(2, 141, 62, 0.8);
+  background: linear-gradient(160deg, rgba(2, 141, 62, 0.16), rgba(255, 255, 255, 0.03));
+  box-shadow: 0 12px 30px -20px rgba(2, 141, 62, 0.8);
+}
+
+.login .terms {
+  border-color: var(--glass-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.login .login-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 24px;
+}
+
+.login .welcome-icon {
+  color: var(--green);
+}
+
+/* Modal "Minha conta" (senha nova): fundo desfocado atrás do vidro. */
+.modal-backdrop:has(.account-section) {
+  background: rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.modal:has(.account-section) {
+  --glass-bg: rgba(16, 16, 16, 0.66);
+}
+
+.modal:has(.account-section) .modal-head,
+.modal:has(.account-section) .modal-foot {
+  border-color: var(--glass-line);
+  background: transparent;
+}
+
+@keyframes glass-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes glass-shine {
+  0% {
+    left: -40%;
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    left: 120%;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login .login-card,
+  .login .btn-primary::after {
+    animation: none !important;
+  }
+}

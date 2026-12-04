@@ -13,6 +13,7 @@ import {
 } from "./auth.js";
 import Account, { BillingBanner, BillingBlocked } from "./Account.jsx";
 import PageScroll from "./PageScroll.jsx";
+import "./CSS/auth-glass.css";
 import LoginExperience from "./showcase/LoginExperience.jsx";
 
 function ErrorNotice({ text }) {

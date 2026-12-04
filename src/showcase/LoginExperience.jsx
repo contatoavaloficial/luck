@@ -14,7 +14,32 @@ import "./showcase.css";
 const ShowcaseScene = lazy(() => import("./ShowcaseScene.jsx"));
 
 const BASE = import.meta.env.BASE_URL || "/";
-const LOGO_ON_SHIRT = `${BASE}brand/aval-logo-preto.png`;
+// Logo de demonstração no peito: letras pretas em camisa clara, brancas em camisa escura.
+const LOGO_ON_LIGHT = `${BASE}brand/aval-logo-preto.png`;
+const LOGO_ON_DARK = `${BASE}brand/aval-logo-branco.png`;
+
+// Cores da demonstração (o visitante também pode escolher qualquer outra).
+const DEMO_COLORS = [
+  { id: "branco", label: "Branco", hex: "#f1f1ee" },
+  { id: "preto", label: "Preto", hex: "#161616" },
+  { id: "cinza", label: "Cinza", hex: "#8b8e93" },
+  { id: "vermelho", label: "Vermelho", hex: "#c8102e" },
+  { id: "azul", label: "Azul", hex: "#1f56c8" },
+  { id: "marinho", label: "Azul-marinho", hex: "#15203b" },
+  { id: "verde", label: "Verde", hex: "#028d3e" },
+  { id: "amarelo", label: "Amarelo", hex: "#f2c230" },
+  { id: "laranja", label: "Laranja", hex: "#ee6a1f" },
+  { id: "rosa", label: "Rosa", hex: "#e86ba3" },
+  { id: "roxo", label: "Roxo", hex: "#6b3fa8" },
+];
+
+function isDark(hex) {
+  const value = parseInt(hex.slice(1), 16);
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 110;
+}
 // Só guarda "já viu a apresentação" (nada pessoal) para não repetir os 7 s a cada visita.
 const SEEN_KEY = "aval:apresentacao-vista";
 const BRAND_AT = 5500;
@@ -147,6 +172,11 @@ export default function LoginExperience({ children }) {
   const [activeView, setActiveView] = useState(null);
   const sceneRef = useRef(null);
   const panelRef = useRef(null);
+  const frameRef = useRef(null);
+  const heroRef = useRef(null);
+  // Cor da demonstração: estado local desta tela (não é salva em lugar nenhum).
+  const [color, setColor] = useState(DEMO_COLORS[0].hex);
+  const colorName = DEMO_COLORS.find((item) => item.hex === color)?.label || "Cor personalizada";
   const [formOffscreen, setFormOffscreen] = useState(false);
   const startedRef = useRef(false);
   const selected = findShowcaseModel(selectedId);
@@ -259,26 +289,8 @@ export default function LoginExperience({ children }) {
 
   return (
     <div className={`lx ${STAGE_CLASS[stage]}`} data-mode={mode}>
-      <header className="lx-brand">
-        <span className="lx-logo">
-          <BrandMark height={coarse ? 30 : 36} />
-        </span>
-        <BrandTagline className="lx-tagline" />
-      </header>
-
-      {/* Tocar no formulário durante a apresentação já mostra a tela de login. */}
-      <section ref={panelRef} className="lx-panel" onFocusCapture={skip} onPointerDownCapture={skip}>
-        <div className="lx-intro-copy">
-          <p className="lx-kicker">Mockups 3D e aprovação de artes</p>
-          <p className="lx-lead">
-            Mostre a camisa em 3D, envie o link e receba a aprovação do cliente, tudo num lugar só.
-          </p>
-          <Benefits animate={stage === "ready" && !reduced} />
-        </div>
-        {children}
-      </section>
-
-      <section className="lx-stage" aria-label="Vitrine de mockups 3D da Aval" aria-busy={loading}>
+      {/* Palco em tela cheia: a camisa ocupa a tela toda, os painéis de vidro flutuam por cima. */}
+      <section className="lx-stage" aria-label="Demonstração 3D da Aval" aria-busy={loading}>
         <div className="lx-stage-glow" aria-hidden="true" />
         {show3D ? (
           <SceneBoundary
@@ -293,12 +305,16 @@ export default function LoginExperience({ children }) {
               <ShowcaseScene
                 ref={sceneRef}
                 model={selected}
+                color={color}
                 mode={mode}
                 introNonce={introNonce}
                 motion={motion}
                 quality={quality}
                 coarse={coarse}
-                logoSrc={LOGO_ON_SHIRT}
+                framed={stage === "ready"}
+                frameRef={frameRef}
+                heroRef={heroRef}
+                logoSrc={isDark(color) ? LOGO_ON_DARK : LOGO_ON_LIGHT}
                 onPhase={handlePhase}
                 onLoading={handleLoading}
               />
@@ -307,13 +323,20 @@ export default function LoginExperience({ children }) {
         ) : (
           still
         )}
+      </section>
 
+      {/* Área livre da camisa (definida no CSS de cada tela): nome do modelo e controles. */}
+      <div ref={frameRef} className="lx-frame">
         <div className="lx-stage-info" aria-live="polite">
-          <span className="lx-stage-label">Modelo em destaque</span>
+          <span className="lx-demo-badge">
+            <span className="lx-demo-dot" aria-hidden="true" /> Demonstração gratuita · sem login
+          </span>
           <strong key={selected.id} className="lx-stage-name">
             {selected.name}
           </strong>
-          <span className="lx-stage-detail">{selected.detail}</span>
+          <span className="lx-stage-detail">
+            {selected.detail} · {colorName}
+          </span>
           {(loading || loadError) && (
             <span className={`lx-loading ${loadError ? "is-error" : ""}`} role="status">
               {loadError ? (
@@ -328,7 +351,38 @@ export default function LoginExperience({ children }) {
         </div>
 
         {show3D && (
-          <div className="lx-tools" role="toolbar" aria-label="Controles da vitrine">
+          <div className="lx-palette" role="radiogroup" aria-labelledby="lx-palette-title">
+            <p id="lx-palette-title" className="lx-palette-title">
+              Escolha a cor da camiseta
+            </p>
+            <div className="lx-colors">
+              {DEMO_COLORS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={color === item.hex}
+                  aria-label={item.label}
+                  title={item.label}
+                  className={`lx-swatch ${color === item.hex ? "is-active" : ""}`}
+                  style={{ "--swatch": item.hex }}
+                  onClick={() => setColor(item.hex)}
+                />
+              ))}
+              <label
+                className={`lx-swatch lx-swatch-custom ${DEMO_COLORS.some((item) => item.hex === color) ? "" : "is-active"}`}
+                title="Escolher outra cor"
+                style={{ "--swatch": color }}
+              >
+                <i className="fa-solid fa-eye-dropper" aria-hidden="true" />
+                <input type="color" aria-label="Escolher outra cor" value={color} onChange={(event) => setColor(event.target.value)} />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {show3D && (
+          <div className="lx-tools lx-glass" role="toolbar" aria-label="Controles da demonstração">
             {VIEWS.map((view) => (
               <button
                 key={view.id}
@@ -364,37 +418,64 @@ export default function LoginExperience({ children }) {
             )}
           </div>
         )}
-        {show3D && !coarse && <p className="lx-hint">Arraste para girar · role para aproximar</p>}
-        {show3D && coarse && <p className="lx-hint">Arraste para os lados para girar</p>}
-      </section>
+        {show3D && <p className="lx-hint">{coarse ? "Arraste para os lados para girar" : "Arraste para girar · role para aproximar"}</p>}
+      </div>
 
-      <aside className="lx-catalog" aria-labelledby="lx-catalog-title">
-        <h2 id="lx-catalog-title">Explore nossos modelos 3D</h2>
-        <ul className="lx-models">
-          {SHOWCASE_MODELS.map((model) => {
-            const active = model.id === selectedId;
-            return (
-              <li key={model.id}>
-                <button
-                  type="button"
-                  className={`lx-model ${active ? "is-active" : ""}`}
-                  aria-pressed={active}
-                  onClick={() => choose(model)}
-                >
-                  <span className="lx-model-thumb">
-                    <img src={model.thumb} alt="" loading="lazy" decoding="async" width="240" height="240" />
-                    {active && loading && <span className="lx-model-spinner" aria-hidden="true" />}
-                  </span>
-                  <span className="lx-model-text">
-                    <span className="lx-model-name">{model.name}</span>
-                    <span className="lx-model-detail">{model.detail}</span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
+      <div className="lx-layer">
+        <header className="lx-brand">
+          <span className="lx-logo">
+            <BrandMark height={coarse ? 30 : 36} />
+          </span>
+          <BrandTagline className="lx-tagline" />
+        </header>
+
+        {/* Celular: espaço da camisa (ela fica fixa atrás; o conteúdo rola por cima). */}
+        <div ref={heroRef} className="lx-hero" aria-hidden="true" />
+
+        {/* Tocar no formulário durante a apresentação já mostra a tela de login. */}
+        <section ref={panelRef} className="lx-panel" onFocusCapture={skip} onPointerDownCapture={skip}>
+          <div className="lx-intro-copy">
+            <h2 className="lx-headline">Experimente o AVAL antes de começar.</h2>
+            <p className="lx-lead">
+              Gire a camisa, troque o modelo e a cor. É assim que seu cliente vai ver a arte dele, antes de aprovar.
+            </p>
+            <Benefits animate={stage === "ready" && !reduced} />
+            <a className="lx-cta" href="#/assinar">
+              Começar agora <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+            </a>
+          </div>
+          {children}
+        </section>
+
+        <aside className="lx-catalog lx-glass" aria-labelledby="lx-catalog-title">
+          <h2 id="lx-catalog-title">Explore nossos modelos 3D</h2>
+          <ul className="lx-models" aria-labelledby="lx-catalog-title">
+            {SHOWCASE_MODELS.map((model) => {
+              const active = model.id === selectedId;
+              return (
+                <li key={model.id}>
+                  <button
+                    type="button"
+                    className={`lx-model ${active ? "is-active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => choose(model)}
+                  >
+                    <span className="lx-model-thumb">
+                      <img src={model.thumb} alt="" loading="lazy" decoding="async" width="240" height="240" />
+                      {active && loading && <span className="lx-model-spinner" aria-hidden="true" />}
+                    </span>
+                    <span className="lx-model-text">
+                      <span className="lx-model-name">{model.name}</span>
+                      <span className="lx-model-detail">{model.detail}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+        </aside>
+      </div>
 
       {stage === "ready" && formOffscreen && (
         <button type="button" className="lx-jump" onClick={goToForm}>

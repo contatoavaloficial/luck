@@ -156,3 +156,49 @@ Responsividade
 - Medir FPS e memória num celular real (o teste daqui usa GPU por software, que não mede GPU).
 - A regata de basquete tem 4,2 MB: vale gerar uma versão mais leve só para a vitrine.
 - Se trocarem um modelo em `public/models/`, refazer a miniatura com `scripts/vitrine-miniaturas.cjs`.
+
+---
+
+# Atualização 2 (04/12/2026): demonstração antes do login, vidro e tela cheia
+
+## Funcionalidades solicitadas
+1. **Demonstração pública antes do login/cadastro**: camiseta 3D com troca de cor em tempo real, giro e ângulos; selo "Demonstração gratuita · sem login"; chamada "Experimente o AVAL antes de começar." com botão "Começar agora" (vai para `#/assinar`).
+2. **Paleta de cores** centralizada logo abaixo da camiseta, acima dos controles: título "ESCOLHA A COR DA CAMISETA", 11 cores (Branco, Preto, Cinza, Vermelho, Azul, Azul-marinho, Verde, Amarelo, Laranja, Rosa, Roxo) + seletor de cor livre.
+3. **Glassmorphism** em login, cadastro (`#/assinar`), recuperação de senha e modal da conta: vidro escuro translúcido, desfoque, bordas finas com reflexo, sombras suaves, animação de entrada, campos e botões de vidro, verde #028D3E discreto. Só visual.
+4. **Abertura sempre em tela cheia**: o 3D ocupa 100% da largura e altura; a camisa nunca é cortada e é enquadrada no espaço livre de cada tela.
+
+## O que já existia
+- Vitrine 3D (round 1) com seleção de modelo, giro, ângulos, zoom e abertura de 7 s.
+- `TShirtModel.jsx` já separa, em cada GLB, as malhas de tecido (frente, costas, mangas), gola/punhos (`trim`), costuras e a área de arte. A paleta usa essa separação: **não foi alterado**.
+
+## O que mudou
+| Arquivo | Mudança |
+| --- | --- |
+| `src/showcase/LoginExperience.jsx` | Estado local `color` (não salvo), paleta abaixo da camisa, selo de demonstração, chamada "Experimente o AVAL", logo do peito clara/escura conforme a cor. |
+| `src/showcase/ShowcaseScene.jsx` | Canvas em tela cheia; enquadramento por `setViewOffset` no espaço livre medido do CSS (`.lx-frame`, paleta e controles); cor aplicada só ao tecido, gola/acabamentos mantêm a cor própria; transição de cor de 320 ms sem tocar em câmera, giro ou abertura. |
+| `src/showcase/showcase.css` | Layout reescrito em camadas: 3D fixo atrás, painéis de vidro na frente; regras para notebook baixo, tablet e celular. No celular a camisa fica no topo e rola com a página. |
+| `src/CSS/auth-glass.css` (novo) | Visual de vidro das telas de autenticação. Importado em `Login.jsx` e `Signup.jsx` (1 linha cada). |
+
+Regras de autenticação, cadastro, recuperação de senha, permissões, banco, APIs e a página de aprovação do cliente **não foram alterados**.
+
+## Como a cor é aplicada
+- Uma única instância do modelo por vez (a mesma do round 1); a troca de cor só muda `material.color` dos materiais de tecido já clonados da instância: nenhum material ou modelo novo é criado.
+- A arte do peito (logo de demonstração) é a textura de arte do `TShirtModel`, refeita só quando a cor muda (a anterior é liberada da GPU).
+- Gola, punhos e acabamentos (`trim`) ficam sempre na cor própria (#141414). Costuras seguem a peça a que pertencem.
+- Funciona com os 7 modelos (cada GLB é classificado ao carregar; regata de basquete e polos incluídos).
+
+## Testes (Playwright + Chromium, renderização por software) — 43/43 passaram
+- Abertura em tela cheia: canvas = viewport (1440×900, posição 0,0).
+- Selo de demonstração visível; chamada e botão "Começar agora" → `#/assinar`.
+- As 11 cores trocam a camiseta sem login; seletor livre funciona; trocar cor não reinicia a abertura.
+- Nada é gravado: nenhuma requisição POST/PATCH/PUT/DELETE; localStorage só com `aval:apresentacao-vista`.
+- Login por código, senha errada, "Esqueci minha senha", link "Assine agora" continuam funcionando; cadastro com vidro e campos intactos.
+- Modelos baixados sob demanda, cache sem novo download, sem erros no console.
+- Sem rolagem horizontal em 1920, 1366, 1024, 768, 390 e 320 px; botão de entrar com 48 px.
+- Pular/Esc, menos movimento e sem WebGL continuam funcionando.
+- Página do cliente (`?p=` ×2, `?view=client` ×2): capturas iguais às de antes (0 pixels diferentes acima do limiar).
+- Capturas revisadas: desktop (branco, preto, polo amarela, regata roxa, polo feminina laranja), notebook 1280×680, tablet 1024×768, iPhone 13.
+
+## O que falta
+- Medir FPS num celular real (o ambiente de teste não tem GPU).
+- Arquivo `basquete.glb` mais leve (4,2 MB) para a vitrine.

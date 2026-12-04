@@ -7,6 +7,7 @@ import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import { SUPABASE_KEY, SUPABASE_URL } from "./auth.js";
 import PageScroll from "./PageScroll.jsx";
+import "./CSS/auth-glass.css";
 
 const money = (value) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Usados só se a lista do servidor não carregar (a fonte de verdade é a tabela public.plans).
