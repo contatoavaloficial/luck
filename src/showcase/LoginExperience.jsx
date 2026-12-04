@@ -177,6 +177,8 @@ export default function LoginExperience({ children }) {
   // Cor da demonstração: estado local desta tela (não é salva em lugar nenhum).
   const [color, setColor] = useState(DEMO_COLORS[0].hex);
   const colorName = DEMO_COLORS.find((item) => item.hex === color)?.label || "Cor personalizada";
+  // Iluminação inteligente (fundo e luz se adaptam à cor). Só desta tela, não é salva.
+  const [smartLight, setSmartLight] = useState(true);
   const [formOffscreen, setFormOffscreen] = useState(false);
   const startedRef = useRef(false);
   const selected = findShowcaseModel(selectedId);
@@ -306,6 +308,7 @@ export default function LoginExperience({ children }) {
                 ref={sceneRef}
                 model={selected}
                 color={color}
+                smart={smartLight}
                 mode={mode}
                 introNonce={introNonce}
                 motion={motion}
@@ -327,6 +330,22 @@ export default function LoginExperience({ children }) {
 
       {/* Área livre da camisa (definida no CSS de cada tela): nome do modelo e controles. */}
       <div ref={frameRef} className="lx-frame">
+        {show3D && (
+          <button
+            type="button"
+            className={`lx-smart ${smartLight ? "is-on" : ""}`}
+            role="switch"
+            aria-checked={smartLight}
+            aria-label="Iluminação inteligente"
+            title="Iluminação inteligente: o fundo e a luz se ajustam à cor da camiseta"
+            onClick={() => setSmartLight((value) => !value)}
+          >
+            <span className="lx-smart-track" aria-hidden="true">
+              <span className="lx-smart-knob" />
+            </span>
+            <span className="lx-smart-label">Iluminação inteligente</span>
+          </button>
+        )}
         <div className="lx-stage-info" aria-live="polite">
           <span className="lx-demo-badge">
             <span className="lx-demo-dot" aria-hidden="true" /> Demonstração gratuita · sem login

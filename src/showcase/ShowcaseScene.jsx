@@ -209,6 +209,8 @@ function Environment({ envRef }) {
 // Dentro da área livre (px): embaixo, a barra de controles; em cima, o nome do modelo.
 const TOOLS_SPACE = 92;
 const TITLE_SPACE = 64;
+const GREEN_COLOR = new THREE.Color(GREEN);
+const WHITE_COLOR = new THREE.Color("#f4f6fa");
 const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 };
 
 /**
@@ -242,6 +244,8 @@ function Director({
   readyRef,
   insetsRef,
   framedRef,
+  toneRef,
+  studioRef,
   onPhase,
 }) {
   const { camera, size: viewport } = useThree();
@@ -258,6 +262,8 @@ function Director({
     pointer: { x: 0, y: 0 },
     look: new THREE.Vector3(),
     ins: { left: 0, top: 0, right: 0, bottom: 0, k: 0, tools: TOOLS_SPACE },
+    st: { ...STUDIO_OFF },
+    halo: [NaN, NaN, NaN],
     shiftX: NaN,
     shiftY: NaN,
     vw: 0,
@@ -318,6 +324,20 @@ function Director({
       s.vw = width;
       s.vh = height;
       camera.setViewOffset(width, height, -shiftX, -shiftY, width, height);
+    }
+    // Halo do estúdio acompanha a região da camisa (centro do espaço livre).
+    const studioEl = studioRef?.current;
+    if (studioEl) {
+      const hx = width / 2 + shiftX;
+      const hy = height / 2 + shiftY;
+      const hs = Math.min(freeW * 0.9, freeH * 0.78);
+      const h = s.halo;
+      if (Math.abs(hx - h[0]) > 0.5 || Math.abs(hy - h[1]) > 0.5 || Math.abs(hs - h[2]) > 0.5) {
+        s.halo = [hx, hy, hs];
+        studioEl.style.setProperty("--st-x", `${hx.toFixed(1)}px`);
+        studioEl.style.setProperty("--st-y", `${hy.toFixed(1)}px`);
+        studioEl.style.setProperty("--st-size", `${hs.toFixed(1)}px`);
+      }
     }
     const halfH = size[1] / 2;
     const frontZ = size[2] * 0.36;
@@ -455,15 +475,34 @@ function Director({
     strip.target.position.set(THREE.MathUtils.lerp(1.8, -1.8, sweep), 0.2, 0);
     strip.target.updateMatrixWorld();
     strip.intensity = level * Math.sin(Math.PI * clamp01((t - 1.4) / 2.2)) * 70;
-    // verde discreto nas bordas (contraluz)
+    // Estúdio (iluminação inteligente): metas suaves conforme a cor da camiseta.
+    const goal = toneRef?.current || STUDIO_OFF;
+    const st = s.st;
+    let stMoving = false;
+    for (const key in st) {
+      const next = damp(st[key], goal[key], 3, dt);
+      if (Math.abs(next - goal[key]) > 0.002) stMoving = true;
+      st[key] = next;
+    }
+    s.stMoving = stMoving;
+    const studio = level * smooth(3.4, 6, t);
+    const drift = motion.ambient ? Math.sin(s.time * 0.21) : 0;
+    // verde discreto nas bordas (contraluz); em peça escura vira quase branco para recortar a silhueta
     const green = level * (smooth(1.8, 3.4, t) * 1.1 - smooth(4.5, 6.5, t) * 0.35);
-    lights.rimL.current.intensity = green * 2.6;
-    lights.rimR.current.intensity = green * 1.8;
+    const rimGreen = green * (0.35 + 0.65 * st.green) + studio * st.rimWhite * 0.9;
+    lights.rimL.current.intensity = rimGreen * 2.6;
+    lights.rimR.current.intensity = rimGreen * 1.8;
+    lights.rimL.current.color.copy(GREEN_COLOR).lerp(WHITE_COLOR, st.rimWhite);
+    lights.rimR.current.color.copy(GREEN_COLOR).lerp(WHITE_COLOR, st.rimWhite);
     // 3) luz principal e preenchimento acendem na revelação (cena 3)
-    lights.key.current.intensity = level * smooth(3.2, 5.6, t) * 1.7;
-    lights.fill.current.intensity = level * smooth(3.4, 5.8, t) * 0.38;
-    lights.top.current.intensity = level * smooth(3.4, 6, t) * 0.9;
-    if (envRef.current) envRef.current.environmentIntensity = level * (0.015 + smooth(3.2, 6, t) * 0.38);
+    lights.key.current.intensity = level * smooth(3.2, 5.6, t) * st.key;
+    lights.fill.current.intensity = level * smooth(3.4, 5.8, t) * st.fill;
+    lights.top.current.intensity = level * smooth(3.4, 6, t) * st.top;
+    // softbox de cima (luz descendo sobre a peça) e contraluz traseiro branco, com leve deriva
+    lights.soft.current.intensity = studio * st.soft;
+    lights.back.current.intensity = studio * st.back;
+    lights.back.current.position.set(drift * 0.8, 2.6, -5);
+    if (envRef.current) envRef.current.environmentIntensity = level * (0.015 + smooth(3.2, 6, t) * st.env);
     lights.floor.current.opacity = level * smooth(3.6, 6, t);
 
     // Pede mais quadros? Para quando nada mais se mexe (economiza bateria).
@@ -477,6 +516,7 @@ function Director({
       Math.abs(p.y - (follow ? pointerRef.current.y : 0)) < 0.001 &&
       Math.abs(1 - s.swap) < 0.002 &&
       Math.abs(1 - s.fade) < 0.002 &&
+      !s.stMoving &&
       Math.abs(ins.left - goalIns.left) + Math.abs(ins.right - goalIns.right) + Math.abs(ins.top - goalIns.top) + Math.abs(ins.bottom - goalIns.bottom) + Math.abs(ins.tools - (goalIns.tools ?? TOOLS_SPACE)) < 0.2 &&
       Math.abs(ins.k - (framedRef.current ? 1 : 0)) < 0.002 &&
       camera.position.distanceToSquared(ambientCam) < 1e-6 &&
@@ -490,6 +530,48 @@ function Director({
 /* ------------------------------------------------------------------ */
 /* Componente principal                                                */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Estúdio adaptativo: a partir da cor da camiseta decide o fundo (CSS, atrás do 3D)
+ * e a intensidade das luzes neutras. A luz que toca a peça é sempre branca/neutra,
+ * para não alterar a cor real; a cor só aparece, bem de leve, no ambiente.
+ */
+const STUDIO_OFF = { env: 0.38, key: 1.7, fill: 0.38, top: 0.9, soft: 0, back: 0, rimWhite: 0, green: 1 };
+function studioTone(hex) {
+  const c = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  const dark = THREE.MathUtils.clamp((0.34 - hsl.l) / 0.24, 0, 1);
+  const light = THREE.MathUtils.clamp((hsl.l - 0.62) / 0.26, 0, 1);
+  const mid = 1 - Math.max(dark, light);
+  const mixc = (a, b, k) => `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}`;
+  // Fundo: grafite fosco; mais claro atrás de peça escura, mais fundo atrás de peça clara.
+  let top = mixc("#1d1e21", "#34363b", dark);
+  top = mixc(top, "#111113", light);
+  let bottom = mixc("#0b0b0c", "#17181b", dark);
+  bottom = mixc(bottom, "#050505", light);
+  // Toque de ambiente: mesmo matiz, bem dessaturado e escuro (nunca a cor da peça).
+  const tint = new THREE.Color().setHSL(hsl.h, Math.min(0.35, hsl.s * 0.4), 0.2, THREE.SRGBColorSpace);
+  return {
+    css: {
+      "--st-top": top,
+      "--st-bottom": bottom,
+      "--st-halo": dark > 0.5 ? "rgba(235, 238, 242, 0.24)" : light > 0.5 ? "rgba(190, 192, 196, 0.13)" : "rgba(220, 222, 226, 0.15)",
+      "--st-tint": `rgba(${Math.round(tint.r * 255)}, ${Math.round(tint.g * 255)}, ${Math.round(tint.b * 255)}, ${(0.5 * mid * hsl.s).toFixed(3)})`,
+      "--st-beam": (0.1 + dark * 0.1 - light * 0.03).toFixed(3),
+    },
+    light: {
+      env: 0.38 + dark * 0.22 - light * 0.08,
+      key: 1.7 + dark * 0.45 - light * 0.25,
+      fill: 0.38 + dark * 0.35,
+      top: 0.9 + dark * 0.6,
+      soft: 1.0 + dark * 0.55 - light * 0.35,
+      back: 0.7 + dark * 1.9 + light * 0.2,
+      rimWhite: dark * 0.65,
+      green: 1 - dark * 0.35,
+    },
+  };
+}
 
 /**
  * Cores da demonstração. Só o tecido muda: o TShirtModel já separa, em cada GLB,
@@ -551,7 +633,7 @@ function useColorTransition(target, instant) {
  * onLoading     (carregando, erro)
  */
 const ShowcaseScene = forwardRef(function ShowcaseScene(
-  { model, color = "#f1f1ee", mode, introNonce, motion, quality, coarse, framed, frameRef, heroRef, onPhase, onLoading, logoSrc },
+  { model, color = "#f1f1ee", smart = true, mode, introNonce, motion, quality, coarse, framed, frameRef, heroRef, onPhase, onLoading, logoSrc },
   ref,
 ) {
   const wrapRef = useRef(null);
@@ -573,6 +655,8 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
     key: useRef(),
     fill: useRef(),
     top: useRef(),
+    soft: useRef(),
+    back: useRef(),
     floor: useRef(),
   };
   const knitMap = useMemo(() => makeKnitNormalMap(), []);
@@ -587,9 +671,20 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
     framedRef.current = Boolean(framed);
     liveRef.current.moving = true;
   }, [framed]);
+  // Estúdio adaptativo: fundo (variáveis CSS) + metas das luzes. Desligado = luz padrão.
+  const studioRef = useRef(null);
+  const toneRef = useRef(null);
   useEffect(() => {
+    const el = studioRef.current;
+    if (!smart) {
+      toneRef.current = null;
+    } else {
+      const tone = studioTone(shownColor);
+      toneRef.current = tone.light;
+      if (el) Object.entries(tone.css).forEach(([name, value]) => el.style.setProperty(name, value));
+    }
     liveRef.current.moving = true;
-  }, [shownColor]);
+  }, [shownColor, smart]);
 
   // Área livre para a camisa = o retângulo .lx-frame (definido no CSS para cada tela).
   useEffect(() => {
@@ -791,6 +886,12 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
 
   return (
     <div ref={wrapRef} className="sc-canvas-wrap">
+      {/* Fundo de estúdio (só CSS, atrás do 3D): grafite fosco, softbox, halo e contraluz. */}
+      <div ref={studioRef} className={`sc-studio ${smart ? "is-on" : ""}`} aria-hidden="true">
+        <span className="sc-studio-beam" />
+        <span className="sc-studio-halo" />
+        <span className="sc-studio-tint" />
+      </div>
       <Canvas
         key={canvasKey}
         className="sc-canvas"
@@ -825,6 +926,8 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
           readyRef={readyRef}
           insetsRef={insetsRef}
           framedRef={framedRef}
+          toneRef={toneRef}
+          studioRef={studioRef}
           onPhase={onPhase}
         />
 
@@ -839,6 +942,9 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
         <directionalLight ref={lights.key} position={[3, 4.5, 5.5]} intensity={0} color="#fff8f0" />
         <directionalLight ref={lights.fill} position={[-5.5, 1.2, 3.5]} intensity={0} color="#e8eef8" />
         <directionalLight ref={lights.top} position={[-1.5, 5, -4.5]} intensity={0} />
+        {/* iluminação inteligente: softbox de cima e contraluz traseiro, ambos brancos */}
+        <directionalLight ref={lights.soft} position={[0.4, 7, 1.6]} intensity={0} color="#ffffff" />
+        <directionalLight ref={lights.back} position={[0, 2.6, -5]} intensity={0} color="#f2f5fa" />
 
         <group ref={pivotRef}>
           <group ref={modelRef}>

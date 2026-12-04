@@ -202,3 +202,25 @@ Regras de autenticação, cadastro, recuperação de senha, permissões, banco, 
 ## O que falta
 - Medir FPS num celular real (o ambiente de teste não tem GPU).
 - Arquivo `basquete.glb` mais leve (4,2 MB) para a vitrine.
+
+---
+
+# Atualização 3 (04/12/2026): iluminação de estúdio e fundo adaptativo
+
+**Pedido:** camisetas escuras sumiam no fundo preto. Agora a vitrine tem um estúdio 3D que se adapta à cor escolhida, mantendo o visual escuro da Aval.
+
+## Como funciona
+- `studioTone(cor)` em `ShowcaseScene.jsx` calcula, a partir da luminosidade e da saturação da cor:
+  - **fundo** (CSS, atrás do canvas transparente): grafite fosco com gradiente vertical, softbox descendo de cima, halo difuso atrás da peça e um toque bem dessaturado do matiz nos cantos. Peça preta → grafite mais claro + halo mais forte; peça branca → fundo mais escuro + halo cinza suave; coloridas → grafite neutro.
+  - **luzes** (só brancas/neutras na peça, para não alterar a cor real): luz principal, preenchimento, recorte de cima, ambiente (PMREM já existente) e duas novas: softbox superior e contraluz traseiro. Em peça escura o contraluz verde vira quase branco para recortar a silhueta.
+- O halo segue o centro da camisa na tela (mesmo cálculo do enquadramento), via variáveis CSS `--st-x/--st-y/--st-size`.
+- Transição: a cor já muda em 320 ms; as luzes são amortecidas e as cores do fundo usam `@property` com transição de 0,7 s. Câmera, giro e abertura não são tocados.
+- Movimento sutil: halo "respira" (9 s) e o softbox desliza devagar (22 s), só com `opacity`/`transform`; desligados com "reduzir movimento". O contraluz 3D deriva levemente só enquanto a cena já está animando.
+- Interruptor discreto **"Iluminação inteligente"** no canto superior direito do palco (ligado por padrão; não é salvo). Desligado = fundo e luzes exatamente como antes.
+- Custo: 2 luzes direcionais a mais, nenhuma sombra nova, nenhuma instância extra do GLB; o fundo é CSS (sem custo de GPU no WebGL).
+
+## Testes
+- Preta, branca, cinza, vermelha, azul e verde com o giro parado na frente: todas visíveis; preta com silhueta, gola e mangas legíveis (comparada com o modo desligado, onde quase some).
+- Preta na polo, regata e manga longa feminina: visíveis.
+- Celular (iPhone 13): preta e branca.
+- Fluxos (43/43) e página do cliente (4 capturas, 0 pixels diferentes) repetidos sem falhas.
