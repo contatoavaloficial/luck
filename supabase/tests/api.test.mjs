@@ -47,6 +47,7 @@ globalThis.fetch = async (input, options = {}) => {
     if (globalThis.semPix) return reply(400, { errors: [{ description: "Nenhuma chave Pix cadastrada" }] });
     return reply(200, { success: true, encodedImage: "iVBORw0KGgo=", payload: "00020101pix-copia-e-cola", expirationDate: "2026-12-06 23:59:59" });
   }
+  if (url.endsWith("/v3/payments/pay_0_e99kwaolewb3b2")) return reply(200, { id: "pay_0_e99kwaolewb3b2", status: "PENDING" });
   if (url.endsWith("/v3/payments/pay_9")) return reply(200, { id: "pay_9", status: globalThis.pixPago ? "RECEIVED" : "PENDING", billingType: "PIX" });
   if (url.includes("/auth/v1/otp")) return reply(200, {});
   return reply(404, {});
@@ -112,6 +113,7 @@ check("situação de cobrança alheia é recusada", (await status("pay_8", ok.bo
 globalThis.pixPago = true;
 check("situação da cobrança: Pix pago", (await status("pay_9", ok.body.payment.token)).body.status === "paid");
 globalThis.pixPago = false;
+check("id de cobrança real do Asaas (pay_0_xxx) é aceito", (await status("pay_0_e99kwaolewb3b2", "x")).status === 404 && (await call(pagamento, { method: "GET", query: `/api/pagamento?id=pay_0_e99kwaolewb3b2&t=${(await import("../../api/_lib.js")).paymentToken("pay_0_e99kwaolewb3b2")}` })).body.status === "pending");
 check("recarregar a página traz o Pix de novo", (await status("pay_9", ok.body.payment.token, "&pix=1")).body.pix?.payload === "00020101pix-copia-e-cola");
 globalThis.semPix = true;
 globalThis.subId = "sub_np";

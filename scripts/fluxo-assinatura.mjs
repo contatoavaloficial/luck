@@ -52,7 +52,7 @@ globalThis.fetch = async (input, options = {}) => {
   if (path === "/customers" && method === "POST") return json(200, { id: `cus_${++asaas.n}` });
   if (path === "/subscriptions" && method === "POST") {
     const id = `sub_${++asaas.n}`;
-    const pay = { id: `pay_${asaas.n}`, subscription: id, status: "PENDING", value: body.value, dueDate: body.nextDueDate, billingType: "UNDEFINED", invoiceUrl: `${SITE}/fatura-asaas` };
+    const pay = { id: `pay_0_${asaas.n}ab`, subscription: id, status: "PENDING", value: body.value, dueDate: body.nextDueDate, billingType: "UNDEFINED", invoiceUrl: `${SITE}/fatura-asaas` };
     asaas.subscriptions.set(id, { ...body, id });
     asaas.payments.set(pay.id, pay);
     return json(200, { id });

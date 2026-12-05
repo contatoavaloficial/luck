@@ -13,7 +13,7 @@ export default async function handler(req, res) {
   const url = new URL(req.url, "http://local");
   const id = String(url.searchParams.get("id") || "");
   const token = String(url.searchParams.get("t") || "");
-  if (!/^pay_[A-Za-z0-9]{1,40}$/.test(id) || !sameSecret(token, paymentToken(id))) {
+  if (!/^pay_[A-Za-z0-9_-]{1,60}$/.test(id) || !sameSecret(token, paymentToken(id))) {
     return sendJson(res, 404, { error: "Cobrança não encontrada." });
   }
   try {
