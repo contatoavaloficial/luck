@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Modal from "./Modal.jsx";
 import { COMPANY } from "./config.js";
-import { callRpc, changePassword, sessionEmail } from "./auth.js";
+import { SUPABASE_KEY, SUPABASE_URL, callRpc, changePassword, getToken, sessionEmail } from "./auth.js";
 import { Message } from "./Login.jsx";
 
 const STATUS = {
@@ -52,9 +52,204 @@ function PayButton({ billing, label = "Pagar agora" }) {
   );
 }
 
+const money = (value) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Pede ao servidor para mudar de plano ou cancelar (api/conta.js). */
+async function manageSubscription(body) {
+  const token = await getToken();
+  let response;
+  try {
+    response = await fetch("/api/conta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Sem conexão. Confira a internet e tente de novo.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Não foi possível agora. Tente de novo.");
+  return data;
+}
+
+function usePlanList() {
+  const [plans, setPlans] = useState(null);
+  useEffect(() => {
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/list_plans`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+      body: "{}",
+    })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((data) => setPlans(Array.isArray(data) ? data : []))
+      .catch(() => setPlans([]));
+  }, []);
+  return plans;
+}
+
+/** Janela "Mudar de plano": escolhe plano e ciclo; o valor novo vale a partir da próxima cobrança. */
+function ChangePlanModal({ billing, onClose, onDone }) {
+  const plans = usePlanList();
+  const [cycle, setCycle] = useState(billing.cycle === "yearly" ? "yearly" : "monthly");
+  const [choice, setChoice] = useState(billing.plan);
+  const [state, setState] = useState({ status: "idle" });
+  const busy = state.status === "busy";
+  const list = (plans || []).filter((plan) => cycle === "monthly" || plan.price_yearly);
+  const picked = list.find((plan) => plan.id === choice);
+  const unchanged = choice === billing.plan && cycle === billing.cycle;
+  const price = picked ? (cycle === "yearly" ? picked.price_yearly : picked.price) : null;
+
+  async function confirm(event) {
+    event?.preventDefault();
+    if (!picked || unchanged || busy) return;
+    setState({ status: "busy" });
+    try {
+      await manageSubscription({ action: "change", plan: picked.id, cycle });
+      onDone(`Pronto! Agora você está no plano ${picked.name}. O novo valor vale a partir da próxima cobrança.`);
+    } catch (error) {
+      setState({ status: "error", message: error.message });
+    }
+  }
+
+  return (
+    <Modal
+      title="Mudar de plano"
+      onClose={onClose}
+      onSubmit={confirm}
+      busy={busy}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Voltar
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || unchanged || !picked}>
+            {busy ? "Trocando…" : "Confirmar troca"}
+          </button>
+        </>
+      }
+    >
+      <div className="account-section plan-modal">
+        <div className="segmented" role="radiogroup" aria-label="Forma de cobrança">
+          <button type="button" role="radio" aria-checked={cycle === "monthly"} className={cycle === "monthly" ? "is-active" : ""} onClick={() => setCycle("monthly")}>
+            Mensal
+          </button>
+          <button type="button" role="radio" aria-checked={cycle === "yearly"} className={cycle === "yearly" ? "is-active" : ""} onClick={() => setCycle("yearly")}>
+            Anual (2 meses grátis)
+          </button>
+        </div>
+        {plans === null && <p className="muted">Carregando os planos…</p>}
+        <div className="plan-list" role="radiogroup" aria-label="Plano">
+          {list.map((plan) => {
+            const current = plan.id === billing.plan;
+            const value = cycle === "yearly" ? plan.price_yearly : plan.price;
+            return (
+              <button
+                key={plan.id}
+                type="button"
+                role="radio"
+                aria-checked={choice === plan.id}
+                className={`plan-card${choice === plan.id ? " is-active" : ""}`}
+                onClick={() => setChoice(plan.id)}
+              >
+                <span className="plan-card-head">
+                  <strong>{plan.name}</strong>
+                  {current && <span className="plan-tag">seu plano</span>}
+                </span>
+                <span className="plan-card-price">
+                  {money(value)}
+                  <span className="muted">{cycle === "yearly" ? "/ano" : "/mês"}</span>
+                </span>
+                <span className="muted small">
+                  {plan.seat_limit} pessoas · {plan.max_active_orders ? `${plan.max_active_orders} projetos ativos` : "projetos ilimitados"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {picked && !unchanged && (
+          <p className="notice">
+            <i className="fa-solid fa-circle-info" aria-hidden="true" />
+            <span>
+              Os limites do {picked.name} valem agora. A próxima cobrança já vem com o valor novo, {money(price)}
+              {cycle === "yearly" ? " por ano" : " por mês"}. Não cobramos diferença proporcional.
+              {billing.plan === "fundador" && picked.id !== "fundador" && " Atenção: ao sair do Fundador você perde o preço travado e não dá para voltar a ele."}
+            </span>
+          </p>
+        )}
+        {state.status === "error" && (
+          <p className="notice notice-error" role="alert">
+            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
+            <span>{state.message}</span>
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Janela "Cancelar assinatura": confirma antes. Acesso segue até o fim do período pago. */
+function CancelModal({ billing, onClose, onDone }) {
+  const [state, setState] = useState({ status: "idle" });
+  const busy = state.status === "busy";
+  async function confirm(event) {
+    event?.preventDefault();
+    if (busy) return;
+    setState({ status: "busy" });
+    try {
+      await manageSubscription({ action: "cancel" });
+      onDone(`Assinatura cancelada. Nada mais será cobrado. Você continua usando até ${date(billing.current_period_end)}.`);
+    } catch (error) {
+      setState({ status: "error", message: error.message });
+    }
+  }
+  return (
+    <Modal
+      title="Cancelar assinatura"
+      onClose={onClose}
+      onSubmit={confirm}
+      busy={busy}
+      footer={
+        <>
+          <button type="button" className="btn btn-primary" onClick={onClose} disabled={busy} data-autofocus>
+            Manter assinatura
+          </button>
+          <button type="submit" className="btn btn-danger" disabled={busy}>
+            {busy ? "Cancelando…" : "Cancelar assinatura"}
+          </button>
+        </>
+      }
+    >
+      <div className="account-section">
+        <ul className="cancel-facts">
+          <li>
+            <i className="fa-solid fa-calendar-check" aria-hidden="true" /> Você continua usando normalmente até{" "}
+            <strong>{date(billing.current_period_end)}</strong>.
+          </li>
+          <li>
+            <i className="fa-solid fa-ban" aria-hidden="true" /> Nenhuma cobrança nova será feita.
+          </li>
+          <li>
+            <i className="fa-solid fa-box-archive" aria-hidden="true" /> Pedidos e arquivos ficam guardados. Para voltar, é só reativar,
+            com tudo como estava.
+          </li>
+        </ul>
+        {state.status === "error" && (
+          <p className="notice notice-error" role="alert">
+            <i className="fa-solid fa-triangle-exclamation" aria-hidden="true" />
+            <span>{state.message}</span>
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /** Plano, situação, próxima cobrança e lugares. Pode ser usado também na tela de Configurações. */
 export function BillingPanel({ shop }) {
   const [billing, setBilling] = useState(shop?.billing || null);
+  const [dialog, setDialog] = useState(null); // change | cancel
+  const [done, setDone] = useState("");
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
     callRpc("billing_status")
@@ -63,7 +258,12 @@ export function BillingPanel({ shop }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reload]);
+  const finish = (message) => {
+    setDialog(null);
+    setDone(message);
+    setReload((n) => n + 1);
+  };
   if (!billing) return null;
   const courtesy = billing.plan === "cortesia";
   return (
@@ -120,15 +320,46 @@ export function BillingPanel({ shop }) {
           Escolher plano e manter tudo
         </a>
       )}
+      {done && (
+        <p className="notice" role="status">
+          <i className="fa-solid fa-circle-check" aria-hidden="true" />
+          <span>{done}</span>
+        </p>
+      )}
+      {!courtesy && shop?.role === "owner" && billing.has_subscription && (
+        <div className="billing-actions">
+          <button type="button" className="btn" onClick={() => setDialog("change")} disabled={billing.status !== "active"}>
+            <i className="fa-solid fa-arrow-right-arrow-left" aria-hidden="true" /> Mudar de plano
+          </button>
+          <button type="button" className="btn btn-quiet-danger" onClick={() => setDialog("cancel")}>
+            Cancelar assinatura
+          </button>
+        </div>
+      )}
+      {!courtesy && shop?.role === "owner" && billing.status === "canceled" && (
+        <>
+          <p className="muted small">
+            {billing.access
+              ? `Assinatura cancelada: nada mais será cobrado e você usa até ${date(billing.current_period_end)}. Se reativar agora, a cobrança só começa nesse dia.`
+              : "Assinatura cancelada. Seus pedidos e arquivos continuam guardados."}
+          </p>
+          <a className="btn btn-primary btn-block" href="#/assinar" onClick={rememberShop(shop)}>
+            Reativar assinatura
+          </a>
+        </>
+      )}
       {!courtesy && shop?.role === "owner" && (
         <p className="muted small">
-          Para trocar a forma de pagamento, mudar de plano, aumentar a equipe ou cancelar,{" "}
-          <a href={whatsappLink(`Olá! Sou da gráfica ${shop.name} e quero ajustar minha assinatura da Aval.`)} target="_blank" rel="noopener noreferrer">
-            fale com a gente no WhatsApp
+          {billing.has_subscription && "A cada cobrança você escolhe Pix, cartão ou boleto. "}
+          Dúvidas?{" "}
+          <a href={whatsappLink(`Olá! Sou da gráfica ${shop.name} e tenho uma dúvida sobre minha assinatura da Aval.`)} target="_blank" rel="noopener noreferrer">
+            Fale com a gente no WhatsApp
           </a>
           .
         </p>
       )}
+      {dialog === "change" && <ChangePlanModal billing={billing} onClose={() => setDialog(null)} onDone={finish} />}
+      {dialog === "cancel" && <CancelModal billing={billing} onClose={() => setDialog(null)} onDone={finish} />}
     </section>
   );
 }

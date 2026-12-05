@@ -58,6 +58,10 @@ globalThis.fetch = async (input, options = {}) => {
     return json(200, { id });
   }
   if ((m = path.match(/^\/subscriptions\/(sub_\d+)\/payments$/))) return json(200, { data: [...asaas.payments.values()].filter((p) => p.subscription === m[1]) });
+  if ((m = path.match(/^\/subscriptions\/(sub_\d+)$/)) && method === "POST") {
+    Object.assign(asaas.subscriptions.get(m[1]), body);
+    return json(200, asaas.subscriptions.get(m[1]));
+  }
   if ((m = path.match(/^\/subscriptions\/(sub_\d+)$/)) && method === "DELETE") {
     asaas.deleted.push(m[1]);
     return json(200, { deleted: true });
@@ -70,7 +74,7 @@ globalThis.fetch = async (input, options = {}) => {
   return json(404, { errors: [{ description: `rota não imitada ${method} ${path}` }] });
 };
 const handlers = {};
-for (const name of ["teste", "assinar", "pagamento", "asaas-webhook"]) handlers[name] = (await import(`../api/${name}.js`)).default;
+for (const name of ["teste", "assinar", "pagamento", "asaas-webhook", "conta"]) handlers[name] = (await import(`../api/${name}.js`)).default;
 
 /** Banco "confirma" o Pix: marca pago e manda o aviso do Asaas para o webhook, como na vida real. */
 async function payPix(paymentId) {
@@ -236,6 +240,34 @@ try {
   ok(`mês pago conta do dia do pagamento (até ${shop.fim})`, shop.fim === month.toISOString().slice(0, 10) || Math.abs(Date.parse(shop.fim) - month) < 2 * 86400000);
   ok("faixa do teste some depois de pagar", (await page.locator(".billing-banner").count()) === 0);
   await snap(page, "assinatura-ativa");
+
+  // Mudar de plano e cancelar sozinho, em Minha conta
+  await page.evaluate(() => {
+    window.location.hash = "#/conta";
+  });
+  await page.waitForSelector(".billing-actions", { timeout: 15000 });
+  await page.locator(".billing-actions").scrollIntoViewIfNeeded();
+  await snap(page, "plano-e-conta");
+  await page.getByRole("button", { name: "Mudar de plano" }).click();
+  await page.waitForSelector(".plan-modal .plan-card");
+  await page.locator(".plan-modal .plan-card", { hasText: "Profissional" }).click();
+  await page.waitForTimeout(300);
+  await snap(page, "mudar-de-plano");
+  await page.getByRole("button", { name: "Confirmar troca" }).click();
+  await page.getByText("Agora você está no plano Profissional").waitFor({ timeout: 10000 });
+  const subNow = [...asaas.subscriptions.values()].at(-1);
+  ok("trocar plano: Asaas cobra R$ 249 na próxima", Number(subNow.value) === 249);
+  ok("trocar plano: conta no Profissional", (await supa.db.query("select plan from public.shops where owner_email = 'marcos.perola@gmail.com'")).rows[0].plan === "profissional");
+  await snap(page, "plano-trocado");
+  await page.getByRole("button", { name: "Cancelar assinatura" }).click();
+  await page.waitForSelector(".cancel-facts");
+  await snap(page, "cancelar-confirmacao");
+  await page.locator(".modal-foot button[type=submit], button[type=submit]", { hasText: "Cancelar assinatura" }).last().click();
+  await page.getByText("Assinatura cancelada. Nada mais será cobrado").waitFor({ timeout: 10000 });
+  ok("cancelar: assinatura apagada no Asaas", asaas.deleted.includes(subNow.id));
+  ok("cancelar: continua usando até o fim do mês pago", await hasText(page, "Reativar assinatura"));
+  await page.getByText("Reativar assinatura").scrollIntoViewIfNeeded();
+  await snap(page, "assinatura-cancelada");
 
   // Outra pessoa: teste acaba sem pagar
   const second = await phone();

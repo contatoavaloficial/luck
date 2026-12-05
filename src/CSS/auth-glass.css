@@ -511,3 +511,40 @@
     bottom: calc(68px + env(safe-area-inset-bottom));
   }
 }
+
+/* Mudar de plano / cancelar (Plano e conta, Minha conta) */
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.plan-modal {
+  display: grid;
+  gap: 12px;
+}
+
+.plan-modal .segmented {
+  display: flex;
+}
+
+.plan-modal .segmented button {
+  flex: 1;
+}
+
+.cancel-facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.45;
+}
+
+.cancel-facts i {
+  width: 20px;
+  margin-right: 6px;
+  color: var(--green);
+  text-align: center;
+}

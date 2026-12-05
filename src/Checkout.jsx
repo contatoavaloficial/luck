@@ -176,7 +176,9 @@ export function CheckoutPage() {
           <span className="muted small">Plano {payment?.plan} · {yearly ? "anual" : "mensal"}</span>
           <strong className="checkout-value">{money(payment?.value)}</strong>
           <span className="muted small">
-            {yearly ? "Vale 1 ano" : "Vale 1 mês"} a partir de hoje · renova {yearly ? "todo ano" : "todo mês"} · cancele quando quiser
+            {payment?.startsOn
+              ? `Seus dias pagos vão até ${new Date(`${payment.startsOn}T12:00:00`).toLocaleDateString("pt-BR")}: esta cobrança vence nesse dia (pode pagar antes) e vale ${yearly ? "1 ano" : "1 mês"} a partir dela`
+              : `${yearly ? "Vale 1 ano" : "Vale 1 mês"} a partir de hoje · renova ${yearly ? "todo ano" : "todo mês"} · cancele quando quiser`}
           </span>
         </div>
 

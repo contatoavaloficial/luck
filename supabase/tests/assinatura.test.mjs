@@ -288,6 +288,37 @@ await ts(["c3@x.com", "G", "A", "5511911110003", "9.9.9.9"]);
 check("no máximo 3 testes por dia na mesma conexão", (await ts(["c4@x.com", "G", "A", "5511911110004", "9.9.9.9"])).error?.includes("rate_limited"));
 check("pedido recusado não gasta o limite de outra conexão", typeof (await ts(["bia@estamparia.com", "G", "Bia", "5521977776666", "8.8.8.8"]))?.shop === "string");
 
+/* N. A dona muda de plano ou cancela sozinha (api/conta.js → billing_manage) */
+const bm = (user, action, plan = null, cycle = null, apply = false) =>
+  server("public.billing_manage($1, $2, $3, $4, $5)", [user, action, plan, cycle, apply]);
+// a Ana (seção M) assinou o Essencial
+check("site não chama billing_manage", (await rpc(T.ana, `public.billing_manage('${T.ana}','cancel')`)).error?.includes("permission denied"));
+check("quem não é dona não muda plano", (await bm(U.intruso, "change", "equipe")).error?.includes("not_owner"));
+check("mesmo plano é recusado", (await bm(T.ana, "change", "essencial", "monthly")).error?.includes("same_plan"));
+check("plano inexistente é recusado", (await bm(T.ana, "change", "ouro")).error?.includes("invalid_plan"));
+const upCheck = await bm(T.ana, "change", "profissional", "monthly");
+check("conferir troca não muda nada", upCheck?.price == 249 && upCheck.subscription === "sub_ana" && (await admin("select plan from public.shops where asaas_subscription='sub_ana'"))[0].plan === "essencial", JSON.stringify(upCheck));
+await bm(T.ana, "change", "profissional", "monthly", true);
+const upShop = (await admin("select plan, seat_limit, max_active_orders, billing_cycle from public.shops where asaas_subscription='sub_ana'"))[0];
+check("troca para Profissional: limites mudam na hora", upShop.plan === "profissional" && upShop.seat_limit === 5 && upShop.max_active_orders === null, JSON.stringify(upShop));
+const yr = await bm(T.ana, "change", "profissional", "yearly", true);
+check("troca para anual: valor de 10 meses", yr?.price == 2490 && yr.cycle === "yearly");
+// equipe de 3 não cabe no Essencial (2 pessoas)
+await admin("insert into public.shop_invites (email, shop_id, role) select 'x1@ana.com', shop_id, 'staff' from public.shop_members where user_id = $1", [T.ana]);
+await admin("insert into public.shop_invites (email, shop_id, role) select 'x2@ana.com', shop_id, 'staff' from public.shop_members where user_id = $1", [T.ana]);
+check("plano menor que a equipe é recusado", (await bm(T.ana, "change", "essencial", "monthly")).error?.includes("too_many_seats"));
+await admin("delete from public.shop_invites where email in ('x1@ana.com','x2@ana.com')");
+await admin("update public.shops set status = 'past_due' where asaas_subscription='sub_ana'");
+check("com cobrança em aberto, pede para pagar antes de trocar", (await bm(T.ana, "change", "equipe", "monthly")).error?.includes("pay_first"));
+check("com cobrança em aberto, ainda dá para cancelar", (await bm(T.ana, "cancel"))?.subscription === "sub_ana");
+await admin("update public.shops set status = 'active', current_period_end = now() + interval '20 days' where asaas_subscription='sub_ana'");
+await bm(T.ana, "cancel", null, null, true);
+const canc = await rpc(T.ana, "public.billing_status()");
+check("cancelou: continua usando até o fim do período pago", canc?.status === "canceled" && canc.access === true && canc.can_subscribe === true, JSON.stringify(canc));
+check("cancelada não cancela de novo", (await bm(T.ana, "cancel")).error?.includes("no_subscription"));
+const anaBack = await server("public.signup_start('ana.lima@gmail.com','Gráfica da Ana','Ana',null,'12345678901','7.7.7.9','essencial')");
+check("reativar: só cobra quando acabam os dias pagos", anaBack?.existing_shop === true && typeof anaBack.starts_on === "string" && anaBack.starts_on > new Date().toISOString().slice(0, 10), JSON.stringify(anaBack));
+
 console.log(`\n${passed} verificações de assinatura passaram, ${failures.length} falharam.`);
 failures.forEach((failure) => console.log("  FALHOU:", failure));
 process.exit(failures.length ? 1 : 0);

@@ -33,6 +33,15 @@
 7. **Depois**, entra com código por e-mail ou, se criar senha em *Minha conta* (`#/conta`), com e-mail e senha.
 8. **Equipe**: a dona convida o e-mail; a pessoa pede o código com esse e-mail e já entra.
 
+### Mudar de plano e cancelar (a própria dona, pelo site)
+
+Em *Configurações > Plano e conta* (ou *Minha conta*), a dona vê **Mudar de plano** e **Cancelar assinatura** (`/api/conta` → `billing_manage`).
+
+- **Mudar de plano** (mensal ou anual): os limites do plano novo valem na hora; o valor novo entra na próxima cobrança, sem diferença proporcional. Recusa se a equipe ou os projetos ativos passam do limite do plano novo, e pede para pagar antes se houver cobrança em aberto. Sair do Fundador perde o preço travado (a tela avisa).
+- **Cancelar**: apaga a assinatura no Asaas (nada mais é cobrado) e o acesso segue até o fim do período pago. Dados guardados.
+- **Reativar**: botão na mesma tela. Se ainda houver dias pagos, a assinatura nova só vence quando eles acabam (`starts_on`).
+- A forma de pagamento (Pix, cartão ou boleto) é escolhida a cada cobrança, então não precisa de opção para trocar.
+
 Quem volta e escolhe outro plano sem ter pago o primeiro: a assinatura anterior é apagada no Asaas na hora. Cadastros que nunca pagaram são apagados no Asaas depois de 5 dias (rotina diária), para o Asaas não ficar cobrando quem desistiu.
 
 ### Teste dado à mão (ex.: depois de uma demonstração)

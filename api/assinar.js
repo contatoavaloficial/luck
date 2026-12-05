@@ -73,7 +73,7 @@ export default async function handler(req, res) {
       customer: customer.id,
       billingType: "UNDEFINED", // a gráfica escolhe: Pix (na nossa página), cartão ou boleto (na fatura do Asaas)
       value: Number(signup.price),
-      nextDueDate: todayBrasilia(),
+      nextDueDate: signup.starts_on || todayBrasilia(), // reativação: só cobra quando acabam os dias já pagos
       cycle: signup.cycle === "yearly" ? "YEARLY" : "MONTHLY",
       description: `Aval ${signup.name} (${signup.cycle === "yearly" ? "anual" : "mensal"}) — ${text(body.shopName, 80)}`,
       externalReference: signup.id,
@@ -109,6 +109,7 @@ export default async function handler(req, res) {
         plan: signup.name,
         cycle: signup.cycle,
         existingShop: Boolean(signup.existing_shop),
+        startsOn: signup.starts_on || null,
       },
       pix,
     });

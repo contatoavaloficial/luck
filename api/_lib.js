@@ -67,6 +67,18 @@ export async function pixFor(paymentId) {
   }
 }
 
+/** Quem está logado: confere o token da sessão no Supabase Auth. Devolve { id, email } ou null. */
+export async function userFromRequest(req) {
+  const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) return null;
+  const user = await response.json().catch(() => null);
+  return user?.id ? { id: user.id, email: user.email || "" } : null;
+}
+
 /** Apaga no Asaas assinaturas abandonadas (sem pagamento). Falha em uma não impede as outras. */
 export async function dropSubscriptions(ids) {
   let dropped = 0;

@@ -1945,6 +1945,7 @@ as $$
     'blocked_at', ref.ref + interval '15 days',
     'grace_until', ref.ref + interval '15 days',
     'pay_url', s.pay_url,
+    'has_subscription', s.asaas_subscription is not null and s.status in ('active', 'past_due'),
     'can_subscribe', s.status in ('trialing', 'canceled', 'suspended') or s.asaas_subscription is null and s.plan <> 'cortesia')
   from public.shops s
   cross join lateral (select public._shop_access_level(s.id) as level) lvl
@@ -2161,8 +2162,86 @@ begin
   insert into public.signups (email, shop_name, owner_name, whatsapp, document, plan, ip, cycle, target_shop)
   values (v_email, btrim(p_shop_name), btrim(p_owner_name), v_whatsapp, v_doc, v_plan.id, p_ip, v_cycle, v_target)
   returning id into v_id;
+  -- Cancelou e ainda tem dias pagos: a assinatura nova só cobra quando eles acabam.
   return jsonb_build_object('id', v_id, 'plan', v_plan.id, 'name', v_plan.name, 'cycle', v_cycle, 'price', v_price,
-    'existing_shop', v_target is not null);
+    'existing_shop', v_target is not null,
+    'starts_on', (select (s.current_period_end at time zone 'America/Sao_Paulo')::date from public.shops s
+                  where s.id = v_target and s.status = 'canceled' and s.current_period_end > now() + interval '1 day'));
+end
+$$;
+
+-- A dona muda de plano ou cancela pelo site (api/conta.js). p_user vem do login conferido
+-- pelo servidor. p_apply = false só confere (o servidor confere, muda no Asaas e depois aplica).
+--   change: plano/ciclo novos. Limites mudam na hora; o valor novo vale a partir da próxima
+--           cobrança (sem cobrança proporcional). Recusa se a equipe ou os projetos ativos
+--           passam do limite do plano novo.
+--   cancel: nada mais é cobrado; o acesso segue até o fim do período pago.
+create or replace function public.billing_manage(p_user uuid, p_action text, p_plan text default null,
+  p_cycle text default null, p_apply boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop public.shops;
+  v_plan public.plans;
+  v_cycle text;
+  v_price numeric;
+  v_active integer;
+begin
+  select s.* into v_shop from public.shops s join public.shop_members m on m.shop_id = s.id
+  where m.user_id = p_user and m.role = 'owner'
+  for update of s;
+  if v_shop.id is null then
+    raise exception 'not_owner';
+  end if;
+  if v_shop.asaas_subscription is null or v_shop.status not in ('active', 'past_due') then
+    raise exception 'no_subscription';
+  end if;
+
+  if p_action = 'cancel' then
+    if p_apply then
+      update public.shops set status = 'canceled' where id = v_shop.id;
+    end if;
+    return jsonb_build_object('subscription', v_shop.asaas_subscription, 'access_until', v_shop.current_period_end);
+  end if;
+
+  if p_action <> 'change' then
+    raise exception 'invalid_action';
+  end if;
+  if v_shop.status = 'past_due' then
+    raise exception 'pay_first';
+  end if;
+  v_cycle := case when p_cycle = 'yearly' then 'yearly' else 'monthly' end;
+  select * into v_plan from public.plans where id = p_plan
+    and (id = v_shop.plan or (active and (available_until is null or available_until > now())));
+  if v_plan.id is null
+     or (v_plan.id <> v_shop.plan and v_plan.max_subscribers is not null
+         and (select count(*) from public.shops where plan = v_plan.id) >= v_plan.max_subscribers)
+     or (v_cycle = 'yearly' and v_plan.price_yearly is null) then
+    raise exception 'invalid_plan';
+  end if;
+  if v_plan.id = v_shop.plan and v_cycle = v_shop.billing_cycle then
+    raise exception 'same_plan';
+  end if;
+  if public._seats_used(v_shop.id) > v_plan.seat_limit then
+    raise exception 'too_many_seats';
+  end if;
+  select count(*) into v_active from public.orders
+  where shop_id = v_shop.id and status in ('pending', 'changes_requested');
+  if v_plan.max_active_orders is not null and v_active > v_plan.max_active_orders then
+    raise exception 'too_many_orders';
+  end if;
+  v_price := case when v_cycle = 'yearly' then v_plan.price_yearly else v_plan.price end;
+  if p_apply then
+    update public.shops
+    set plan = v_plan.id, seat_limit = v_plan.seat_limit, device_limit = v_plan.device_limit,
+        max_active_orders = v_plan.max_active_orders, billing_cycle = v_cycle
+    where id = v_shop.id;
+  end if;
+  return jsonb_build_object('subscription', v_shop.asaas_subscription, 'plan', v_plan.id, 'name', v_plan.name,
+    'cycle', v_cycle, 'price', v_price, 'shop_name', v_shop.name);
 end
 $$;
 
@@ -2518,7 +2597,8 @@ grant execute on function public.list_plans() to anon, authenticated;
 grant execute on function
   public.signup_start(text, text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
   public.billing_event(text, text, text, jsonb), public.grant_trial(text, text, text, integer),
-  public.trial_start(text, text, text, text, text), public.dunning_due(), public.signups_to_drop(text, uuid)
+  public.trial_start(text, text, text, text, text), public.dunning_due(), public.signups_to_drop(text, uuid),
+  public.billing_manage(uuid, text, text, text, boolean)
   to service_role;
 
 -- ============================================================================

@@ -50,6 +50,14 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.endsWith("/v3/payments/pay_0_e99kwaolewb3b2")) return reply(200, { id: "pay_0_e99kwaolewb3b2", status: "PENDING" });
   if (url.endsWith("/v3/payments/pay_9")) return reply(200, { id: "pay_9", status: globalThis.pixPago ? "RECEIVED" : "PENDING", billingType: "PIX" });
   if (url.includes("/auth/v1/otp")) return reply(200, {});
+  if (url.endsWith("/auth/v1/user")) {
+    const token = (options.headers.Authorization || "").replace("Bearer ", "");
+    return token === "token-da-ana" ? reply(200, { id: "99999999-9999-4999-8999-999999999999", email: "ana@teste.com" }) : reply(401, {});
+  }
+  if (/\/v3\/subscriptions\/sub_9$/.test(url) && (options.method === "POST" || options.method === "DELETE")) {
+    if (globalThis.asaasFora) return reply(500, {});
+    return reply(200, { id: "sub_9", deleted: options.method === "DELETE" });
+  }
   return reply(404, {});
 };
 
@@ -58,6 +66,7 @@ const { default: webhook } = await import("../../api/asaas-webhook.js");
 const { default: cobranca } = await import("../../api/cobranca.js");
 const { default: teste } = await import("../../api/teste.js");
 const { default: pagamento } = await import("../../api/pagamento.js");
+const { default: conta } = await import("../../api/conta.js");
 
 function call(handler, { method = "POST", body = {}, headers = {}, query = "/" } = {}) {
   return new Promise((resolve) => {
@@ -153,6 +162,24 @@ const yearlyForm = { ...form, email: "anual@teste.com", plan: "essencial", cycle
 await call(assinar, { body: yearlyForm });
 const subs = calls.filter((item) => item.url.endsWith("/v3/subscriptions"));
 check("anual vai para o Asaas como YEARLY de 10 meses", subs.at(-1)?.body.cycle === "YEARLY" && subs.at(-1).body.value === 1490, JSON.stringify(subs.at(-1)?.body));
+
+/* A dona muda de plano e cancela pelo site */
+await db.query("insert into auth.users values ('99999999-9999-4999-8999-999999999999', 'ana@teste.com', now())");
+await db.query("insert into public.shop_members (user_id, shop_id, role) select '99999999-9999-4999-8999-999999999999', id, 'owner' from public.shops where asaas_subscription = 'sub_9'");
+const asAna = { authorization: "Bearer token-da-ana" };
+check("conta: sem login é recusado", (await call(conta, { body: { action: "cancel" } })).status === 401);
+check("conta: token falso é recusado", (await call(conta, { body: { action: "cancel" }, headers: { authorization: "Bearer chute" } })).status === 401);
+const change = await call(conta, { body: { action: "change", plan: "equipe", cycle: "monthly" }, headers: asAna });
+const upd = calls.filter((item) => item.url.endsWith("/v3/subscriptions/sub_9") && item.body);
+check("trocar plano atualiza o valor no Asaas", change.status === 200 && upd.at(-1)?.body.value === 449 && upd.at(-1).body.updatePendingPayments === true, JSON.stringify({ change, body: upd.at(-1)?.body }));
+check("trocar plano muda o plano na conta", (await db.query("select plan from public.shops where asaas_subscription='sub_9'")).rows[0].plan === "equipe");
+globalThis.asaasFora = true;
+const failed = await call(conta, { body: { action: "change", plan: "profissional" }, headers: asAna });
+globalThis.asaasFora = false;
+check("Asaas fora do ar: nada muda", failed.status === 502 && (await db.query("select plan from public.shops where asaas_subscription='sub_9'")).rows[0].plan === "equipe");
+const cancel = await call(conta, { body: { action: "cancel" }, headers: asAna });
+check("cancelar apaga a assinatura no Asaas", cancel.status === 200 && calls.some((item) => item.url.endsWith("/v3/subscriptions/sub_9") && item.headers && !item.body), JSON.stringify(cancel));
+check("cancelar marca a conta como cancelada", (await db.query("select status from public.shops where asaas_subscription='sub_9'")).rows[0].status === "canceled");
 
 /* Voltou e escolheu outro plano: a assinatura anterior (sem pagar) é apagada no Asaas */
 globalThis.subId = "sub_t1";

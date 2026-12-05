@@ -237,6 +237,11 @@ export async function startLocalSupabase(port = 54321) {
       }
       if (path === "/auth/v1/logout") return send(204, null);
       if (path === "/auth/v1/otp" && req.method === "POST") return send(200, {});
+      if (path === "/auth/v1/user" && req.method === "GET") {
+        const who = caller(req);
+        const user = who.user && users.get(who.user);
+        return user ? send(200, { id: user.id, email: user.email }) : send(401, { code: 401, msg: "invalid JWT" });
+      }
       if (path === "/auth/v1/verify" && req.method === "POST") {
         const { email, token } = parseJson(body);
         const address = String(email || "").trim().toLowerCase();
