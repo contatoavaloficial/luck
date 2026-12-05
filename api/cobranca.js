@@ -6,14 +6,16 @@
 //   D3  segundo lembrete;
 //   D7  a conta passa a ficar só para consulta;
 //   D15 a conta é bloqueada até o pagamento (dados guardados por 60 dias).
-// Também avisa quando o teste grátis está para acabar.
+// Também avisa quando o teste grátis está para acabar e apaga no Asaas as assinaturas de
+// cadastros que nunca pagaram (5 dias), para o Asaas não cobrar quem desistiu.
 //
 // Pode rodar mais de uma vez por dia sem repetir e-mail: o banco guarda o último aviso de
 // cada gráfica (shops.dunning_stage). Se CRON_SECRET estiver configurada, a Vercel manda
 // "Authorization: Bearer <CRON_SECRET>" e só esse chamado é aceito.
 
-import { SITE_URL, missingConfig, rpc, sameSecret, sendJson, sendNotice } from "./_lib.js";
+import { SITE_URL, dropSubscriptions, missingConfig, rpc, sameSecret, sendJson, sendNotice } from "./_lib.js";
 
+const brTime = (iso) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) : "");
 const brDate = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 
 function message(item) {
@@ -37,7 +39,7 @@ function message(item) {
     case "trial_end":
       return [
         "Aval: seu teste grátis está acabando",
-        `Olá! O teste grátis da ${item.name} na Aval termina em ${brDate(item.trial_end)}.\n\nPara continuar usando, com tudo o que você já fez, assine aqui: ${SITE_URL}/#/assinar`,
+        `Olá! O teste grátis da ${item.name} na Aval termina em ${brDate(item.trial_end)}, às ${brTime(item.trial_end)}.\n\nPara continuar usando, com tudo o que você já fez, escolha um plano e pague no Pix: ${SITE_URL}/#/assinar`,
       ];
     default:
       return null;
@@ -70,5 +72,11 @@ export default async function handler(req, res) {
       console.error("cobranca: e-mail", item.shop, error.message);
     }
   }
-  return sendJson(res, 200, { ok: true, due: (due || []).length, sent });
+  let dropped = 0;
+  try {
+    dropped = await dropSubscriptions(await rpc("signups_to_drop", {}));
+  } catch (error) {
+    console.error("cobranca: limpeza de cadastros sem pagamento", error.message);
+  }
+  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped });
 }

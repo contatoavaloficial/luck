@@ -1,0 +1,57 @@
+/* eslint-env node */
+// POST /api/teste — teste grátis de 3 dias, sem cartão.
+// Cria a gráfica em teste (um teste por e-mail e por WhatsApp, para sempre) e manda o código de
+// acesso para o e-mail. Os 3 dias contam a partir da primeira entrada (veja join_shop no setup.sql).
+
+import { clientIp, missingConfig, readBody, rpc, sendAccessEmail, sendJson } from "./_lib.js";
+
+const ERRORS = {
+  rate_limited: [429, "Muitos testes a partir desta conexão hoje. Tente amanhã ou fale com a gente pelo WhatsApp."],
+  invalid_email: [400, "Confira o e-mail."],
+  invalid_name: [400, "Preencha o nome da gráfica e o seu nome."],
+  invalid_whatsapp: [400, "Confira o WhatsApp, com DDD."],
+  already_customer: [409, "Este e-mail já tem acesso à Aval. Use \"Entrar\" para acessar."],
+  trial_used: [409, "Este e-mail ou WhatsApp já usou o teste grátis. Para continuar, escolha um plano."],
+};
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Método não permitido." });
+  const missing = missingConfig(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+  if (missing.length) {
+    console.error("teste: faltam variáveis", missing);
+    return sendJson(res, 503, { error: "O teste grátis ainda não está disponível. Fale com a gente pelo WhatsApp." });
+  }
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return sendJson(res, 400, { error: "Pedido inválido." });
+  }
+  if (body.website) return sendJson(res, 200, { ok: true }); // campo isca: robô
+  if (body.terms !== true) return sendJson(res, 400, { error: "Para começar, aceite os termos de uso." });
+
+  const text = (value, max) => String(value || "").trim().slice(0, max);
+  const email = text(body.email, 200).toLowerCase();
+  try {
+    await rpc("trial_start", {
+      p_email: email,
+      p_shop_name: text(body.shopName, 80),
+      p_owner_name: text(body.ownerName, 120),
+      p_whatsapp: text(body.whatsapp, 30),
+      p_ip: clientIp(req),
+    });
+  } catch (error) {
+    const known = ERRORS[error.code];
+    if (known) return sendJson(res, known[0], { error: known[1], code: error.code });
+    console.error("teste: trial_start", error.message);
+    return sendJson(res, 500, { error: "Não foi possível começar agora. Tente de novo em instantes." });
+  }
+  try {
+    await sendAccessEmail(email);
+  } catch (error) {
+    // O teste já está criado: a pessoa pede o código de novo na tela.
+    console.error("teste: e-mail", error.message);
+    return sendJson(res, 200, { ok: true, emailSent: false });
+  }
+  return sendJson(res, 200, { ok: true, emailSent: true });
+}

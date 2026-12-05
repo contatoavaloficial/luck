@@ -9,6 +9,8 @@ import Editor from "./Editor.jsx";
 import ClientView from "./ClientView.jsx";
 import LoginGate from "./Login.jsx";
 import { SignupPage, WelcomePage } from "./Signup.jsx";
+import { TrialPage } from "./Trial.jsx";
+import { CheckoutPage } from "./Checkout.jsx";
 import ApprovalPage from "./ApprovalPage.jsx";
 import OrdersPanel from "./OrdersPanel.jsx";
 import SendDialog from "./SendDialog.jsx";
@@ -693,11 +695,13 @@ function Workspace({ initialShop, onLogout }) {
   );
 }
 
-/** Páginas públicas da gráfica: cadastro (#/assinar) e depois do pagamento (#/bem-vindo). */
+/** Páginas públicas: planos (#/assinar), teste grátis (#/teste), pagamento (#/pagar) e #/bem-vindo. */
 function readPublicPage() {
   const hash = window.location.hash;
   if (hash.startsWith("#/assinar")) return "signup";
   if (hash.startsWith("#/bem-vindo")) return "welcome";
+  if (hash.startsWith("#/teste")) return "trial";
+  if (hash.startsWith("#/pagar")) return "checkout";
   return null;
 }
 
@@ -721,5 +725,7 @@ export default function App() {
   if (!cloudReady) return <EditorApp />;
   if (publicPage === "signup") return <SignupPage />;
   if (publicPage === "welcome") return <WelcomePage />;
+  if (publicPage === "trial") return <TrialPage />;
+  if (publicPage === "checkout") return <CheckoutPage />;
   return <LoginGate>{(logout, shop) => <ShopLoader shop={shop} onLogout={logout} />}</LoginGate>;
 }

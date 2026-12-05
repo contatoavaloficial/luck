@@ -1,11 +1,12 @@
-// Cadastro de uma gráfica nova (#/assinar) e página depois do pagamento (#/bem-vindo).
-// O pagamento é feito na página segura do Asaas (cartão, Pix ou boleto). Quando ele é
-// confirmado, a dona recebe por e-mail o código de acesso.
+// Escolha do plano e dados para a cobrança (#/assinar) e página depois do pagamento (#/bem-vindo).
+// Serve para quem está no teste grátis, quem cancelou e quem quer assinar direto. Depois vem
+// a página de pagamento (#/pagar, Checkout.jsx): Pix na hora; cartão ou boleto na fatura do Asaas.
 
 import { useEffect, useState } from "react";
 import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
-import { SUPABASE_KEY, SUPABASE_URL } from "./auth.js";
+import { SUPABASE_KEY, SUPABASE_URL, hasSession, sessionEmail } from "./auth.js";
+import { saveCheckout } from "./Checkout.jsx";
 import PageScroll from "./PageScroll.jsx";
 import "./CSS/auth-glass.css";
 
@@ -89,7 +90,7 @@ function validDocument(value) {
   return false;
 }
 
-function Terms() {
+export function Terms() {
   return (
     <details className="terms">
       <summary>Ler os termos de uso</summary>
@@ -108,6 +109,10 @@ function Terms() {
           conta fica só para consulta; a partir do 15º dia fica bloqueada até o pagamento. Os pedidos e arquivos ficam
           guardados por 60 dias após o bloqueio.
         </li>
+        <li>
+          Teste grátis: 3 dias, contados da primeira entrada, sem cartão e sem cobrança automática. Um teste por gráfica (o
+          mesmo e-mail ou WhatsApp não ganha outro). Ao assinar, o período pago começa no dia do pagamento.
+        </li>
         <li>Você pode cancelar quando quiser; o acesso segue até o fim do período já pago.</li>
         <li>O preço do plano Fundador fica travado enquanto a assinatura estiver ativa.</li>
         <li>
@@ -123,14 +128,16 @@ export function SignupPage() {
   const plans = usePlans();
   const [form, setForm] = useState(() => {
     const params = hashParams();
-    let email = "";
+    let email = hasSession() ? sessionEmail() : "";
+    let shopName = "";
     try {
-      email = localStorage.getItem("luck:ultimo-email") || "";
+      email = email || localStorage.getItem("luck:ultimo-email") || "";
+      shopName = (hasSession() && sessionStorage.getItem("aval:loja")) || "";
     } catch {
       // sem armazenamento
     }
     return {
-      shopName: "", ownerName: "", email, whatsapp: "", document: "", terms: false, website: "",
+      shopName, ownerName: "", email, whatsapp: "", document: "", terms: false, website: "",
       plan: params.get("plano") || "", cycle: params.get("ciclo") === "anual" ? "yearly" : "monthly",
     };
   });
@@ -147,6 +154,7 @@ export function SignupPage() {
     plans[0];
   const yearly = form.cycle === "yearly" && Boolean(plan.price_yearly);
   const total = yearly ? plan.price_yearly : plan.price;
+  const inTrial = hasSession();
 
   async function submit(event) {
     event.preventDefault();
@@ -175,10 +183,16 @@ export function SignupPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.payUrl) throw new Error(data.error || "Não foi possível concluir agora. Tente de novo.");
+      const email = form.email.trim().toLowerCase();
       try {
         localStorage.setItem("luck:ultimo-email", form.email.trim().toLowerCase());
       } catch {
         // sem armazenamento
+      }
+      if (data.payment) {
+        saveCheckout({ payment: data.payment, pix: data.pix, payUrl: data.payUrl, email });
+        window.location.hash = "#/pagar";
+        return;
       }
       setState({ status: "redirect" });
       window.location.href = data.payUrl;
@@ -192,7 +206,16 @@ export function SignupPage() {
       <PageScroll />
       <form className="login-card signup-card" onSubmit={submit} noValidate>
         <Brand />
-        <h1>Assine a {COMPANY.name}</h1>
+        <h1>{inTrial ? "Escolha seu plano" : `Assine a ${COMPANY.name}`}</h1>
+        {!inTrial && (
+          <a className="trial-callout" href="#/teste">
+            <i className="fa-solid fa-gift" aria-hidden="true" />
+            <span>
+              <strong>Quer testar antes?</strong> 3 dias grátis, sem cartão.
+            </span>
+            <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+          </a>
+        )}
         <div className="segmented cycle-toggle" role="radiogroup" aria-label="Forma de cobrança">
           <button type="button" role="radio" aria-checked={!yearly} className={!yearly ? "is-active" : ""} onClick={() => setForm((c) => ({ ...c, cycle: "monthly" }))}>
             Mensal
@@ -246,7 +269,7 @@ export function SignupPage() {
             <i className="fa-solid fa-check" aria-hidden="true" /> Pedidos, versões e arquivos guardados só na sua conta
           </li>
           <li>
-            <i className="fa-solid fa-check" aria-hidden="true" /> Cartão, Pix ou boleto. Cancele quando quiser
+            <i className="fa-solid fa-check" aria-hidden="true" /> Pix com liberação na hora, cartão ou boleto. Cancele quando quiser
           </li>
         </ul>
 
@@ -288,13 +311,13 @@ export function SignupPage() {
           </p>
         )}
         <button type="submit" className="btn btn-primary btn-block" disabled={state.status === "busy" || state.status === "redirect"}>
-          {state.status === "busy" ? "Preparando o pagamento…" : state.status === "redirect" ? "Abrindo o pagamento…" : `Ir para o pagamento · ${money(total)}${yearly ? "/ano" : "/mês"}`}
+          {state.status === "busy" ? "Preparando o pagamento…" : state.status === "redirect" ? "Abrindo o pagamento…" : `Continuar · ${money(total)}${yearly ? "/ano" : "/mês"}`}
         </button>
         <p className="muted small">
           <i className="fa-solid fa-lock" aria-hidden="true" /> Pagamento processado pelo Asaas. Não guardamos os dados do seu cartão.
         </p>
         <p className="muted login-foot">
-          Já assina? <a href="#/">Entrar</a>
+          {inTrial ? <a href="#/">Voltar para a Aval</a> : <>Já assina? <a href="#/">Entrar</a></>}
         </p>
       </form>
     </main>

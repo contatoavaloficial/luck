@@ -16,21 +16,36 @@
 
 ## Como a gráfica entra na Aval
 
-1. **Assina** em `SEU-SITE/#/assinar`: escolhe o plano e mensal/anual, preenche nome da gráfica, nome, e-mail, WhatsApp e CPF/CNPJ e aceita os termos.
-2. **Paga** na página segura do Asaas: cartão, Pix ou boleto.
-3. Quando o pagamento é confirmado, o Asaas avisa o site (`/api/asaas-webhook`). A gráfica é criada e a dona **recebe por e-mail um código de 6 dígitos** (e um link) para entrar. Não precisa criar senha.
-4. **Depois**, entra com código por e-mail ou, se criar senha em *Minha conta* (`#/conta`), com e-mail e senha. Esqueceu a senha: *Senha > Esqueci minha senha*.
-5. **Equipe**: a dona convida o e-mail; a pessoa pede o código com esse e-mail e já entra.
+1. **Vê a demonstração** na página inicial (gira a camisa, troca modelo e cor) sem login.
+2. **Teste grátis de 3 dias** em `SEU-SITE/#/teste`: nome da gráfica, nome, e-mail e WhatsApp. **Sem cartão e sem CPF.** Recebe um código de 6 dígitos no e-mail, digita na mesma tela e já está dentro.
+   - Os 3 dias (72 horas) contam a partir da **primeira entrada**, não do cadastro.
+   - Uma faixa mostra quanto falta ("faltam 2 dias e 5 h"), com o botão **Ver planos**. Depois de 10 s vira um atalho pequeno; no último dia fica amarela.
+   - No teste: 2 pessoas e até 10 projetos ativos.
+   - **Um teste por gráfica, para sempre**: o mesmo e-mail (no Gmail, também com pontos ou `+apelido`) ou o mesmo WhatsApp não ganha outro; no máximo 3 testes por dia na mesma conexão. Fica registrado em `trial_claims`, que nunca é apagada.
+   - Quando acaba sem pagar: a tela "Seu teste grátis terminou" pede para escolher um plano. Nada é cobrado sozinho. Os dados ficam guardados 60 dias.
+3. **Escolhe o plano** em `#/assinar` (mensal ou anual) e completa nome e CPF/CNPJ (e-mail e gráfica já vêm preenchidos para quem está no teste).
+4. **Paga** em `#/pagar`, na página do próprio site:
+   - **Pix (padrão)**: QR Code e botão "Copiar código Pix". A tela confere sozinha a cada 4 s e muda para "Pagamento confirmado!" quando o Pix cai.
+   - **Cartão** ou **Boleto**: abre a fatura segura do Asaas (não passamos dados de cartão pelo site). Boleto leva até 2 dias úteis.
+   - Se a conta do Asaas estiver sem chave Pix, a página abre em Cartão e avisa que o Pix está indisponível.
+5. Quando o pagamento é confirmado, o Asaas avisa o site (`/api/asaas-webhook`): quem estava no teste **continua na mesma gráfica, com tudo o que fez**; quem assinou direto recebe por e-mail o código de acesso.
+6. **O mês pago começa no dia do pagamento** (o vencimento da 1ª cobrança é o dia em que a pessoa escolheu o plano). Os 3 dias de teste são um bônus antes; se assinar no meio do teste, o teste termina ali e o mês começa naquele dia.
+7. **Depois**, entra com código por e-mail ou, se criar senha em *Minha conta* (`#/conta`), com e-mail e senha.
+8. **Equipe**: a dona convida o e-mail; a pessoa pede o código com esse e-mail e já entra.
 
-## Teste grátis de 7 dias (depois da demonstração)
+Quem volta e escolhe outro plano sem ter pago o primeiro: a assinatura anterior é apagada no Asaas na hora. Cadastros que nunca pagaram são apagados no Asaas depois de 5 dias (rotina diária), para o Asaas não ficar cobrando quem desistiu.
 
-No Supabase > SQL Editor:
+### Teste dado à mão (ex.: depois de uma demonstração)
+
+No Supabase > SQL Editor (padrão 3 dias; o último número muda os dias):
 
 ```sql
-select public.grant_trial('dona@grafica.com', 'Nome da Gráfica', 'profissional');
+select public.grant_trial('dona@grafica.com', 'Nome da Gráfica', 'profissional', 3);
 ```
 
-A pessoa entra no site com esse e-mail (código por e-mail). Dois dias antes do fim ela recebe um aviso. Quando acaba, a tela pede para assinar; ao pagar, **continua a mesma gráfica, com tudo o que foi feito no teste**. Também vale para quem cancelou e quer voltar.
+### Simular o fluxo inteiro no computador
+
+`node scripts/fluxo-assinatura.mjs` percorre tudo num celular simulado (banco e Asaas imitados) e salva uma captura de cada etapa em `capturas-fluxo/`.
 
 ## Atraso (contado do vencimento)
 
@@ -74,6 +89,7 @@ Gráficas criadas por convite manual (como a do próprio time) ficam no plano **
 ### 2. Asaas
 - Criar a conta (sandbox para testar: sandbox.asaas.com; depois a de produção).
 - **Integrações > Chaves de API**: gerar a chave.
+- **Pix > Minhas chaves > Cadastrar chave** (chave aleatória, CNPJ, e-mail ou celular). **Sem chave Pix cadastrada o Asaas não oferece Pix** em nenhuma cobrança, mesmo com o site pedindo "qualquer forma de pagamento". A conta precisa estar aprovada (documentos enviados) para cadastrar a chave.
 - **Integrações > Webhooks**: URL `https://SEU-SITE/api/asaas-webhook`, com um token de autenticação escolhido por vocês, eventos de cobranças e de assinaturas ligados.
 - Opcional: em Minha Conta, cadastrar o domínio do site, para o Asaas voltar para `#/bem-vindo` depois do pagamento.
 
@@ -87,7 +103,7 @@ Gráficas criadas por convite manual (como a do próprio time) ficam no plano **
 | `ASAAS_ENV` | `sandbox` para testes, `production` para valer |
 | `ASAAS_WEBHOOK_TOKEN` | o mesmo token do webhook no Asaas |
 | `SITE_URL` | ex.: `https://luck.vercel.app` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | e-mails da régua de atraso (D0/D3/D7/D15) e de fim de teste |
+| `RESEND_API_KEY`, `EMAIL_FROM` | e-mails da régua de atraso (D0/D3/D7/D15) e de fim de teste (1 dia antes) |
 | `CRON_SECRET` | opcional: qualquer texto longo; protege a rotina diária `/api/cobranca` |
 
 ## Testes

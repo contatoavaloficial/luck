@@ -1,10 +1,11 @@
 /* eslint-env node */
 // POST /api/assinar — cadastro de uma gráfica nova.
-// Cria o cadastro no banco, o cliente e a assinatura mensal no Asaas, e devolve o endereço
-// da página de pagamento (cartão, Pix ou boleto). A gráfica só é criada quando o pagamento entra
+// Cria o cadastro no banco, o cliente e a assinatura no Asaas, e devolve a primeira cobrança:
+// o Pix (QR Code e copia e cola) para a página #/pagar do próprio site, e o endereço da fatura
+// do Asaas para quem preferir cartão ou boleto. O acesso é liberado quando o pagamento entra
 // (veja asaas-webhook.js).
 
-import { SITE_URL, asaas, clientIp, missingConfig, readBody, rpc, sendJson, todayBrasilia } from "./_lib.js";
+import { SITE_URL, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos cadastros a partir desta conexão. Tente de novo em uma hora."],
@@ -70,7 +71,7 @@ export default async function handler(req, res) {
     });
     const subscriptionBody = {
       customer: customer.id,
-      billingType: "UNDEFINED", // a gráfica escolhe cartão, Pix ou boleto na página do Asaas
+      billingType: "UNDEFINED", // a gráfica escolhe: Pix (na nossa página), cartão ou boleto (na fatura do Asaas)
       value: Number(signup.price),
       nextDueDate: todayBrasilia(),
       cycle: signup.cycle === "yearly" ? "YEARLY" : "MONTHLY",
@@ -91,10 +92,26 @@ export default async function handler(req, res) {
       subscription = await asaas("/subscriptions", { method: "POST", body: subscriptionBody });
     }
     await rpc("signup_attach", { p_signup: signup.id, p_customer: customer.id, p_subscription: subscription.id });
+    // Voltou e escolheu outro plano: apaga no Asaas a assinatura anterior que não foi paga.
+    await dropSubscriptions(await rpc("signups_to_drop", { p_email: text(body.email, 200), p_keep: signup.id }).catch(() => []));
     const payments = await asaas(`/subscriptions/${subscription.id}/payments`);
     const first = payments?.data?.[0];
     if (!first?.invoiceUrl) throw new Error("sem cobrança gerada");
-    return sendJson(res, 200, { ok: true, payUrl: first.invoiceUrl });
+    const pix = await pixFor(first.id);
+    return sendJson(res, 200, {
+      ok: true,
+      payUrl: first.invoiceUrl,
+      payment: {
+        id: first.id,
+        token: paymentToken(first.id),
+        value: Number(first.value ?? signup.price),
+        dueDate: first.dueDate || null,
+        plan: signup.name,
+        cycle: signup.cycle,
+        existingShop: Boolean(signup.existing_shop),
+      },
+      pix,
+    });
   } catch (error) {
     console.error("assinar: asaas", error.message);
     const message =

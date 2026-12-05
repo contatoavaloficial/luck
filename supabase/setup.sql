@@ -480,6 +480,11 @@ begin
       -- convite de dona: gráfica criada pelo pagamento da assinatura (seção 9)
       insert into public.shop_members (user_id, shop_id, role)
       values (v_uid, v_shop, case when v_invite.role = 'owner' then 'owner' else 'staff' end);
+      -- teste grátis: os dias contam a partir da primeira entrada da dona (seção 9)
+      if v_invite.role = 'owner' then
+        update public.shops set current_period_end = now() + make_interval(days => trial_days)
+        where id = v_shop and status = 'trialing' and trial_days is not null;
+      end if;
     end if;
     update public.shop_invites set used_at = now() where email = v_email;
   end if;
@@ -1657,7 +1662,9 @@ grant execute on function
 --      a partir de D15 bloqueado até pagar. Avisos por e-mail em D0, D3, D7 e D15
 --      (api/cobranca.js, todo dia). O link dos clientes continua abrindo; os dados ficam
 --      guardados por 60 dias depois do bloqueio (veja public.shops_to_purge).
---   5. Teste grátis de 7 dias depois da demonstração: os donos rodam grant_trial (abaixo).
+--   5. Teste grátis de 3 dias, sem cartão: a gráfica se cadastra em #/teste (api/teste.js chama
+--      trial_start). Um teste por e-mail e por WhatsApp, para sempre (tabela trial_claims). Os 3 dias
+--      contam a partir da primeira entrada. Ao assinar, o período pago começa no dia do pagamento.
 --   4. Contra repasse/revenda: limite de pessoas por plano (seat_limit), limite de aparelhos
 --      conectados por pessoa (o mais antigo é desconectado) e registro de acessos (access_log).
 --
@@ -1678,6 +1685,19 @@ alter table public.shops add column if not exists billing_cycle text not null de
 alter table public.shops add column if not exists max_active_orders integer; -- vazio = ilimitado
 alter table public.shops add column if not exists overdue_since timestamptz; -- vencimento da cobrança em atraso
 alter table public.shops add column if not exists dunning_stage integer not null default 0;
+alter table public.shops add column if not exists trial_days integer; -- teste: dias contados da 1ª entrada
+
+-- Quem já usou o teste grátis (nunca é apagado, nem se a gráfica for excluída): impede
+-- refazer o cadastro para ganhar outro teste. email_key = e-mail sem pontos/"+apelido" no Gmail.
+create table if not exists public.trial_claims (
+  email_key text primary key,
+  email text not null,
+  whatsapp text,
+  ip text,
+  shop_id uuid references public.shops (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists trial_claims_whatsapp on public.trial_claims (whatsapp) where whatsapp is not null;
 do $$ begin
   alter table public.shops add constraint shops_status_check
     check (status in ('active', 'trialing', 'past_due', 'suspended', 'canceled'));
@@ -1749,6 +1769,7 @@ create table if not exists public.signups (
 create index if not exists signups_email on public.signups (email);
 alter table public.signups add column if not exists cycle text not null default 'monthly';
 alter table public.signups add column if not exists target_shop uuid references public.shops (id) on delete set null;
+alter table public.signups add column if not exists abandoned_at timestamptz; -- assinatura apagada no Asaas sem pagar
 do $$ begin
   alter table public.signups add constraint signups_cycle_check check (cycle in ('monthly', 'yearly'));
 exception when duplicate_object then null; end $$;
@@ -1797,8 +1818,9 @@ alter table public.signups enable row level security;
 alter table public.user_devices enable row level security;
 alter table public.access_log enable row level security;
 alter table public.billing_events enable row level security;
-revoke all on public.plans, public.signups, public.user_devices, public.access_log, public.billing_events
-  from anon, authenticated;
+alter table public.trial_claims enable row level security;
+revoke all on public.plans, public.signups, public.user_devices, public.access_log, public.billing_events,
+  public.trial_claims from anon, authenticated;
 
 -- Nível de acesso da gráfica agora: 'full' (normal), 'read' (só leitura) ou 'none' (bloqueada).
 -- Atraso é contado do vencimento da cobrança em aberto (overdue_since) ou, se o aviso do
@@ -1904,7 +1926,9 @@ as $$
   select jsonb_build_object(
     'status', s.status,
     'plan', s.plan,
-    'plan_name', coalesce((select p.name from public.plans p where p.id = s.plan), initcap(s.plan)),
+    'plan_name', case when s.plan = 'gratis' then 'Teste grátis'
+                 else coalesce((select p.name from public.plans p where p.id = s.plan), initcap(s.plan)) end,
+    'trial_ends_at', case when s.status = 'trialing' then s.current_period_end end,
     'cycle', s.billing_cycle,
     'level', lvl.level,
     'access', lvl.level <> 'none',
@@ -2153,6 +2177,28 @@ as $$
   where id = p_signup and shop_id is null
 $$;
 
+-- Assinaturas do Asaas que ficaram sem pagamento e devem ser apagadas lá (senão o Asaas segue
+-- gerando cobrança e mandando lembrete todo mês para quem desistiu):
+--   com e-mail: cadastros anteriores do mesmo e-mail (a pessoa voltou e escolheu outro plano);
+--   sem e-mail: cadastros sem pagamento há mais de 5 dias (rotina diária).
+-- Marca como abandonados e devolve os ids das assinaturas para o servidor apagar no Asaas.
+create or replace function public.signups_to_drop(p_email text default null, p_keep uuid default null)
+returns text[]
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  with dropped as (
+    update public.signups set abandoned_at = now()
+    where paid_at is null and shop_id is null and abandoned_at is null and asaas_subscription is not null
+      and (id is distinct from p_keep)
+      and case when p_email is not null then email = lower(btrim(p_email))
+               else created_at < now() - interval '5 days' end
+    returning asaas_subscription
+  )
+  select coalesce(array_agg(asaas_subscription), '{}') from dropped
+$$;
+
 -- Aviso do Asaas (webhook). Idempotente: o mesmo evento processado duas vezes não muda nada.
 -- Devolve { action, email, shop } para o servidor saber se manda e-mail.
 create or replace function public.billing_event(
@@ -2261,12 +2307,25 @@ begin
 end
 $$;
 
--- Teste grátis de 7 dias depois da demonstração. Os donos rodam no SQL Editor do Supabase:
---   select public.grant_trial('dona@grafica.com', 'Gráfica Exemplo', 'profissional');
--- A pessoa entra no site com esse e-mail (código por e-mail). Ao fim do teste, a tela pede
--- para assinar; ao pagar, a mesma gráfica continua, com tudo o que foi feito no teste.
-create or replace function public.grant_trial(p_email text, p_shop_name text, p_plan text default 'profissional',
-  p_days integer default 7)
+-- Chave do e-mail para o controle de teste: minúsculas, sem "+apelido" e, no Gmail, sem pontos
+-- (fulano.silva+2@gmail.com e fulanosilva@gmail.com são a mesma caixa de entrada).
+create or replace function public._email_key(p_email text)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+    when split_part(e, '@', 2) in ('gmail.com', 'googlemail.com')
+      then replace(split_part(split_part(e, '@', 1), '+', 1), '.', '') || '@gmail.com'
+    else split_part(split_part(e, '@', 1), '+', 1) || '@' || split_part(e, '@', 2)
+  end
+  from (select lower(btrim(coalesce(p_email, ''))) as e) x
+$$;
+
+-- Cria a gráfica em teste e o convite de dona. Usada pelo cadastro do site e pelos donos.
+create or replace function public._create_trial(p_email text, p_shop_name text, p_whatsapp text, p_ip text,
+  p_plan text, p_days integer)
 returns uuid
 language plpgsql
 security definer
@@ -2274,8 +2333,89 @@ set search_path = public, pg_temp
 as $$
 declare
   v_email text := lower(btrim(coalesce(p_email, '')));
+  v_name text := coalesce(nullif(btrim(p_shop_name), ''), 'Minha gráfica');
   v_plan public.plans;
+  v_seats integer := 2;
+  v_devices integer := 2;
+  v_orders integer := 10;
   v_shop uuid;
+begin
+  -- 'gratis' = teste do site: 2 pessoas e 10 projetos ativos. Outro plano = limites do plano.
+  if p_plan <> 'gratis' then
+    select * into v_plan from public.plans where id = p_plan;
+    if v_plan.id is null then
+      raise exception 'invalid_plan';
+    end if;
+    v_seats := v_plan.seat_limit; v_devices := v_plan.device_limit; v_orders := v_plan.max_active_orders;
+  end if;
+  insert into public.shops (name, whatsapp, status, plan, seat_limit, device_limit, max_active_orders,
+    current_period_end, trial_days, owner_email)
+  values (v_name, p_whatsapp, 'trialing', p_plan, v_seats, v_devices, v_orders,
+    now() + make_interval(days => p_days), p_days, v_email)
+  returning id into v_shop;
+  insert into public.shop_invites (email, shop_name, shop_id, role)
+  values (v_email, v_name, v_shop, 'owner')
+  on conflict (email) do update set shop_id = excluded.shop_id, shop_name = excluded.shop_name, role = 'owner', used_at = null;
+  insert into public.trial_claims (email_key, email, whatsapp, ip, shop_id)
+  values (public._email_key(v_email), v_email, p_whatsapp, p_ip, v_shop)
+  on conflict (email_key) do update set shop_id = excluded.shop_id;
+  return v_shop;
+end
+$$;
+
+-- Teste grátis pelo site (#/teste → api/teste.js). Sem cartão. Recusa:
+--   trial_used        este e-mail (ou o mesmo Gmail com pontos/+apelido) ou este WhatsApp já teve teste
+--   already_customer  o e-mail já tem acesso a uma gráfica
+--   rate_limited      muitos testes a partir da mesma conexão (3 por dia)
+create or replace function public.trial_start(p_email text, p_shop_name text, p_owner_name text,
+  p_whatsapp text, p_ip text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_whatsapp text := nullif(regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g'), '');
+  v_shop uuid;
+begin
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
+    raise exception 'invalid_email';
+  end if;
+  if char_length(btrim(coalesce(p_shop_name, ''))) not between 1 and 80
+     or char_length(btrim(coalesce(p_owner_name, ''))) not between 1 and 120 then
+    raise exception 'invalid_name';
+  end if;
+  if v_whatsapp is null or v_whatsapp !~ '^[0-9]{12,13}$' then
+    raise exception 'invalid_whatsapp';
+  end if;
+  if exists (select 1 from public.shop_members m join auth.users u on u.id = m.user_id where lower(u.email) = v_email)
+     or exists (select 1 from public.shop_invites where email = v_email and used_at is null) then
+    raise exception 'already_customer';
+  end if;
+  if exists (select 1 from public.trial_claims where email_key = public._email_key(v_email) or whatsapp = v_whatsapp) then
+    raise exception 'trial_used';
+  end if;
+  if not public._allow('trial:' || coalesce(p_ip, '?'), 3, 86400) then
+    raise exception 'rate_limited';
+  end if;
+  v_shop := public._create_trial(v_email, p_shop_name, v_whatsapp, p_ip, 'gratis', 3);
+  return jsonb_build_object('shop', v_shop, 'days', 3);
+end
+$$;
+
+-- Teste dado à mão pelos donos (ex.: depois de uma demonstração), no SQL Editor do Supabase:
+--   select public.grant_trial('dona@grafica.com', 'Gráfica Exemplo', 'profissional');
+-- Padrão: 3 dias. Ignora a regra de "um teste por pessoa" (decisão dos donos).
+create or replace function public.grant_trial(p_email text, p_shop_name text, p_plan text default 'profissional',
+  p_days integer default 3)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
 begin
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
     raise exception 'invalid_email';
@@ -2287,24 +2427,13 @@ begin
      or exists (select 1 from public.shop_invites where email = v_email and used_at is null) then
     raise exception 'already_customer';
   end if;
-  select * into v_plan from public.plans where id = p_plan;
-  if v_plan.id is null then
-    raise exception 'invalid_plan';
-  end if;
-  insert into public.shops (name, status, plan, seat_limit, device_limit, max_active_orders, current_period_end, owner_email)
-  values (coalesce(nullif(btrim(p_shop_name), ''), 'Minha gráfica'), 'trialing', v_plan.id, v_plan.seat_limit,
-    v_plan.device_limit, v_plan.max_active_orders, now() + make_interval(days => p_days), v_email)
-  returning id into v_shop;
-  insert into public.shop_invites (email, shop_name, shop_id, role)
-  values (v_email, coalesce(nullif(btrim(p_shop_name), ''), 'Minha gráfica'), v_shop, 'owner')
-  on conflict (email) do update set shop_id = excluded.shop_id, role = 'owner', used_at = null;
-  return v_shop;
+  return public._create_trial(v_email, p_shop_name, null, null, coalesce(nullif(p_plan, ''), 'profissional'), p_days);
 end
 $$;
 
 -- Rotina diária de cobrança (api/cobranca.js). Avança o estágio de aviso de cada gráfica
 -- e devolve quem deve receber e-mail hoje:
---   d3: 3 dias de atraso   d7: entrou em só leitura   d15: bloqueada   trial_end: teste acaba em até 2 dias
+--   d3: 3 dias de atraso   d7: entrou em só leitura   d15: bloqueada   trial_end: teste acaba em menos de 1 dia
 create or replace function public.dunning_due()
 returns jsonb
 language plpgsql
@@ -2325,7 +2454,8 @@ begin
   loop
     v_kind := null;
     if r.status = 'trialing' then
-      if r.dunning_stage < 1 and r.current_period_end < now() + interval '2 days' then
+      if r.dunning_stage < 1 and r.current_period_end < now() + interval '1 day'
+         and exists (select 1 from public.shop_members m where m.shop_id = r.id) then
         v_stage := 1; v_kind := 'trial_end';
       end if;
     elsif r.ref is not null then
@@ -2388,7 +2518,7 @@ grant execute on function public.list_plans() to anon, authenticated;
 grant execute on function
   public.signup_start(text, text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
   public.billing_event(text, text, text, jsonb), public.grant_trial(text, text, text, integer),
-  public.dunning_due()
+  public.trial_start(text, text, text, text, text), public.dunning_due(), public.signups_to_drop(text, uuid)
   to service_role;
 
 -- ============================================================================

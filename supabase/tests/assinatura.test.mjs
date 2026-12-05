@@ -206,13 +206,15 @@ await server("public.billing_event('evt_a','PAYMENT_RECEIVED','sub_a',$1)", [{ i
 const annual = (await admin("select billing_cycle, current_period_end::date::text as end from public.shops where asaas_subscription = 'sub_a'"))[0];
 check("anual vale 1 ano", annual?.billing_cycle === "yearly" && annual.end === "2027-12-03", JSON.stringify(annual));
 
-/* K. Teste grátis de 7 dias depois da demo */
+/* K. Teste grátis dado à mão pelos donos (padrão 3 dias) */
 const trialShop = await server("public.grant_trial('E3@graficanova.com','Gráfica Teste','profissional')");
 check("teste grátis criado", typeof trialShop === "string", JSON.stringify(trialShop));
 const trial = await rpc(U.equipe3, "public.join_shop()");
+const trialDays = (await admin("select round(extract(epoch from current_period_end - now()) / 86400) as d from public.shops where id = $1", [trialShop]))[0];
+check("teste manual tem 3 dias por padrão", Number(trialDays?.d) === 3, JSON.stringify(trialDays));
 check("pessoa do teste entra como dona, plano Profissional", trial?.role === "owner" && trial.billing.status === "trialing" && trial.billing.seat_limit === 5, JSON.stringify(trial));
 check("teste repetido para o mesmo e-mail é recusado", (await server("public.grant_trial('e3@graficanova.com','X')")).error?.includes("already_customer"));
-check("rotina avisa quando o teste está acabando", (await admin("update public.shops set current_period_end = now() + interval '1 day' where id = $1", [trialShop]), (await server("public.dunning_due()")).some((item) => item.kind === "trial_end")));
+check("rotina avisa quando o teste está acabando", (await admin("update public.shops set current_period_end = now() + interval '20 hours' where id = $1", [trialShop]), (await server("public.dunning_due()")).some((item) => item.kind === "trial_end")));
 await admin("update public.shops set current_period_end = now() - interval '1 minute' where id = $1", [trialShop]);
 const ended = await rpc(U.equipe3, "public.billing_status()");
 check("teste acabou: bloqueia e oferece assinar", ended?.access === false && ended.can_subscribe === true, JSON.stringify(ended));
@@ -231,6 +233,60 @@ check("Fundador lotado é recusado no cadastro", (await server("public.signup_st
 await admin("delete from public.shops where name like 'F%' and plan = 'fundador'");
 await admin("update public.plans set available_until = now() - interval '1 minute' where id = 'fundador'");
 check("Fundador some da venda depois de 31/01", !(await rpc(null, "public.list_plans()")).some((plan) => plan.id === "fundador"));
+
+/* M. Teste grátis de 3 dias pelo site (sem cartão), sem brechas */
+const T = {
+  ana: "77777777-7777-4777-8777-777777777777",
+  bia: "88888888-8888-4888-8888-888888888888",
+};
+const trialArgs = (email, phone, ip = "7.7.7.7") => [email, "Gráfica da Ana", "Ana", phone, ip];
+const ts = (args) => server("public.trial_start($1, $2, $3, $4, $5)", args);
+check("anônimo não chama trial_start", (await rpc(null, "public.trial_start('a@b.com','G','A','5511999990000','1')")).error?.includes("permission denied"));
+check("logado não chama trial_start", (await rpc(U.intruso, "public.trial_start('a@b.com','G','A','5511999990000','1')")).error?.includes("permission denied"));
+check("teste exige WhatsApp", (await ts(trialArgs("ana.lima@gmail.com", ""))).error?.includes("invalid_whatsapp"));
+check("teste exige e-mail válido", (await ts(trialArgs("ana", "5511988887777"))).error?.includes("invalid_email"));
+const anaStart = await ts(trialArgs("Ana.Lima@gmail.com", "5511988887777"));
+check("teste grátis criado pelo site com 3 dias", anaStart?.days === 3 && typeof anaStart.shop === "string", JSON.stringify(anaStart));
+const anaShop = (await admin("select * from public.shops where id = $1", [anaStart.shop]))[0];
+check("gráfica do teste: em teste, 2 pessoas, 10 projetos", anaShop?.status === "trialing" && anaShop.plan === "gratis" && anaShop.seat_limit === 2 && anaShop.max_active_orders === 10, JSON.stringify(anaShop));
+check("mesmo e-mail não ganha outro teste", (await ts(trialArgs("ana.lima@gmail.com", "5511900001111"))).error?.match(/already_customer|trial_used/));
+check("mesmo Gmail com pontos/+apelido não ganha outro teste", (await ts(trialArgs("a.n.a.l.i.m.a+2@googlemail.com", "5511900002222"))).error?.includes("trial_used"));
+check("mesmo WhatsApp não ganha outro teste", (await ts(trialArgs("outra@empresa.com", "5511988887777"))).error?.includes("trial_used"));
+check("e-mail de quem já é cliente não ganha teste", (await ts(trialArgs("dona@graficanova.com", "5511900003333"))).error?.includes("already_customer"));
+// O relógio só começa na 1ª entrada: simula que a pessoa demorou 2 dias para abrir o e-mail.
+await admin("update public.shops set current_period_end = now() + interval '1 day' where id = $1", [anaStart.shop]);
+check("antes de entrar, não manda aviso de fim de teste", !(await server("public.dunning_due()")).some((item) => item.shop === anaStart.shop));
+await admin("insert into auth.users values ($1, 'ana.lima@gmail.com', now()), ($2, 'bia@estamparia.com', now())", [T.ana, T.bia]);
+const anaIn = await rpc(T.ana, "public.join_shop()");
+const anaLeft = (Date.parse(anaIn?.billing?.trial_ends_at) - Date.now()) / 3600000;
+check("os 3 dias contam da 1ª entrada", anaIn?.role === "owner" && anaLeft > 71.5 && anaLeft <= 72, JSON.stringify(anaIn?.billing));
+check("teste mostra nome 'Teste grátis'", anaIn?.billing?.plan_name === "Teste grátis" && anaIn.billing.can_subscribe === true);
+const anaAgain = await rpc(T.ana, "public.join_shop()");
+check("entrar de novo não renova o teste", Math.abs(Date.parse(anaAgain?.billing?.trial_ends_at) - Date.parse(anaIn.billing.trial_ends_at)) < 1000);
+check("trial_claims não é lido pelo site", (await as(T.ana, "select * from public.trial_claims")).error?.includes("permission denied"));
+// Durante o teste usa normalmente
+check("no teste, dá para usar", (await rpc(T.ana, "public.billing_status()"))?.access === true);
+// Fim do teste: bloqueia, dados ficam
+await admin("update public.shops set current_period_end = now() - interval '1 minute' where id = $1", [anaStart.shop]);
+const anaOver = await rpc(T.ana, "public.billing_status()");
+check("teste acabou: bloqueia e oferece assinar", anaOver?.access === false && anaOver.can_subscribe === true, JSON.stringify(anaOver));
+check("teste acabou: não cria pedido", Boolean((await rpc(T.ana, "public.list_orders()"))?.error));
+// Assina: mesma gráfica, mês pago conta do dia do pagamento
+const anaPay = await server("public.signup_start('ana.lima@gmail.com','Gráfica da Ana','Ana',null,'12345678901','7.7.7.8','essencial')");
+check("quem testou assina para a mesma gráfica", anaPay?.existing_shop === true && anaPay.price == 149, JSON.stringify(anaPay));
+await server("public.signup_attach($1, 'cus_ana', 'sub_ana')", [anaPay.id]);
+const anaToday = new Date().toISOString().slice(0, 10);
+const payEv = await server("public.billing_event('evt_ana','PAYMENT_RECEIVED','sub_ana',$1)", [{ id: "pay_ana", dueDate: anaToday }]);
+const anaPaid = (await admin("select id, plan, status, current_period_end::date::text as end, seat_limit from public.shops where asaas_subscription = 'sub_ana'"))[0];
+const anaMonth = new Date(`${anaToday}T12:00:00Z`); anaMonth.setUTCMonth(anaMonth.getUTCMonth() + 1);
+check("pagou: mesma gráfica, plano Essencial, ativo", payEv?.action === "reactivated" && anaPaid?.id === anaStart.shop && anaPaid.plan === "essencial" && anaPaid.status === "active" && anaPaid.seat_limit === 2, JSON.stringify(anaPaid));
+check("mês pago começa no dia do pagamento", anaPaid?.end === anaMonth.toISOString().slice(0, 10), JSON.stringify(anaPaid));
+// Limite de testes por conexão
+await ts(["c1@x.com", "G", "A", "5511911110001", "9.9.9.9"]);
+await ts(["c2@x.com", "G", "A", "5511911110002", "9.9.9.9"]);
+await ts(["c3@x.com", "G", "A", "5511911110003", "9.9.9.9"]);
+check("no máximo 3 testes por dia na mesma conexão", (await ts(["c4@x.com", "G", "A", "5511911110004", "9.9.9.9"])).error?.includes("rate_limited"));
+check("pedido recusado não gasta o limite de outra conexão", typeof (await ts(["bia@estamparia.com", "G", "Bia", "5521977776666", "8.8.8.8"]))?.shop === "string");
 
 console.log(`\n${passed} verificações de assinatura passaram, ${failures.length} falharam.`);
 failures.forEach((failure) => console.log("  FALHOU:", failure));

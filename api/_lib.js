@@ -10,7 +10,7 @@
 //   SITE_URL                   endereço do site, ex.: https://luck.vercel.app
 //   RESEND_API_KEY, EMAIL_FROM opcionais: e-mails de aviso de atraso/bloqueio
 
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const env = (name) => (process.env[name] || "").trim();
 
@@ -41,6 +41,44 @@ export function sameSecret(a, b) {
   const x = Buffer.from(String(a || ""));
   const y = Buffer.from(String(b || ""));
   return x.length > 0 && x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * Assinatura curta do id da cobrança: a página de pagamento só consulta a situação da
+ * cobrança que o próprio servidor entregou (ninguém consulta cobranças alheias pelo id).
+ */
+export function paymentToken(paymentId) {
+  const key = env("ASAAS_WEBHOOK_TOKEN") || SERVICE_KEY || "sem-chave";
+  return createHmac("sha256", key).update(`pagamento:${paymentId}`).digest("base64url").slice(0, 32);
+}
+
+/**
+ * QR Code e "copia e cola" do Pix de uma cobrança. Devolve null se o Pix não estiver
+ * disponível (ex.: conta do Asaas sem chave Pix cadastrada): a página oferece cartão e boleto.
+ */
+export async function pixFor(paymentId) {
+  try {
+    const pix = await asaas(`/payments/${paymentId}/pixQrCode`);
+    if (!pix?.payload || !pix?.encodedImage) return null;
+    return { image: `data:image/png;base64,${pix.encodedImage}`, payload: pix.payload, expiresAt: pix.expirationDate || null };
+  } catch (error) {
+    console.warn("Pix indisponível para a cobrança", paymentId, "-", error.message);
+    return null;
+  }
+}
+
+/** Apaga no Asaas assinaturas abandonadas (sem pagamento). Falha em uma não impede as outras. */
+export async function dropSubscriptions(ids) {
+  let dropped = 0;
+  for (const id of Array.isArray(ids) ? ids : []) {
+    try {
+      await asaas(`/subscriptions/${id}`, { method: "DELETE" });
+      dropped += 1;
+    } catch (error) {
+      console.warn("não deu para apagar a assinatura", id, "-", error.message);
+    }
+  }
+  return dropped;
 }
 
 /** Chama uma função do banco com a chave service_role. */

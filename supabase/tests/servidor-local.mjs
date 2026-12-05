@@ -11,6 +11,10 @@ import { createLocalDb, runAs } from "./base-local.mjs";
 
 export const TEST_KEY = "chave-publica-de-teste";
 export const TEST_PASSWORD = "luck-teste-local";
+// Login por código: aqui o código é sempre este (não manda e-mail de verdade).
+export const TEST_CODE = "123456";
+// Chave "service_role" de mentira, para rodar as rotas /api contra esta imitação.
+export const TEST_SERVICE_KEY = "chave-secreta-de-teste";
 export const TEST_USERS = [
   { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: "dona@teste.local", shop: "Gráfica Teste" },
   { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", email: "outra@teste.local", shop: "Outra Gráfica" },
@@ -42,6 +46,9 @@ const parseJson = (buffer) => {
 
 export async function startLocalSupabase(port = 54321) {
   const db = await createLocalDb();
+  await db.exec("grant usage on schema public, auth to service_role");
+  // contas criadas aqui pelo login por código (além das TEST_USERS)
+  const users = new Map(TEST_USERS.map((user) => [user.id, user]));
   const files = new Map(); // "<bucket>/<caminho>" -> { body, type }
 
   for (const user of TEST_USERS) {
@@ -59,8 +66,10 @@ export async function startLocalSupabase(port = 54321) {
     return run;
   };
 
+  // Token com o mesmo formato de um JWT (o site lê o e-mail do meio dele), mas sem assinatura de verdade.
+  const tokenFor = (user) => `teste.${Buffer.from(JSON.stringify({ sub: user.id, email: user.email })).toString("base64url")}.local`;
   const session = (user) => ({
-    access_token: `teste.${user.id}`,
+    access_token: tokenFor(user),
     refresh_token: `renova.${user.id}`,
     token_type: "bearer",
     expires_in: 3600,
@@ -70,8 +79,9 @@ export async function startLocalSupabase(port = 54321) {
   /** Quem está chamando: { user } (logado), { user: null } (anônimo) ou { invalid: true }. */
   function caller(req) {
     const bearer = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (req.headers.apikey === TEST_SERVICE_KEY && (!bearer || bearer === TEST_SERVICE_KEY)) return { user: null, service: true };
     if (!bearer || bearer === TEST_KEY) return { user: null };
-    const known = TEST_USERS.find((user) => bearer === `teste.${user.id}`);
+    const known = [...users.values()].find((user) => bearer === tokenFor(user));
     return known ? { user: known.id } : { invalid: true };
   }
 
@@ -92,7 +102,19 @@ export async function startLocalSupabase(port = 54321) {
       }
       const list = keys.map((key, i) => `${key} => $${i + 1}`).join(", ");
       try {
-        const result = await runAs(db, who.user, `select public.${name}(${list}) as r`, keys.map((key) => args[key]), headersOf(req));
+        const sql = `select public.${name}(${list}) as r`;
+        const values = keys.map((key) => args[key]);
+        let result;
+        if (who.service) {
+          await db.exec("set role service_role");
+          try {
+            result = await db.query(sql, values);
+          } finally {
+            await db.exec("reset role");
+          }
+        } else {
+          result = await runAs(db, who.user, sql, values, headersOf(req));
+        }
         const value = result.rows[0]?.r;
         return value === undefined || value === "" ? [204, null] : [200, value];
       } catch (error) {
@@ -191,7 +213,7 @@ export async function startLocalSupabase(port = 54321) {
       return [200, session(user)];
     }
     if (grant === "refresh_token") {
-      const user = TEST_USERS.find((item) => body.refresh_token === `renova.${item.id}`);
+      const user = [...users.values()].find((item) => body.refresh_token === `renova.${item.id}`);
       if (!user) return [400, { code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" }];
       return [200, session(user)];
     }
@@ -214,6 +236,19 @@ export async function startLocalSupabase(port = 54321) {
         return send(...auth(url.searchParams.get("grant_type"), parseJson(body)));
       }
       if (path === "/auth/v1/logout") return send(204, null);
+      if (path === "/auth/v1/otp" && req.method === "POST") return send(200, {});
+      if (path === "/auth/v1/verify" && req.method === "POST") {
+        const { email, token } = parseJson(body);
+        const address = String(email || "").trim().toLowerCase();
+        if (token !== TEST_CODE || !address) return send(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" });
+        let user = [...users.values()].find((item) => item.email === address);
+        if (!user) {
+          user = { id: crypto.randomUUID(), email: address };
+          users.set(user.id, user);
+          await exclusive(() => db.query("insert into auth.users values ($1, $2, now())", [user.id, address]));
+        }
+        return send(200, session(user));
+      }
       if (path === "/auth/v1/settings") return send(200, { disable_signup: true, external: { email: true } });
       if ((match = path.match(/^\/rest\/v1\/rpc\/([a-z_]+)$/)) && req.method === "POST") {
         return send(...(await rpc(match[1], parseJson(body), req)));

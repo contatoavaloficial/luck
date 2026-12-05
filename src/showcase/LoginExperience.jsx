@@ -459,9 +459,10 @@ export default function LoginExperience({ children }) {
               Gire a camisa, troque o modelo e a cor. É assim que seu cliente vai ver a arte dele, antes de aprovar.
             </p>
             <Benefits animate={stage === "ready" && !reduced} />
-            <a className="lx-cta" href="#/assinar">
-              Começar agora <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+            <a className="lx-cta" href="#/teste">
+              Testar grátis por 3 dias <i className="fa-solid fa-arrow-right" aria-hidden="true" />
             </a>
+            <p className="lx-cta-note">Sem cartão. Depois, planos a partir de R$ 99/mês no Pix.</p>
           </div>
           {children}
         </section>

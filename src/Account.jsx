@@ -18,6 +18,29 @@ const STATUS = {
 const date = (value) =>
   value ? new Date(value).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 
+const dateTime = (value) =>
+  value ? new Date(value).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às") : "";
+
+/** Guarda o nome da gráfica para já vir preenchido na tela de planos. */
+const rememberShop = (shop) => () => {
+  try {
+    sessionStorage.setItem("aval:loja", shop?.name || "");
+  } catch {
+    // sem armazenamento
+  }
+};
+
+/** "2 dias e 5 h", "5 h e 12 min", "12 min". */
+export function timeLeft(until) {
+  const ms = Math.max(0, Date.parse(until) - Date.now());
+  const minutes = Math.floor(ms / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days >= 1) return `${days} ${days === 1 ? "dia" : "dias"}${hours ? ` e ${hours} h` : ""}`;
+  if (hours >= 1) return `${hours} h${minutes % 60 ? ` e ${minutes % 60} min` : ""}`;
+  return `${Math.max(1, minutes)} min`;
+}
+
 const whatsappLink = (text) => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(text)}`;
 
 function PayButton({ billing, label = "Pagar agora" }) {
@@ -61,7 +84,7 @@ export function BillingPanel({ shop }) {
         {!courtesy && billing.current_period_end && (
           <div>
             <dt>{billing.status === "canceled" ? "Acesso até" : billing.status === "trialing" ? "Teste grátis até" : "Pago até"}</dt>
-            <dd>{date(billing.current_period_end)}</dd>
+            <dd>{billing.status === "trialing" ? dateTime(billing.current_period_end) : date(billing.current_period_end)}</dd>
           </div>
         )}
         {billing.warning && billing.read_only_at && !billing.read_only && (
@@ -93,8 +116,8 @@ export function BillingPanel({ shop }) {
       </dl>
       {shop?.role === "owner" && <PayButton billing={billing} label="Pagar a cobrança em aberto" />}
       {shop?.role === "owner" && billing.status === "trialing" && (
-        <a className="btn btn-primary btn-block" href="#/assinar">
-          Assinar agora e manter tudo
+        <a className="btn btn-primary btn-block" href="#/assinar" onClick={rememberShop(shop)}>
+          Escolher plano e manter tudo
         </a>
       )}
       {!courtesy && shop?.role === "owner" && (
@@ -265,6 +288,65 @@ export function BillingBanner({ shop }) {
   );
 }
 
+/** Faixa do teste grátis: quanto falta e o atalho para os planos. Atualiza sozinha a cada minuto. */
+export function TrialBanner({ shop }) {
+  const [, tick] = useState(0);
+  const billing = shop.billing || {};
+  const until = billing.trial_ends_at || billing.current_period_end;
+  const urgent = Boolean(until) && Date.parse(until) - Date.now() < 24 * 3600000;
+  // Aparece inteira ao abrir; depois de 10 s vira um atalho pequeno (para não cobrir o editor).
+  // No último dia ela volta inteira a cada vez que a pessoa abre a Aval.
+  const [small, setSmall] = useState(() => {
+    try {
+      return !urgent && sessionStorage.getItem("aval:faixa-teste") === "mini";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (small) return undefined;
+    const timer = setTimeout(() => {
+      setSmall(true);
+      try {
+        sessionStorage.setItem("aval:faixa-teste", "mini");
+      } catch {
+        // sem armazenamento
+      }
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [small]);
+  if (!until) return null;
+  const owner = shop.role === "owner";
+  if (small) {
+    return (
+      <button type="button" className={`trial-chip${urgent ? " is-urgent" : ""}`} onClick={() => setSmall(false)}>
+        <i className="fa-solid fa-gift" aria-hidden="true" /> Teste: {timeLeft(until)}
+      </button>
+    );
+  }
+  return (
+    <div className={`billing-banner is-trial${urgent ? " is-urgent" : ""}`} role="status">
+      <i className="fa-solid fa-gift" aria-hidden="true" />
+      <span>
+        <strong>Teste grátis:</strong> faltam {timeLeft(until)} (até {dateTime(until)}).
+        {!owner && " Avise a dona da gráfica para assinar."}
+      </span>
+      {owner && (
+        <a className="btn btn-small btn-primary" href="#/assinar" onClick={rememberShop(shop)}>
+          Ver planos
+        </a>
+      )}
+      <button type="button" className="icon-btn" aria-label="Diminuir aviso" onClick={() => setSmall(true)}>
+        <i className="fa-solid fa-minus" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 /** Tela quando a assinatura está bloqueada (atraso além da carência, estorno ou cancelamento vencido). */
 export function BillingBlocked({ shop, onRetry, onLogout }) {
   const billing = shop.billing || {};
@@ -273,18 +355,24 @@ export function BillingBlocked({ shop, onRetry, onLogout }) {
     billing.status === "suspended"
       ? "O acesso foi suspenso por estorno ou contestação do pagamento. Fale com a gente para regularizar."
       : billing.status === "trialing"
-        ? "Seu teste grátis terminou. Assine para continuar: tudo o que você fez no teste continua na conta."
+        ? owner
+          ? "Gostou? Escolha um plano e pague no Pix: a liberação é na hora e tudo o que você fez no teste continua aqui. Seus pedidos ficam guardados por 60 dias."
+          : "O teste grátis da gráfica terminou. Avise a dona da conta para escolher um plano."
         : billing.status === "canceled"
         ? "A assinatura foi cancelada e o período pago terminou. Seus pedidos e arquivos continuam guardados: assine de novo para voltar a usar."
         : owner
           ? "O pagamento da assinatura está em aberto há mais de 15 dias. Pague a cobrança e o acesso volta na hora. Seus pedidos e arquivos ficam guardados por 60 dias, e os links dos seus clientes seguem funcionando."
           : "A assinatura da gráfica está com o pagamento em aberto. Avise a dona da conta para regularizar.";
   return (
-    <Message icon="fa-lock" title="Assinatura bloqueada" text={text}>
+    <Message
+      icon={billing.status === "trialing" ? "fa-hourglass-end" : "fa-lock"}
+      title={billing.status === "trialing" ? "Seu teste grátis terminou" : "Assinatura bloqueada"}
+      text={text}
+    >
       {owner && <PayButton billing={billing} />}
       {owner && billing.can_subscribe && (
-        <a className="btn btn-primary btn-block" href="#/assinar">
-          Assinar agora
+        <a className="btn btn-primary btn-block" href="#/assinar" onClick={rememberShop(shop)}>
+          {billing.status === "trialing" ? "Escolher meu plano" : "Assinar agora"}
         </a>
       )}
       <button type="button" className="btn btn-block" onClick={onRetry}>

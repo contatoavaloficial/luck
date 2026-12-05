@@ -38,10 +38,16 @@ globalThis.fetch = async (input, options = {}) => {
     }
   }
   if (url.includes("api-sandbox.asaas.com/v3/customers")) return reply(200, { id: "cus_9" });
-  if (url.endsWith("/v3/subscriptions")) return reply(200, { id: "sub_9" });
-  if (url.includes("/v3/subscriptions/sub_9/payments")) {
-    return reply(200, { data: [{ id: "pay_9", invoiceUrl: "https://asaas/i/9" }] });
+  if (url.endsWith("/v3/subscriptions")) return reply(200, { id: globalThis.subId || "sub_9" });
+  if (/\/v3\/subscriptions\/sub_\w+\/payments/.test(url)) {
+    return reply(200, { data: [{ id: "pay_9", invoiceUrl: "https://asaas/i/9", value: 249, dueDate: "2026-12-05" }] });
   }
+  if (options.method === "DELETE" && /\/v3\/subscriptions\/sub_\w+$/.test(url)) return reply(200, { deleted: true });
+  if (url.endsWith("/v3/payments/pay_9/pixQrCode")) {
+    if (globalThis.semPix) return reply(400, { errors: [{ description: "Nenhuma chave Pix cadastrada" }] });
+    return reply(200, { success: true, encodedImage: "iVBORw0KGgo=", payload: "00020101pix-copia-e-cola", expirationDate: "2026-12-06 23:59:59" });
+  }
+  if (url.endsWith("/v3/payments/pay_9")) return reply(200, { id: "pay_9", status: globalThis.pixPago ? "RECEIVED" : "PENDING", billingType: "PIX" });
   if (url.includes("/auth/v1/otp")) return reply(200, {});
   return reply(404, {});
 };
@@ -49,8 +55,10 @@ globalThis.fetch = async (input, options = {}) => {
 const { default: assinar } = await import("../../api/assinar.js");
 const { default: webhook } = await import("../../api/asaas-webhook.js");
 const { default: cobranca } = await import("../../api/cobranca.js");
+const { default: teste } = await import("../../api/teste.js");
+const { default: pagamento } = await import("../../api/pagamento.js");
 
-function call(handler, { method = "POST", body = {}, headers = {} } = {}) {
+function call(handler, { method = "POST", body = {}, headers = {}, query = "/" } = {}) {
   return new Promise((resolve) => {
     const res = {
       statusCode: 200,
@@ -62,7 +70,7 @@ function call(handler, { method = "POST", body = {}, headers = {} } = {}) {
         resolve({ status: this.statusCode, body: JSON.parse(data) });
       },
     };
-    handler({ method, body, headers: { "x-real-ip": "8.8.8.8", ...headers } }, res);
+    handler({ method, body, url: query, headers: { "x-real-ip": "8.8.8.8", ...headers } }, res);
   });
 }
 
@@ -95,6 +103,23 @@ check(
   sub?.body.value === 249 && sub.body.cycle === "MONTHLY" && sub.body.billingType === "UNDEFINED",
   JSON.stringify(sub?.body),
 );
+check("devolve o Pix (QR Code e copia e cola) para a página do site", ok.body.pix?.payload === "00020101pix-copia-e-cola" && ok.body.pix.image.startsWith("data:image/png;base64,"), JSON.stringify(ok.body));
+check("devolve valor e plano da cobrança", ok.body.payment?.id === "pay_9" && ok.body.payment.value === 249 && ok.body.payment.plan === "Profissional");
+const status = (id, t, extra = "") => call(pagamento, { method: "GET", query: `/api/pagamento?id=${id}&t=${t}${extra}` });
+check("situação da cobrança: aguardando", (await status("pay_9", ok.body.payment.token)).body.status === "pending");
+check("situação sem a assinatura certa é recusada", (await status("pay_9", "chute")).status === 404);
+check("situação de cobrança alheia é recusada", (await status("pay_8", ok.body.payment.token)).status === 404);
+globalThis.pixPago = true;
+check("situação da cobrança: Pix pago", (await status("pay_9", ok.body.payment.token)).body.status === "paid");
+globalThis.pixPago = false;
+check("recarregar a página traz o Pix de novo", (await status("pay_9", ok.body.payment.token, "&pix=1")).body.pix?.payload === "00020101pix-copia-e-cola");
+globalThis.semPix = true;
+globalThis.subId = "sub_np";
+const noPix = await call(assinar, { body: { ...form, email: "sempix@teste.com" } });
+check("sem chave Pix na conta: cadastro segue, com cartão/boleto", noPix.status === 200 && noPix.body.pix === null && noPix.body.payUrl, JSON.stringify(noPix.body));
+globalThis.semPix = false;
+globalThis.subId = null;
+await db.query("delete from public.signups where email = 'sempix@teste.com'");
 check("volta para #/bem-vindo depois de pagar", sub?.body.callback?.successUrl === "https://luck.test/#/bem-vindo");
 check("chave do Asaas vai só no cabeçalho do servidor", sub?.headers.access_token === "asaas-key");
 
@@ -127,10 +152,33 @@ await call(assinar, { body: yearlyForm });
 const subs = calls.filter((item) => item.url.endsWith("/v3/subscriptions"));
 check("anual vai para o Asaas como YEARLY de 10 meses", subs.at(-1)?.body.cycle === "YEARLY" && subs.at(-1).body.value === 1490, JSON.stringify(subs.at(-1)?.body));
 
+/* Voltou e escolheu outro plano: a assinatura anterior (sem pagar) é apagada no Asaas */
+globalThis.subId = "sub_t1";
+await call(assinar, { body: { ...form, email: "troca@teste.com", plan: "essencial" } });
+globalThis.subId = "sub_t2";
+await call(assinar, { body: { ...form, email: "troca@teste.com", plan: "equipe" } });
+globalThis.subId = null;
+const deletes = calls.filter((item) => item.url.includes("/v3/subscriptions/sub_t"));
+check("trocar de plano apaga a assinatura anterior no Asaas", deletes.some((item) => item.url.endsWith("/sub_t1")) && !deletes.some((item) => item.url.endsWith("/sub_t2")), JSON.stringify(deletes.map((d) => d.url)));
+await db.query("update public.signups set created_at = now() - interval '6 days' where asaas_subscription = 'sub_t2'");
+
+/* Teste grátis pelo site */
+const trialForm = { shopName: "Estamparia Bia", ownerName: "Bia", email: "Bia.Souza@gmail.com", whatsapp: "5521977776666", terms: true };
+check("teste: sem aceitar os termos é recusado", (await call(teste, { body: { ...trialForm, terms: false } })).status === 400);
+const otpBefore = otp().length;
+const trialOk = await call(teste, { body: trialForm });
+check("teste grátis começa e manda o código", trialOk.status === 200 && trialOk.body.emailSent === true && otp().length === otpBefore + 1 && otp().at(-1).body.email === "bia.souza@gmail.com", JSON.stringify(trialOk));
+const trialAgain = await call(teste, { body: { ...trialForm, email: "biasouza+1@gmail.com" } });
+check("teste repetido (mesmo Gmail) volta com mensagem clara", trialAgain.status === 409 && trialAgain.body.code === "trial_used" && /já usou o teste/.test(trialAgain.body.error), JSON.stringify(trialAgain));
+const trialPhone = await call(teste, { body: { ...trialForm, email: "outra@estamparia.com" } });
+check("teste repetido (mesmo WhatsApp) é recusado", trialPhone.status === 409 && trialPhone.body.code === "trial_used");
+check("teste: robô (campo isca) não cria nada", (await call(teste, { body: { ...trialForm, email: "robo@x.com", whatsapp: "5511900000000", website: "x" } })).status === 200 && !(await db.query("select 1 from public.trial_claims where email = 'robo@x.com'")).rows.length);
+
 process.env.CRON_SECRET = "segredo-cron";
 check("rotina diária sem o segredo é recusada", (await call(cobranca, { method: "GET" })).status === 401);
 const daily = await call(cobranca, { method: "GET", headers: { authorization: "Bearer segredo-cron" } });
 check("rotina diária com o segredo roda", daily.status === 200 && daily.body.ok === true, JSON.stringify(daily));
+check("rotina apaga no Asaas cadastros sem pagamento há 5 dias", daily.body.dropped >= 1 && calls.some((item) => item.url.endsWith("/sub_t2")), JSON.stringify(daily.body));
 
 console.log(`\n${passed} verificações das rotas /api passaram, ${failures.length} falharam.`);
 failures.forEach((failure) => console.log("  FALHOU:", failure));

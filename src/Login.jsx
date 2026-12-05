@@ -11,7 +11,7 @@ import {
   takeLinkNotice,
   verifyLoginCode,
 } from "./auth.js";
-import Account, { BillingBanner, BillingBlocked } from "./Account.jsx";
+import Account, { BillingBanner, BillingBlocked, TrialBanner } from "./Account.jsx";
 import PageScroll from "./PageScroll.jsx";
 import "./CSS/auth-glass.css";
 import LoginExperience from "./showcase/LoginExperience.jsx";
@@ -210,7 +210,7 @@ function LoginForm({ notice, onEnter }) {
           )}
         </div>
         <p className="muted login-foot">
-          Ainda não usa a {COMPANY.name}? <a href="#/assinar">Assine agora</a>
+          Ainda não usa a {COMPANY.name}? <a href="#/teste">Teste 3 dias grátis</a>
         </p>
       </form>
       </LoginExperience>
@@ -322,6 +322,7 @@ export default function LoginGate({ children }) {
       <>
         {children(leave, state.shop)}
         {billing?.warning && <BillingBanner shop={state.shop} />}
+        {billing?.status === "trialing" && !billing.warning && <TrialBanner shop={state.shop} />}
         {accountOpen && <Account shop={state.shop} onClose={closeAccount} onLogout={leave} />}
       </>
     );
@@ -341,8 +342,11 @@ export default function LoginGate({ children }) {
         title="Conta ainda não liberada"
         text="Este e-mail ainda não tem uma gráfica na Aval. Se você acabou de assinar, aguarde a confirmação do pagamento (Pix e cartão confirmam em minutos). Se é da equipe, peça para a dona da gráfica convidar este e-mail."
       >
-        <a className="btn btn-primary btn-block" href="#/assinar">
-          Assinar a Aval
+        <a className="btn btn-primary btn-block" href="#/teste">
+          Testar 3 dias grátis
+        </a>
+        <a className="btn btn-block" href="#/assinar">
+          Ver os planos
         </a>
         <button type="button" className="btn btn-block" onClick={refreshShop}>
           Já paguei, conferir de novo
