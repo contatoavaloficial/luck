@@ -9,6 +9,7 @@ import { sendLoginCode, verifyLoginCode } from "./auth.js";
 import PageScroll from "./PageScroll.jsx";
 import { Terms } from "./Signup.jsx";
 import "./CSS/auth-glass.css";
+import { trackOnce } from "./pixel.js";
 
 const onlyDigits = (value) => value.replace(/\D/g, "");
 
@@ -70,6 +71,8 @@ export function TrialPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return setState({ status: "error", message: data.error || "Não foi possível começar agora.", code: data.code });
       remember(email);
+      trackOnce("Lead", { content_name: "teste_3_dias" }, data.eventId);
+      trackOnce("StartTrial", { content_name: "teste_3_dias", value: 0, currency: "BRL" }, data.eventId);
       if (data.emailSent === false) await sendLoginCode(email).catch(() => {});
       setStep("code");
       setState({ status: "idle" });
@@ -84,6 +87,7 @@ export function TrialPage() {
     setState({ status: "busy" });
     try {
       await verifyLoginCode(email, code);
+      trackOnce("CompleteRegistration", { content_name: "teste_3_dias", status: true });
       window.location.hash = "#/";
     } catch (error) {
       setState({ status: "error", message: error.message });

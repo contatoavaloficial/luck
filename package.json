@@ -34,6 +34,7 @@
     "gsap-trial": "^3.12.7",
     "leva": "^0.9.35",
     "locomotive-scroll": "^4.1.4",
+    "nodemailer": "^6.10.1",
     "postprocessing": "^6.36.7",
     "r3f-perf": "^7.2.1",
     "react": "^18.3.1",

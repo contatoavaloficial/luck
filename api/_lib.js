@@ -8,9 +8,10 @@
 //   ASAAS_ENV                  "sandbox" (testes) ou "production"
 //   ASAAS_WEBHOOK_TOKEN        token escolhido ao cadastrar o webhook no Asaas
 //   SITE_URL                   endereço do site, ex.: https://luck.vercel.app
-//   RESEND_API_KEY, EMAIL_FROM opcionais: e-mails de aviso de atraso/bloqueio
+//   SMTP_USER + SMTP_PASS (Gmail) ou RESEND_API_KEY + EMAIL_FROM: e-mails de aviso (api/_mail.js)
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { brandedHtml, mailProvider, sendMail } from "./_mail.js";
 
 const env = (name) => (process.env[name] || "").trim();
 
@@ -152,15 +153,20 @@ export async function sendAccessEmail(email) {
   }
 }
 
-/** E-mail avulso (aviso de atraso/bloqueio). Só funciona com RESEND_API_KEY configurada. */
-export async function sendNotice(to, subject, text) {
-  if (!env("RESEND_API_KEY") || !env("EMAIL_FROM") || !to) return false;
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: env("EMAIL_FROM"), to: [to], subject, text }),
-  });
-  return response.ok;
+/**
+ * E-mail avulso (avisos de cobrança, fim do teste, pagamento confirmado). Sai pelo Resend ou pelo
+ * Gmail/SMTP (veja api/_mail.js). Devolve false se nenhum dos dois estiver configurado.
+ * `extra.button` + `extra.link` mostram um botão verde no e-mail.
+ */
+export async function sendNotice(to, subject, text, extra = {}) {
+  if (!to) return false;
+  if (!mailProvider()) {
+    console.warn("e-mail não enviado: configure SMTP_USER/SMTP_PASS (Gmail) ou RESEND_API_KEY/EMAIL_FROM na Vercel");
+    return false;
+  }
+  const title = subject.replace(/^Aval:\s*/, "");
+  const html = brandedHtml({ title, body: text, button: extra.button, link: extra.link });
+  return sendMail({ to, subject, text, html, idempotencyKey: extra.idempotencyKey });
 }
 
 /** Lê o corpo JSON (a Vercel já entrega pronto; em outros ambientes, lê o stream). */

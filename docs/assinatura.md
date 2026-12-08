@@ -112,7 +112,10 @@ Gráficas criadas por convite manual (como a do próprio time) ficam no plano **
 | `ASAAS_ENV` | `sandbox` para testes, `production` para valer |
 | `ASAAS_WEBHOOK_TOKEN` | o mesmo token do webhook no Asaas |
 | `SITE_URL` | ex.: `https://luck.vercel.app` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | e-mails da régua de atraso (D0/D3/D7/D15) e de fim de teste (1 dia antes) |
+| `SMTP_USER`, `SMTP_PASS` | e-mails da Aval pelo Gmail (o mesmo e-mail e a mesma **senha de app** usados no SMTP do Supabase): boas-vindas e pagamento confirmado, régua de atraso (D0/D3/D7/D15), fim do teste e avisos de pedido. Opcional: `EMAIL_FROM` (`Aval <seu@gmail.com>`), `SMTP_HOST`/`SMTP_PORT` para outro provedor |
+| `RESEND_API_KEY`, `EMAIL_FROM` | alternativa ao Gmail quando houver domínio próprio (se as duas existirem, o Resend é usado) |
+| `META_PIXEL_ID` | ID do Pixel da Meta: liga o pixel no site (vale no próximo deploy) |
+| `META_CAPI_TOKEN` | token da API de Conversões (Gerenciador de Eventos): manda Lead/StartTrial e Purchase também pelo servidor. Opcional: `META_TEST_EVENT_CODE` para conferir em "Testar eventos" |
 | `CRON_SECRET` | opcional: qualquer texto longo; protege a rotina diária `/api/cobranca` |
 
 ## Testes

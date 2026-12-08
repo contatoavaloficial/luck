@@ -154,6 +154,13 @@ export default function LoginExperience({ children }) {
   const coarse = useMemo(() => media("(pointer: coarse)"), []);
   const reduced = useMemo(() => media("(prefers-reduced-motion: reduce)"), []);
   const [webgl] = useState(hasWebGL);
+  const [returning] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem("luck:ultimo-email"));
+    } catch {
+      return false;
+    }
+  });
   const quality = useMemo(() => detectQuality(coarse), [coarse]);
   const motion = useMemo(
     () => ({ ambient: !reduced, parallax: !reduced && !coarse && !quality.low }),
@@ -454,7 +461,7 @@ export default function LoginExperience({ children }) {
         {/* Tocar no formulário durante a apresentação já mostra a tela de login. */}
         <section ref={panelRef} className="lx-panel" onFocusCapture={skip} onPointerDownCapture={skip}>
           <div className="lx-intro-copy">
-            <h2 className="lx-headline">Experimente o AVAL antes de começar.</h2>
+            <h2 className="lx-headline">Experimente a Aval antes de começar.</h2>
             <p className="lx-lead">
               Gire a camisa, troque o modelo e a cor. É assim que seu cliente vai ver a arte dele, antes de aprovar.
             </p>
@@ -497,11 +504,16 @@ export default function LoginExperience({ children }) {
         </aside>
       </div>
 
-      {stage === "ready" && formOffscreen && (
+      {/* Quem nunca entrou neste aparelho (ex.: veio de um anúncio) vê o teste grátis; quem já usa, o login. */}
+      {stage === "ready" && formOffscreen && (returning ? (
         <button type="button" className="lx-jump" onClick={goToForm}>
           <i className="fa-solid fa-right-to-bracket" aria-hidden="true" /> Entrar na sua gráfica
         </button>
-      )}
+      ) : (
+        <a className="lx-jump" href="#/teste">
+          <i className="fa-solid fa-bolt" aria-hidden="true" /> Testar grátis por 3 dias
+        </a>
+      ))}
 
       {/* Camada da apresentação: marca no fim e botão de pular. */}
       {stage !== "ready" && (

@@ -3,6 +3,8 @@
 // Cria a gráfica em teste (um teste por e-mail e por WhatsApp, para sempre) e manda o código de
 // acesso para o e-mail. Os 3 dias contam a partir da primeira entrada (veja join_shop no setup.sql).
 
+import { randomUUID } from "node:crypto";
+import { sendMetaEvents } from "./_meta.js";
 import { clientIp, missingConfig, readBody, rpc, sendAccessEmail, sendJson } from "./_lib.js";
 
 const ERRORS = {
@@ -46,12 +48,23 @@ export default async function handler(req, res) {
     console.error("teste: trial_start", error.message);
     return sendJson(res, 500, { error: "Não foi possível começar agora. Tente de novo em instantes." });
   }
+  // Conversão para os anúncios (mesmo id que o pixel do navegador usa).
+  const eventId = `teste-${randomUUID()}`;
+  const conversion = sendMetaEvents(
+    [
+      { name: "Lead", id: eventId, email, phone: body.whatsapp, data: { content_name: "teste_3_dias" } },
+      { name: "StartTrial", id: eventId, email, phone: body.whatsapp, value: 0, data: { content_name: "teste_3_dias" } },
+    ],
+    req,
+  );
   try {
     await sendAccessEmail(email);
   } catch (error) {
     // O teste já está criado: a pessoa pede o código de novo na tela.
     console.error("teste: e-mail", error.message);
-    return sendJson(res, 200, { ok: true, emailSent: false });
+    await conversion;
+    return sendJson(res, 200, { ok: true, emailSent: false, eventId });
   }
-  return sendJson(res, 200, { ok: true, emailSent: true });
+  await conversion;
+  return sendJson(res, 200, { ok: true, emailSent: true, eventId });
 }

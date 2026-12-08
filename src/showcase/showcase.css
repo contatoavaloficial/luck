@@ -1276,6 +1276,7 @@
     box-shadow: 0 14px 34px -12px rgba(2, 141, 62, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
     animation: lx-rise 400ms var(--lx-ease) both;
     cursor: pointer;
+    text-decoration: none;
   }
 }
 

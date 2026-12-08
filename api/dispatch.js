@@ -15,11 +15,12 @@
 //   SUPABASE_URL                 endereço do projeto (ou VITE_SUPABASE_URL)
 //   SUPABASE_SERVICE_ROLE_KEY    chave "service_role" (secreta; nunca no site)
 //   VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT (mailto:voce@dominio)
-//   RESEND_API_KEY / EMAIL_FROM  (opcional) e-mail, ex.: "Aval <avisos@seudominio.com>"
+//   SMTP_USER/SMTP_PASS (Gmail) ou RESEND_API_KEY/EMAIL_FROM  e-mail (veja api/_mail.js)
 //   WHATSAPP_TOKEN / WHATSAPP_PHONE_ID / WHATSAPP_TEMPLATE  (opcional)
 //   APP_URL                      endereço do site, para os links (ex.: https://luck.vercel.app)
 
 import webpush from "web-push";
+import { brandedHtml, mailProvider, sendMail } from "./_mail.js";
 
 const env = (name) => (process.env[name] || "").trim();
 const SUPABASE_URL = (env("SUPABASE_URL") || env("VITE_SUPABASE_URL")).replace(/\/+$/, "");
@@ -110,31 +111,11 @@ async function sendPush(item, text, link) {
   return { sent, total: item.push.length };
 }
 
-const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
 async function sendEmail(item, text, link) {
-  const key = env("RESEND_API_KEY");
-  const from = env("EMAIL_FROM");
-  if (!key || !from || !item.emails?.length) return { sent: 0, skipped: true };
-  const color = item.kind === "approved" ? "#19C37D" : "#f5b041";
-  const html = `<!doctype html><html><body style="margin:0;background:#F6F4EF;font-family:Inter,Segoe UI,Arial,sans-serif">
-  <div style="max-width:520px;margin:24px auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e3e8ef">
-    <div style="height:6px;background:${color}"></div>
-    <div style="padding:24px">
-      <p style="margin:0 0 4px;color:#6b7686;font-size:13px">${escapeHtml(item.shop?.name)}</p>
-      <h1 style="margin:0 0 12px;font-size:20px;color:#0E1A36">${escapeHtml(text.title)}</h1>
-      <p style="margin:0 0 20px;color:#333;font-size:15px;line-height:1.5">${escapeHtml(text.body)}</p>
-      <a href="${escapeHtml(link)}" style="display:inline-block;background:#0E1A36;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600">Abrir o pedido</a>
-    </div>
-  </div>
-  <p style="max-width:520px;margin:0 auto 24px;color:#566079;font-size:12px;text-align:center">Aval · Mostrou. Aprovou.</p>
-  </body></html>`;
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": `luck-notif-${item.id}` },
-    body: JSON.stringify({ from, to: item.emails.slice(0, 20), subject: text.title, html, text: `${text.body}\n\n${link}` }),
-  });
-  if (!response.ok) throw new Error(`email ${response.status}`);
+  if (!mailProvider() || !item.emails?.length) return { sent: 0, skipped: true };
+  const accent = item.kind === "approved" ? "#028D3E" : "#f5b041";
+  const html = brandedHtml({ title: text.title, body: text.body, button: "Abrir o pedido", link, eyebrow: item.shop?.name, accent });
+  await sendMail({ to: item.emails, subject: text.title, text: `${text.body}\n\n${link}`, html, idempotencyKey: `luck-notif-${item.id}` });
   return { sent: item.emails.length };
 }
 

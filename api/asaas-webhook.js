@@ -4,6 +4,7 @@
 // Configure no Asaas: Integrações > Webhooks > URL https://SEU-SITE/api/asaas-webhook,
 // com o "Token de autenticação" igual a ASAAS_WEBHOOK_TOKEN. Eventos: cobranças e assinaturas.
 
+import { sendMetaEvents } from "./_meta.js";
 import { SITE_URL, missingConfig, readBody, rpc, sameSecret, sendAccessEmail, sendJson, sendNotice } from "./_lib.js";
 
 const brDate = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
@@ -57,6 +58,19 @@ export default async function handler(req, res) {
   try {
     if (result.action === "activated" && result.email) {
       await sendAccessEmail(result.email);
+      await sendNotice(
+        result.email,
+        "Aval: pagamento confirmado, bem-vindo!",
+        `Olá! Recebemos o seu pagamento e a sua conta na Aval está ativa.\n\nPara entrar, use o código de acesso que mandamos em outro e-mail (confira também o spam). Não precisa criar senha: sempre que quiser, peça um código novo na tela de entrada.\n\nDentro da Aval você monta o mockup 3D da camisa, manda o link para o cliente aprovar e acompanha tudo em um só lugar.\n\nQualquer dúvida, é só responder este e-mail.`,
+        { button: "Entrar na Aval", link: `${SITE_URL}/` },
+      );
+    } else if (result.action === "reactivated" && result.email) {
+      await sendNotice(
+        result.email,
+        "Aval: pagamento confirmado",
+        `Olá! Recebemos o seu pagamento e a assinatura da Aval está ativa. Tudo o que você já tinha feito continua na conta.\n\nObrigado por continuar com a gente!`,
+        { button: "Abrir a Aval", link: `${SITE_URL}/` },
+      );
     } else if (result.action === "overdue" && result.email) {
       await sendNotice(
         result.email,
@@ -71,6 +85,14 @@ export default async function handler(req, res) {
   } catch (error) {
     // O pagamento já foi registrado; o e-mail pode ser reenviado pela tela de login ("Receber código").
     console.error("webhook: e-mail", error.message);
+  }
+  if ((result.action === "activated" || result.action === "reactivated") && payment?.id) {
+    // Conversão de compra para os anúncios (mesmo id que o pixel usa na página de pagamento).
+    const value = Number(payment.value) || undefined;
+    await sendMetaEvents([
+      { name: "Purchase", id: payment.id, email: result.email, value, sourceUrl: `${SITE_URL}/#/pagar` },
+      { name: "Subscribe", id: payment.id, email: result.email, value, sourceUrl: `${SITE_URL}/#/pagar` },
+    ]);
   }
   return sendJson(res, 200, { ok: true, action: result.action });
 }

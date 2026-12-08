@@ -8,6 +8,7 @@ import { COMPANY } from "./config.js";
 import { hasSession } from "./auth.js";
 import PageScroll from "./PageScroll.jsx";
 import "./CSS/auth-glass.css";
+import { trackOnce } from "./pixel.js";
 
 const KEY = "aval:pagamento";
 const money = (value) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -42,6 +43,14 @@ function Brand() {
 
 function Paid({ checkout }) {
   const loggedIn = hasSession();
+  const paidId = checkout?.payment?.id;
+  useEffect(() => {
+    if (!paidId) return;
+    const value = Number(checkout?.payment?.value) || 0;
+    const data = { value, currency: "BRL", content_name: checkout?.payment?.plan || "assinatura" };
+    trackOnce("Purchase", data, paidId);
+    trackOnce("Subscribe", data, paidId);
+  }, [paidId]); // eslint-disable-line react-hooks/exhaustive-deps
   const existing = checkout?.payment?.existingShop;
   return (
     <main className="login">
@@ -88,6 +97,10 @@ export function CheckoutPage() {
   const copyTimer = useRef(0);
   const payment = checkout?.payment;
   const pix = checkout?.pix;
+
+  useEffect(() => {
+    if (payment?.id) trackOnce("InitiateCheckout", { value: Number(payment.value) || 0, currency: "BRL", content_name: payment.plan || "assinatura" }, payment.id);
+  }, [payment?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Recarregou a página e o QR Code não veio junto: pede de novo.
   useEffect(() => {
