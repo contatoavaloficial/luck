@@ -13,7 +13,10 @@ export default defineConfig(({ command, isPreview }) => ({
   plugins: [react(), glsl()],
   // Pixel da Meta (src/pixel.js): ID vem da Vercel no build; vazio = pixel desligado.
   define: {
-    __META_PIXEL_ID__: JSON.stringify((process.env.META_PIXEL_ID || process.env.VITE_META_PIXEL_ID || "").trim()),
+    // Sem variável, o site oficial (produção na Vercel) usa o pixel "Aval - Site"; testes locais ficam sem pixel.
+    __META_PIXEL_ID__: JSON.stringify(
+      (process.env.META_PIXEL_ID || process.env.VITE_META_PIXEL_ID || (process.env.VERCEL_ENV === "production" ? "2363346627845938" : "")).trim(),
+    ),
   },
   // Na Vercel o site fica na raiz do domínio. No GitHub Pages ele fica em /LUCK/
   // (o "npm run preview" usa o mesmo caminho).
