@@ -251,7 +251,6 @@ const anaShop = (await admin("select * from public.shops where id = $1", [anaSta
 check("gráfica do teste: em teste, 2 pessoas, 10 projetos", anaShop?.status === "trialing" && anaShop.plan === "gratis" && anaShop.seat_limit === 2 && anaShop.max_active_orders === 10, JSON.stringify(anaShop));
 check("mesmo e-mail não ganha outro teste", (await ts(trialArgs("ana.lima@gmail.com", "5511900001111"))).error?.match(/already_customer|trial_used/));
 check("mesmo Gmail com pontos/+apelido não ganha outro teste", (await ts(trialArgs("a.n.a.l.i.m.a+2@googlemail.com", "5511900002222"))).error?.includes("trial_used"));
-check("mesmo WhatsApp não ganha outro teste", (await ts(trialArgs("outra@empresa.com", "5511988887777"))).error?.includes("trial_used"));
 check("e-mail de quem já é cliente não ganha teste", (await ts(trialArgs("dona@graficanova.com", "5511900003333"))).error?.includes("already_customer"));
 // O relógio só começa na 1ª entrada: simula que a pessoa demorou 2 dias para abrir o e-mail.
 await admin("update public.shops set current_period_end = now() + interval '1 day' where id = $1", [anaStart.shop]);
@@ -260,6 +259,15 @@ await admin("insert into auth.users values ($1, 'ana.lima@gmail.com', now()), ($
 const anaIn = await rpc(T.ana, "public.join_shop()");
 const anaLeft = (Date.parse(anaIn?.billing?.trial_ends_at) - Date.now()) / 3600000;
 check("os 3 dias contam da 1ª entrada", anaIn?.role === "owner" && anaLeft > 71.5 && anaLeft <= 72, JSON.stringify(anaIn?.billing));
+check("mesmo WhatsApp não ganha outro teste depois de entrar", (await ts(trialArgs("outra@empresa.com", "5511988887777"))).error?.includes("trial_used"));
+// E-mail digitado errado: antes da 1ª entrada, o mesmo WhatsApp corrige o e-mail (o teste passa para o certo)
+const typo = await ts(["caio@gmial.com", "Gráfica do Caio", "Caio", "5511955554444", "6.6.6.6"]);
+const fixed = await ts(["caio@gmail.com", "Gráfica do Caio", "Caio", "5511955554444", "6.6.6.6"]);
+const caioShop = (await admin("select owner_email, status from public.shops where id = $1", [typo.shop]))[0];
+const caioInv = await admin("select email from public.shop_invites where shop_id = $1 and used_at is null", [typo.shop]);
+check("e-mail errado é corrigido no mesmo teste", fixed?.emailChanged === true && fixed.shop === typo.shop && caioShop?.owner_email === "caio@gmail.com" && caioInv.length === 1 && caioInv[0].email === "caio@gmail.com", JSON.stringify({ fixed, caioShop, caioInv }));
+check("e-mail errado fica livre e o certo não ganha 2º teste", (await ts(["caio@gmail.com", "G", "Caio", "5511955559999", "6.6.6.7"])).error?.match(/already_customer|trial_used/));
+check("correção não vale para e-mail que já teve teste", (await ts(["bia.outra@gmail.com", "G", "A", "5511988887777", "6.6.6.8"])).error?.includes("trial_used"));
 check("teste mostra nome 'Teste grátis'", anaIn?.billing?.plan_name === "Teste grátis" && anaIn.billing.can_subscribe === true);
 const anaAgain = await rpc(T.ana, "public.join_shop()");
 check("entrar de novo não renova o teste", Math.abs(Date.parse(anaAgain?.billing?.trial_ends_at) - Date.parse(anaIn.billing.trial_ends_at)) < 1000);

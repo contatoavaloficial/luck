@@ -33,6 +33,7 @@ execFileSync(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "bu
 
 // 2. Rotas /api de verdade, com o Asaas imitado
 Object.assign(process.env, {
+  EMAIL_DNS_CHECK: "off",
   SUPABASE_URL: supa.url,
   SUPABASE_SERVICE_ROLE_KEY: TEST_SERVICE_KEY,
   ASAAS_API_KEY: "asaas-de-teste",

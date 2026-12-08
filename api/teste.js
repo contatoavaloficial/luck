@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sendMetaEvents } from "./_meta.js";
-import { clientIp, missingConfig, readBody, rpc, sendAccessEmail, sendJson } from "./_lib.js";
+import { clientIp, emailDomainOk, missingConfig, readBody, rpc, sendAccessEmail, sendJson } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos testes a partir desta conexão hoje. Tente amanhã ou fale com a gente pelo WhatsApp."],
@@ -34,8 +34,12 @@ export default async function handler(req, res) {
 
   const text = (value, max) => String(value || "").trim().slice(0, max);
   const email = text(body.email, 200).toLowerCase();
+  if (!(await emailDomainOk(email))) {
+    return sendJson(res, 400, { error: "Esse e-mail não existe. Confira o que vem depois do @ (ex.: gmail.com).", code: "invalid_email" });
+  }
+  let started;
   try {
-    await rpc("trial_start", {
+    started = await rpc("trial_start", {
       p_email: email,
       p_shop_name: text(body.shopName, 80),
       p_owner_name: text(body.ownerName, 120),
@@ -49,8 +53,10 @@ export default async function handler(req, res) {
     return sendJson(res, 500, { error: "Não foi possível começar agora. Tente de novo em instantes." });
   }
   // Conversão para os anúncios (mesmo id que o pixel do navegador usa).
-  const eventId = `teste-${randomUUID()}`;
-  const conversion = sendMetaEvents(
+  // Correção de e-mail digitado errado não é um cadastro novo: não conta de novo para os anúncios.
+  const emailChanged = Boolean(started?.emailChanged);
+  const eventId = emailChanged ? null : `teste-${randomUUID()}`;
+  const conversion = emailChanged ? Promise.resolve() : sendMetaEvents(
     [
       { name: "Lead", id: eventId, email, phone: body.whatsapp, data: { content_name: "teste_3_dias" } },
       { name: "StartTrial", id: eventId, email, phone: body.whatsapp, value: 0, data: { content_name: "teste_3_dias" } },
@@ -63,8 +69,8 @@ export default async function handler(req, res) {
     // O teste já está criado: a pessoa pede o código de novo na tela.
     console.error("teste: e-mail", error.message);
     await conversion;
-    return sendJson(res, 200, { ok: true, emailSent: false, eventId });
+    return sendJson(res, 200, { ok: true, emailSent: false, eventId, emailChanged });
   }
   await conversion;
-  return sendJson(res, 200, { ok: true, emailSent: true, eventId });
+  return sendJson(res, 200, { ok: true, emailSent: true, eventId, emailChanged });
 }

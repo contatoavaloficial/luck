@@ -4313,3 +4313,24 @@ h2,
   background: #2a1517;
   color: #f2a7a9;
 }
+
+/* Teste grátis: confirmação e correção do e-mail (src/Trial.jsx, src/emailTypos.js) */
+.email-hint {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted, #9aa0a6);
+  overflow-wrap: anywhere;
+}
+.email-hint strong {
+  color: inherit;
+  filter: brightness(1.35);
+}
+.email-hint-warn {
+  color: #f5b041;
+}
+.email-hint-warn .link-button {
+  font-weight: 700;
+  font-size: inherit;
+  padding: 0;
+}

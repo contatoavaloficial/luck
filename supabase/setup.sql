@@ -2457,6 +2457,7 @@ declare
   v_email text := lower(btrim(coalesce(p_email, '')));
   v_whatsapp text := nullif(regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g'), '');
   v_shop uuid;
+  v_claim public.trial_claims;
 begin
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
     raise exception 'invalid_email';
@@ -2471,6 +2472,27 @@ begin
   if exists (select 1 from public.shop_members m join auth.users u on u.id = m.user_id where lower(u.email) = v_email)
      or exists (select 1 from public.shop_invites where email = v_email and used_at is null) then
     raise exception 'already_customer';
+  end if;
+  -- E-mail digitado errado: quem pediu o teste com este WhatsApp e ainda não entrou nenhuma vez
+  -- pode corrigir o e-mail. O mesmo teste (ainda sem uso) passa para o e-mail novo.
+  select c.* into v_claim from public.trial_claims c where c.whatsapp = v_whatsapp;
+  if v_claim.email_key is not null and v_claim.email_key <> public._email_key(v_email)
+     and v_claim.shop_id is not null and v_claim.created_at > now() - interval '7 days'
+     and not exists (select 1 from public.shop_members m where m.shop_id = v_claim.shop_id)
+     and not exists (select 1 from public.trial_claims where email_key = public._email_key(v_email))
+     and exists (select 1 from public.shops s where s.id = v_claim.shop_id and s.status = 'trialing') then
+    if not public._allow('trial-fix:' || coalesce(p_ip, '?'), 5, 86400) then
+      raise exception 'rate_limited';
+    end if;
+    delete from public.shop_invites where email = v_claim.email and shop_id = v_claim.shop_id and used_at is null;
+    update public.shops set owner_email = v_email,
+      name = coalesce(nullif(btrim(coalesce(p_shop_name, '')), ''), name)
+    where id = v_claim.shop_id;
+    insert into public.shop_invites (email, shop_name, shop_id, role)
+    select v_email, s.name, s.id, 'owner' from public.shops s where s.id = v_claim.shop_id
+    on conflict (email) do update set shop_id = excluded.shop_id, shop_name = excluded.shop_name, role = 'owner', used_at = null;
+    update public.trial_claims set email_key = public._email_key(v_email), email = v_email where email_key = v_claim.email_key;
+    return jsonb_build_object('shop', v_claim.shop_id, 'days', 3, 'emailChanged', true);
   end if;
   if exists (select 1 from public.trial_claims where email_key = public._email_key(v_email) or whatsapp = v_whatsapp) then
     raise exception 'trial_used';

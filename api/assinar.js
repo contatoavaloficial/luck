@@ -5,7 +5,7 @@
 // do Asaas para quem preferir cartão ou boleto. O acesso é liberado quando o pagamento entra
 // (veja asaas-webhook.js).
 
-import { SITE_URL, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia } from "./_lib.js";
+import { SITE_URL, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia, emailDomainOk } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos cadastros a partir desta conexão. Tente de novo em uma hora."],
@@ -38,6 +38,9 @@ export default async function handler(req, res) {
   }
 
   const text = (value, max) => String(value || "").trim().slice(0, max);
+  if (!(await emailDomainOk(text(body.email, 200).toLowerCase()))) {
+    return sendJson(res, 400, { error: "Esse e-mail não existe. Confira o que vem depois do @ (ex.: gmail.com).", code: "invalid_email" });
+  }
   let signup;
   try {
     signup = await rpc("signup_start", {

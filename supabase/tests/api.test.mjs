@@ -4,6 +4,7 @@
 import { createLocalDb } from "./base-local.mjs";
 
 Object.assign(process.env, {
+  EMAIL_DNS_CHECK: "off",
   SUPABASE_URL: "https://db.local",
   SUPABASE_SERVICE_ROLE_KEY: "service-key",
   ASAAS_API_KEY: "asaas-key",
@@ -200,7 +201,7 @@ check("teste grátis começa e manda o código", trialOk.status === 200 && trial
 const trialAgain = await call(teste, { body: { ...trialForm, email: "biasouza+1@gmail.com" } });
 check("teste repetido (mesmo Gmail) volta com mensagem clara", trialAgain.status === 409 && trialAgain.body.code === "trial_used" && /já usou o teste/.test(trialAgain.body.error), JSON.stringify(trialAgain));
 const trialPhone = await call(teste, { body: { ...trialForm, email: "outra@estamparia.com" } });
-check("teste repetido (mesmo WhatsApp) é recusado", trialPhone.status === 409 && trialPhone.body.code === "trial_used");
+check("mesmo WhatsApp antes da 1ª entrada corrige o e-mail e manda o código para o novo", trialPhone.status === 200 && trialPhone.body.emailChanged === true && trialPhone.body.eventId === null && otp().at(-1).body.email === "outra@estamparia.com", JSON.stringify(trialPhone.body));
 check("teste: robô (campo isca) não cria nada", (await call(teste, { body: { ...trialForm, email: "robo@x.com", whatsapp: "5511900000000", website: "x" } })).status === 200 && !(await db.query("select 1 from public.trial_claims where email = 'robo@x.com'")).rows.length);
 
 process.env.CRON_SECRET = "segredo-cron";

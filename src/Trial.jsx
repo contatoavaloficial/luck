@@ -10,6 +10,7 @@ import PageScroll from "./PageScroll.jsx";
 import { Terms } from "./Signup.jsx";
 import "./CSS/auth-glass.css";
 import { trackOnce } from "./pixel.js";
+import { suggestEmail } from "./emailTypos.js";
 
 const onlyDigits = (value) => value.replace(/\D/g, "");
 
@@ -45,6 +46,13 @@ export function TrialPage() {
   };
   const email = form.email.trim().toLowerCase();
   const busy = state.status === "busy";
+  const suggestion = suggestEmail(form.email);
+  const [typoAsked, setTypoAsked] = useState("");
+  const emailLooksValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+  const useSuggestion = () => {
+    setForm((current) => ({ ...current, email: suggestion }));
+    setState({ status: "idle" });
+  };
 
   async function start(event) {
     event.preventDefault();
@@ -61,6 +69,11 @@ export function TrialPage() {
               ? "Para começar, aceite os termos de uso."
               : "";
     if (problem) return setState({ status: "error", message: problem });
+    // Domínio parecido com um conhecido (gmial.com, hotmal.com...): pergunta uma vez antes de mandar.
+    if (suggestion && typoAsked !== email) {
+      setTypoAsked(email);
+      return setState({ status: "error", message: `Confira o e-mail: você quis dizer ${suggestion}? Se o seu está certo mesmo, toque em começar de novo.` });
+    }
     setState({ status: "busy" });
     try {
       const response = await fetch("/api/teste", {
@@ -151,6 +164,20 @@ export function TrialPage() {
             <button type="button" className="link-button" disabled={busy} onClick={resend}>
               Mandar outro código
             </button>
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy}
+              onClick={() => {
+                setStep("form");
+                setCode("");
+                setTypoAsked("");
+                setState({ status: "info", message: "Corrija o e-mail e toque em começar. O seu teste continua o mesmo, com o mesmo WhatsApp." });
+                setTimeout(() => document.getElementById("tr-email")?.focus(), 50);
+              }}
+            >
+              Errei o e-mail
+            </button>
           </div>
           <p className="muted small">Não achou? Olhe a caixa de spam ou promoções.</p>
         </form>
@@ -190,7 +217,22 @@ export function TrialPage() {
         </div>
         <div className="field">
           <label htmlFor="tr-email">E-mail (é por ele que você vai entrar)</label>
-          <input id="tr-email" type="email" inputMode="email" autoComplete="email" maxLength={200} value={form.email} onChange={set("email")} />
+          <input id="tr-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={200} value={form.email} onChange={set("email")} />
+          {suggestion ? (
+            <p className="email-hint email-hint-warn" role="status">
+              Você quis dizer{" "}
+              <button type="button" className="link-button" onClick={useSuggestion}>
+                {suggestion}
+              </button>
+              ?
+            </p>
+          ) : (
+            emailLooksValid && (
+              <p className="email-hint">
+                O código de acesso vai para <strong>{email}</strong>. Confira se está certinho.
+              </p>
+            )
+          )}
         </div>
         <div className="field">
           <label htmlFor="tr-phone">WhatsApp</label>
@@ -205,6 +247,7 @@ export function TrialPage() {
         </label>
         <Terms />
         {error}
+        {state.status === "info" && <p className="notice">{state.message}</p>}
         {state.code === "trial_used" && (
           <a className="btn btn-block" href="#/assinar">
             Ver os planos

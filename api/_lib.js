@@ -11,6 +11,7 @@
 //   SMTP_USER + SMTP_PASS (Gmail) ou RESEND_API_KEY + EMAIL_FROM: e-mails de aviso (api/_mail.js)
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { resolveMx } from "node:dns/promises";
 import { brandedHtml, mailProvider, sendMail } from "./_mail.js";
 
 const env = (name) => (process.env[name] || "").trim();
@@ -184,4 +185,20 @@ export async function readBody(req) {
 /** Data de hoje no horário de Brasília (AAAA-MM-DD). */
 export function todayBrasilia() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+}
+
+/**
+ * O domínio do e-mail recebe e-mails? (ex.: "gmial.com" não). Só recusa quando o DNS responde
+ * que não existe; se o DNS demorar ou falhar, deixa passar para não travar cadastro de verdade.
+ */
+export async function emailDomainOk(email) {
+  const domain = String(email || "").split("@")[1];
+  if (!domain) return false;
+  if (process.env.EMAIL_DNS_CHECK === "off") return true; // testes sem internet
+  try {
+    const records = await Promise.race([resolveMx(domain), new Promise((resolve) => setTimeout(() => resolve(null), 2500))]);
+    return records === null || records.length > 0;
+  } catch (error) {
+    return !["ENOTFOUND", "ENODATA", "ESERVFAIL"].includes(error.code) ? true : false;
+  }
 }
