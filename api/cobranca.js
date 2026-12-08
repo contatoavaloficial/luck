@@ -78,5 +78,11 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("cobranca: limpeza de cadastros sem pagamento", error.message);
   }
-  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped });
+  let purged = 0;
+  try {
+    purged = await rpc("purge_unverified_trials", { p_hours: 24 });
+  } catch (error) {
+    console.error("cobranca: limpeza de testes sem uso", error.message);
+  }
+  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped, purged });
 }

@@ -2442,6 +2442,35 @@ begin
 end
 $$;
 
+-- Testes grátis que nunca foram usados (ninguém digitou o código: e-mail errado ou inexistente).
+-- Depois de p_hours sem a 1ª entrada, somem por completo: gráfica, convite e a vaga do teste
+-- (o e-mail e o WhatsApp ficam livres de novo). Roda no começo de cada trial_start e na rotina diária.
+create or replace function public.purge_unverified_trials(p_hours integer default 24)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ids uuid[];
+begin
+  select coalesce(array_agg(s.id), '{}') into v_ids
+  from public.shops s
+  where s.plan = 'gratis' and s.status = 'trialing'
+    and s.created_at < now() - make_interval(hours => greatest(coalesce(p_hours, 24), 1))
+    and not exists (select 1 from public.shop_members m where m.shop_id = s.id)
+    and not exists (select 1 from public.orders o where o.shop_id = s.id)
+    and not exists (select 1 from public.signups g where g.target_shop = s.id or g.shop_id = s.id);
+  if cardinality(v_ids) = 0 then
+    return 0;
+  end if;
+  delete from public.trial_claims where shop_id = any (v_ids);
+  delete from public.notifications where shop_id = any (v_ids);
+  delete from public.shops where id = any (v_ids);
+  return cardinality(v_ids);
+end
+$$;
+
 -- Teste grátis pelo site (#/teste → api/teste.js). Sem cartão. Recusa:
 --   trial_used        este e-mail (ou o mesmo Gmail com pontos/+apelido) ou este WhatsApp já teve teste
 --   already_customer  o e-mail já tem acesso a uma gráfica
@@ -2459,6 +2488,7 @@ declare
   v_shop uuid;
   v_claim public.trial_claims;
 begin
+  perform public.purge_unverified_trials(24);
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
     raise exception 'invalid_email';
   end if;
@@ -2620,7 +2650,7 @@ grant execute on function
   public.signup_start(text, text, text, text, text, text, text, text), public.signup_attach(uuid, text, text),
   public.billing_event(text, text, text, jsonb), public.grant_trial(text, text, text, integer),
   public.trial_start(text, text, text, text, text), public.dunning_due(), public.signups_to_drop(text, uuid),
-  public.billing_manage(uuid, text, text, text, boolean)
+  public.billing_manage(uuid, text, text, text, boolean), public.purge_unverified_trials(integer)
   to service_role;
 
 -- ============================================================================

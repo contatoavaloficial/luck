@@ -10,7 +10,7 @@ const DOMAINS = [
 const FIXES = {
   "gmail.com.br": "gmail.com", "gmail.co": "gmail.com", "gmail.con": "gmail.com", "gmail.cm": "gmail.com",
   "gmail.om": "gmail.com", "gmai.com": "gmail.com", "gmal.com": "gmail.com", "gamil.com": "gmail.com",
-  "gnail.com": "gmail.com", "gmial.com": "gmail.com", "gmaill.com": "gmail.com", "g.mail.com": "gmail.com",
+  "gnail.com": "gmail.com", "gam.com": "gmail.com", "gmil.com": "gmail.com", "gemail.com": "gmail.com", "gmial.com": "gmail.com", "gmaill.com": "gmail.com", "g.mail.com": "gmail.com",
   "hotmail.co": "hotmail.com", "hotmal.com": "hotmail.com", "hotmial.com": "hotmail.com", "hotamil.com": "hotmail.com",
   "hotmail.con": "hotmail.com", "homail.com": "hotmail.com", "otmail.com": "hotmail.com",
   "outlok.com": "outlook.com", "outloo.com": "outlook.com", "outlook.con": "outlook.com",
@@ -52,5 +52,16 @@ export function suggestEmail(raw) {
   }
   // só sugere quando está bem perto (1 letra; 2 para domínios longos)
   if (best && (bestScore === 1 || (bestScore === 2 && best.length >= 9))) return `${user}@${best}`;
+  // Nome do provedor torto com qualquer final (gam.com, gmal.com.br, hotmial.net, outlok.com.br...):
+  // mesma primeira letra e no máximo 3 letras de diferença do nome dos maiores provedores.
+  const label = domain.split(".")[0];
+  const tld = domain.slice(label.length + 1);
+  const common = ["com", "com.br", "co", "con", "cm", "om", "br", "net", "c", "co.br"];
+  if (common.includes(tld) || tld === "") {
+    for (const [name, target] of [["gmail", "gmail.com"], ["hotmail", "hotmail.com"], ["outlook", "outlook.com"], ["yahoo", "yahoo.com.br"], ["icloud", "icloud.com"]]) {
+      if (label !== name && label[0] === name[0] && label.length >= 3 && distance(label, name) <= (name.length >= 7 ? 3 : 2)) return `${user}@${target}`;
+      if (label === name && domain !== target && !DOMAINS.includes(domain)) return `${user}@${target}`;
+    }
+  }
   return "";
 }

@@ -268,6 +268,14 @@ const caioInv = await admin("select email from public.shop_invites where shop_id
 check("e-mail errado é corrigido no mesmo teste", fixed?.emailChanged === true && fixed.shop === typo.shop && caioShop?.owner_email === "caio@gmail.com" && caioInv.length === 1 && caioInv[0].email === "caio@gmail.com", JSON.stringify({ fixed, caioShop, caioInv }));
 check("e-mail errado fica livre e o certo não ganha 2º teste", (await ts(["caio@gmail.com", "G", "Caio", "5511955559999", "6.6.6.7"])).error?.match(/already_customer|trial_used/));
 check("correção não vale para e-mail que já teve teste", (await ts(["bia.outra@gmail.com", "G", "A", "5511988887777", "6.6.6.8"])).error?.includes("trial_used"));
+// Teste nunca usado (ninguém digitou o código): some depois de 24 h e libera e-mail e WhatsApp
+const ghost = await ts(["fantasma@gmail.com", "Gráfica Fantasma", "F", "5511944443333", "5.5.5.5"]);
+await admin("update public.shops set created_at = now() - interval '25 hours' where id = $1", [ghost.shop]);
+const purgedNow = await server("public.purge_unverified_trials(24)");
+const ghostLeft = await admin("select (select count(*) from public.shops where id = $1)::int s, (select count(*) from public.trial_claims where whatsapp = '5511944443333')::int c, (select count(*) from public.shop_invites where email = 'fantasma@gmail.com')::int i", [ghost.shop]);
+check("teste sem uso some depois de 24 h (gráfica, vaga e convite)", purgedNow >= 1 && ghostLeft[0].s === 0 && ghostLeft[0].c === 0 && ghostLeft[0].i === 0, JSON.stringify({ purgedNow, ghostLeft }));
+check("teste usado não é apagado pela limpeza", (await admin("select count(*)::int n from public.shops where id = $1", [anaStart.shop]))[0].n === 1);
+check("depois da limpeza o mesmo e-mail e WhatsApp podem testar", typeof (await ts(["fantasma@gmail.com", "G", "F", "5511944443333", "5.5.5.6"]))?.shop === "string");
 check("teste mostra nome 'Teste grátis'", anaIn?.billing?.plan_name === "Teste grátis" && anaIn.billing.can_subscribe === true);
 const anaAgain = await rpc(T.ana, "public.join_shop()");
 check("entrar de novo não renova o teste", Math.abs(Date.parse(anaAgain?.billing?.trial_ends_at) - Date.parse(anaIn.billing.trial_ends_at)) < 1000);
