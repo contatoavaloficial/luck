@@ -95,3 +95,15 @@ export async function sendMail({ to, subject, text, html, idempotencyKey }) {
   await smtp().sendMail({ from: fromAddress(), to: list.length === 1 ? list[0] : fromAddress(), bcc: list.length > 1 ? list : undefined, subject, text, html });
   return true;
 }
+
+/** Confere o login no Gmail/SMTP sem mandar e-mail (usado por /api/status). */
+export async function verifyMail() {
+  const provider = mailProvider();
+  if (provider !== "smtp") return { provider, ok: provider === "resend" ? null : false };
+  try {
+    await smtp().verify();
+    return { provider, ok: true };
+  } catch (error) {
+    return { provider, ok: false, error: String(error.responseCode || error.code || "erro") };
+  }
+}
