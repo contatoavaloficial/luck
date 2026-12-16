@@ -122,6 +122,9 @@ export async function processJob(job) {
     const clean = sanitizeSvg(result.svg);
     if (!clean.ok) throw new AiError("O resultado da IA veio com defeito.", true, `SVG inválido: ${clean.problem}`);
     const { confidence, warnings } = assessResult(clean.stats, job.mode);
+    if (result.provider === "simulado") {
+      warnings.unshift("Modo de teste: a IA não foi usada. Esta é uma arte de exemplo, não a sua imagem.");
+    }
     await stage(job.id, "salvando");
     const svgPath = `${folder}/camadas-${job.attempts}.svg`;
     await storagePut(svgPath, Buffer.from(clean.svg, "utf8"), "image/svg+xml");

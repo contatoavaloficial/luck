@@ -5,7 +5,8 @@
 //   gemini    Google Gemini, modelo gemini-nano-banana-3, tarefa SVG_LAYERING (uma chamada só devolve
 //             SVG com camadas, textos editáveis e fundo reconstruído, mais uma prévia PNG).
 //             Precisa de GEMINI_API_KEY (chave paga do Google AI Studio).
-//   simulado  SÓ PARA TESTES (npm run test:studio-api). Não usa IA: devolve um SVG fixo de exemplo.
+//   simulado  SÓ PARA TESTES (testes automáticos ou o site antes da IA paga, com o Studio escondido).
+//             Não usa IA: devolve um SVG fixo de exemplo e avisa na tela.
 //             Nunca é escolhido sozinho em produção.
 // Sem GEMINI_API_KEY e sem STUDIO_PROVIDER=simulado, o Studio responde "IA não configurada".
 //
