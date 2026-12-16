@@ -6,6 +6,7 @@ import "./CSS/app.css";
 import "./CSS/aval.css";
 import "./CSS/glass.css";
 import AmbientLights from "./AmbientLights.jsx";
+import GlobalSearch from "./GlobalSearch.jsx";
 import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
@@ -187,7 +188,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     const onKey = (event) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || "") || event.target?.isContentEditable;
-      if (typing || document.querySelector(".modal")) return;
+      if (typing || document.querySelector(".modal, .search-palette")) return;
       const key = event.key.toLowerCase();
       if (key === "z" && !event.shiftKey) {
         event.preventDefault();
@@ -884,6 +885,7 @@ function Workspace({ initialShop, onLogout }) {
       <NotificationsProvider shop={shop} go={go}>
       <div className="shell">
       <AmbientLights />
+      <GlobalSearch go={go} />
       <AppRail current={route.screen} go={go} />
       <div className="shell-main">
       <EditorApp

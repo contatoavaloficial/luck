@@ -7,9 +7,10 @@ import BrandMark from "./Brand.jsx";
 import { AREAS, AREA_GROUPS, STUDIO } from "./areas.js";
 import { useShop } from "./shop.js";
 import { useStudioAllowed } from "./studio/api.js";
+import { openSearch } from "./GlobalSearch.jsx";
 
 /** Áreas que esta gráfica vê (uma área pode ter `visible(shop)` para aparecer só para algumas). */
-function useAreas() {
+export function useAreas() {
   const shop = useShop()?.shop;
   // AI Design Studio: só aparece para gráficas liberadas (o servidor decide; antes do lançamento, beta).
   const studio = useStudioAllowed();
@@ -114,6 +115,24 @@ export function AppRail({ current, go }) {
           <BrandMark height={18} />
         </button>
       </div>
+      <button
+        type="button"
+        className="rail-search"
+        title={open ? undefined : "Pesquisar (Ctrl+K)"}
+        aria-label="Pesquisar (Ctrl+K)"
+        onClick={() => {
+          setPeek(false);
+          openSearch();
+        }}
+      >
+        <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+        {open && (
+          <>
+            <span>Pesquisar</span>
+            <kbd>Ctrl K</kbd>
+          </>
+        )}
+      </button>
       <div className="rail-items">
         {grouped(areas).map(({ area, title }) => (
           <Fragment key={area.id}>
@@ -218,6 +237,17 @@ export default function AdminNav({ current, go }) {
                     <i className="fa-solid fa-xmark" aria-hidden="true" />
                   </button>
                 </div>
+                <button
+                  type="button"
+                  className="rail-search"
+                  onClick={() => {
+                    setOpen(false);
+                    openSearch();
+                  }}
+                >
+                  <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+                  <span>Pesquisar projetos, clientes…</span>
+                </button>
                 {grouped(areas).map(({ area, title }) => (
                   <Fragment key={area.id}>
                     {title && <p className="rail-group">{title}</p>}
@@ -252,6 +282,15 @@ export default function AdminNav({ current, go }) {
             document.body,
           )}
       </div>
+      <button
+        type="button"
+        className="notif-bell search-btn"
+        aria-label="Pesquisar (Ctrl+K)"
+        title="Pesquisar (Ctrl+K)"
+        onClick={openSearch}
+      >
+        <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+      </button>
       <NotificationBell />
       <button
         type="button"

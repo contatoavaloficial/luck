@@ -295,6 +295,28 @@ try {
   await wait(page, 1000);
   await snap(page, "computador-configuracoes");
 
+  // Pesquisa global: Ctrl+K acha projetos, clientes e configurações e abre com Enter
+  await page.locator(".rail-item", { hasText: "Início" }).click();
+  await wait(page, 1200);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector(".search-palette");
+  await page.waitForSelector(".search-item >> text=Camisa Interclasse", { timeout: 15000 });
+  ok("pesquisa abre com Ctrl+K e lista projetos recentes reais", (await page.locator(".search-group", { hasText: "Projetos recentes" }).count()) === 1);
+  await page.keyboard.type("esperanca");
+  await wait(page, 300);
+  const found = await page.locator(".search-item strong").allInnerTexts();
+  ok("pesquisa ignora acento e acha projeto e cliente", found.includes("Camisa Interclasse") && found.includes("Escola Esperança"), found.join(","));
+  await snap(page, "computador-pesquisa");
+  await page.keyboard.press("Enter");
+  await wait(page, 1500);
+  ok("Enter abre o projeto encontrado", /#\/aprovacoes\/[0-9a-f-]+/.test(page.url()) && (await page.locator(".search-palette").count()) === 0);
+  await page.locator(".rail-search").click();
+  await page.keyboard.type("medidas");
+  await wait(page, 300);
+  await page.keyboard.press("Enter");
+  await wait(page, 1200);
+  ok("pesquisa leva às configurações", page.url().endsWith("#/configuracoes/medidas"));
+
   // Barra lateral: recolhe, abre de novo e, no editor, abre por cima do 3D
   await page.locator(".rail-toggle").click();
   await wait(page, 400);
