@@ -4,6 +4,10 @@
 // e o caminho em `video` (ex.: "/tutoriais/artes.mp4"). Vídeo curto (30–60 s), deitado ou em pé.
 // Precisa ser arquivo do próprio site: a política de segurança (vercel.json, media-src 'self')
 // bloqueia vídeo de YouTube/Drive. Sem vídeo, o guia mostra só os passos, sem espaço vazio.
+// Vídeo em pé (gravado no celular): marque `tall: true` para não ficar com faixas pretas dos lados.
+//
+// Os vídeos de public/tutoriais/ são gravados no app de verdade (build local, banco de teste):
+// veja docs/guia-primeiros-passos.md, seção "Vídeos e perguntas frequentes".
 
 export const GUIDES = [
   {
@@ -86,7 +90,7 @@ export const GUIDES = [
       "O cliente abre no celular, gira a camisa em 3D e toca em Aprovar projeto ou Solicitar alteração.",
       "Mudou algo? Ajuste no editor e envie a nova versão: o cliente usa o mesmo link.",
     ],
-    video: "",
+    video: "/tutoriais/enviar-para-aprovacao.mp4",
   },
   {
     id: "painel",
@@ -100,7 +104,7 @@ export const GUIDES = [
       "Criar nova versão leva o pedido de volta para o editor.",
       "O sino avisa na hora quando o cliente responde.",
     ],
-    video: "",
+    video: "/tutoriais/nova-versao.mp4",
   },
   {
     id: "configuracoes",
@@ -113,6 +117,57 @@ export const GUIDES = [
       "Equipe: convide quem trabalha com você.",
       "Medidas: sua tabela por modelo e tamanho, usada na produção.",
       "Preferências: modelo padrão do editor e a mensagem que vai com o link.",
+    ],
+    video: "",
+  },
+];
+
+// Perguntas frequentes: dúvidas reais de quem está testando a Aval, respondidas na prática.
+// Cada resposta pode ter um vídeo (mesmas regras dos guias acima).
+export const FAQ = [
+  {
+    id: "cliente-altera",
+    question: "O cliente consegue alterar a arte sozinho?",
+    answer: [
+      "Não. O cliente não mexe na sua arte: ele vê a camisa em 3D pelo link e, se quiser mudar algo, toca em Solicitar alteração e escreve o que quer.",
+      "Você recebe o aviso no sino na hora, com o comentário dele. Quem faz a alteração é você, e o cliente aprova a nova versão no mesmo link.",
+    ],
+    video: "/tutoriais/cliente-pede-alteracao.mp4",
+    tall: true,
+  },
+  {
+    id: "nova-versao",
+    question: "O cliente pediu alteração. Como mando a nova versão?",
+    answer: [
+      "Toque no aviso do sino (ou abra o pedido em Aprovações) e leia o comentário do cliente.",
+      "Toque em Criar nova versão, troque a arte na aba Artes e toque em Enviar nova versão.",
+      "Não precisa mandar outro link: o cliente abre o mesmo e já vê a versão nova. Todas as versões ficam guardadas no pedido.",
+    ],
+    video: "/tutoriais/nova-versao.mp4",
+  },
+  {
+    id: "editar-texto",
+    question: "Dá para mudar texto ou número da arte dentro da Aval?",
+    answer: [
+      "Não. A Aval mostra a sua arte na camisa e cuida da aprovação, mas não edita o desenho.",
+      "Mudou um número, um nome ou uma letra? Ajuste no seu programa (Corel, Photoshop, Canva…), salve em PNG e troque a arte na aba Artes. Leva segundos.",
+    ],
+    video: "",
+  },
+  {
+    id: "mandar-link",
+    question: "Como mando o mockup para o cliente aprovar?",
+    answer: [
+      "Monte a camisa (modelo, arte e cores) e toque em Enviar para aprovação.",
+      "Coloque o nome do cliente e do projeto e mande o link pelo botão do WhatsApp, ou copie.",
+    ],
+    video: "/tutoriais/enviar-para-aprovacao.mp4",
+  },
+  {
+    id: "cliente-cadastro",
+    question: "O cliente precisa baixar app ou criar conta?",
+    answer: [
+      "Não. Ele só abre o link no celular ou no computador, gira a camisa e responde. Para aprovar ou pedir alteração, basta escrever o nome.",
     ],
     video: "",
   },

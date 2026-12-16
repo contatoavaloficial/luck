@@ -18,7 +18,8 @@
     "test:notif": "node supabase/tests/notificacoes.test.mjs",
     "test:ambientes": "node scripts/ambientes.test.mjs",
     "test:guia": "node scripts/guia-primeiros-passos.mjs",
-    "test:telas": "node scripts/telas-responsivas.mjs"
+    "test:telas": "node scripts/telas-responsivas.mjs",
+    "tutoriais": "node scripts/gravar-tutoriais.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

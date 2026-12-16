@@ -4,7 +4,7 @@
 import { useState } from "react";
 import Modal from "../Modal.jsx";
 import { COMPANY } from "../config.js";
-import { GUIDES } from "./guides.js";
+import { FAQ, GUIDES } from "./guides.js";
 import { MILESTONES, emit, hasSupport, openEditorTab, startTour, useGuide } from "./onboarding.js";
 
 const whatsappLink = (text) => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(text)}`;
@@ -122,6 +122,62 @@ export default function HelpCenter({ shop, go, onClose }) {
           </button>
         </section>
 
+        <section aria-labelledby="help-faq-title">
+          <h3 id="help-faq-title" className="help-title">
+            Perguntas frequentes
+          </h3>
+          <div className="help-guides">
+            {FAQ.map((item) => {
+              const key = `faq-${item.id}`;
+              const expanded = open === key;
+              return (
+                <article key={key} className={`help-guide help-faq${expanded ? " is-open" : ""}`}>
+                  <button
+                    type="button"
+                    className="help-guide-head"
+                    aria-expanded={expanded}
+                    aria-controls={key}
+                    onClick={() => {
+                      setOpen(expanded ? null : key);
+                      if (!expanded) emit("ajuda_pergunta_aberta", { pergunta: item.id });
+                    }}
+                  >
+                    <span className="help-guide-icon" aria-hidden="true">
+                      <i className="fa-solid fa-circle-question" />
+                    </span>
+                    <span className="help-guide-text">
+                      <strong>{item.question}</strong>
+                    </span>
+                    {item.video && <i className="fa-solid fa-circle-play help-guide-video" title="Tem vídeo" aria-label="Tem vídeo" />}
+                    <i className={`fa-solid fa-chevron-${expanded ? "up" : "down"}`} aria-hidden="true" />
+                  </button>
+                  {expanded && (
+                    <div className="help-guide-body" id={key}>
+                      {item.video && (
+                        <video
+                          className={`help-video${item.tall ? " is-tall" : ""}`}
+                          src={item.video}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          onPlay={() => emit("ajuda_video", { video: item.id })}
+                        >
+                          Seu navegador não abriu o vídeo.
+                        </video>
+                      )}
+                      {item.answer.map((text) => (
+                        <p key={text} className="help-faq-text">
+                          {text}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
         <section aria-labelledby="help-guides-title">
           <h3 id="help-guides-title" className="help-title">
             Como usar cada ferramenta
@@ -154,7 +210,14 @@ export default function HelpCenter({ shop, go, onClose }) {
                   {expanded && (
                     <div className="help-guide-body" id={`guia-${item.id}`}>
                       {item.video && (
-                        <video className="help-video" src={item.video} controls playsInline preload="metadata">
+                        <video
+                          className={`help-video${item.tall ? " is-tall" : ""}`}
+                          src={item.video}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          onPlay={() => emit("ajuda_video", { video: item.id })}
+                        >
                           Seu navegador não abriu o vídeo.
                         </video>
                       )}

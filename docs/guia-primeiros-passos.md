@@ -25,7 +25,29 @@ O guia não aparece no link do cliente (`?p=`, `?m=`): só dentro da área da gr
 Cada ferramenta em `src/onboarding/guides.js` tem um campo `video`. Para colocar um vídeo:
 grave 30–60 s, salve em `public/tutoriais/<nome>.mp4` e escreva `video: "/tutoriais/<nome>.mp4"`.
 Tem que ser arquivo do próprio site: o CSP (`media-src 'self'` no `vercel.json`) bloqueia YouTube e Drive.
-Sem vídeo, o tutorial mostra só os passos.
+Sem vídeo, o tutorial mostra só os passos. Vídeo em pé (celular): marque `tall: true`.
+
+## Vídeos e perguntas frequentes (16/12/2026)
+
+A Central de ajuda tem **Perguntas frequentes** (`FAQ` em `src/onboarding/guides.js`), com dúvidas reais de
+quem testou a Aval (a primeira leva veio da Samara, designer: "o cliente consegue alterar?" e "como mudo 78 para
+80 na arte?"). Cada pergunta tem resposta curta e, quando ajuda, vídeo. Não prometer o que o app não faz: o
+cliente **não** edita a arte (só pede alteração com comentário) e a Aval **não** edita texto da arte.
+
+Os vídeos de `public/tutoriais/` são gravados no app de verdade, sem tocar no Supabase de verdade:
+`npm run tutoriais` (script `scripts/gravar-tutoriais.mjs`, artes em `scripts/tutoriais/`) faz conta de teste,
+mockup, envio, cliente pedindo alteração no celular, nova versão e aprovação, com legenda e um cursor amarelo
+mostrando cada toque. Sai um `.webm` por trecho em `capturas-tutoriais/`. Para virar `.mp4` (cortando o
+carregamento do início):
+
+```
+ffmpeg -ss 2.5 -i 1-montar-e-enviar.webm -r 25 -c:v libx264 -crf 27 -preset slow -pix_fmt yuv420p -movflags +faststart -an enviar-para-aprovacao.mp4
+ffmpeg -ss 2.8 -i 2-cliente-pede-alteracao.webm -r 25 -c:v libx264 -crf 25 -preset slow -pix_fmt yuv420p -movflags +faststart -an cliente-pede-alteracao.mp4
+ffmpeg -ss 2.5 -i 3-voce-ajusta.webm -ss 1.6 -i 4-cliente-aprova.webm -ss 3.6 -i 5-painel-aprovado.webm -filter_complex "[0]fps=25,setsar=1[a];[1]fps=25,scale=-2:720,pad=1280:720:(ow-iw)/2:0:color=0x0b0d14,setsar=1[b];[2]fps=25,setsar=1[c];[a][b][c]concat=n=3:v=1:a=0" -c:v libx264 -crf 27 -preset slow -pix_fmt yuv420p -movflags +faststart -an nova-versao.mp4
+```
+
+`public/tutoriais/exemplo-radio/` tem a mesma gravação feita com o caso da Samara (camisa "Rádio Tubá 78 anos"
+que o cliente pediu para virar 80 e "FM" maiúsculo), para mandar a ela pelo WhatsApp. Não aparece no app.
 
 ## Onde fica guardado
 
@@ -38,7 +60,7 @@ em `src/onboarding/onboarding.js`.
 Tudo sai como evento de janela `aval:guia` (`event.detail.acao`), para o CRM interno ou o Pixel registrarem:
 `guia_iniciado` (origem: primeiro_acesso | ajuda), `guia_concluido`, `guia_pulado` (passo onde parou),
 `passo_concluido` (passo, feitos, total), `primeiros_passos_completos`, `ajuda_ir_para`, `ajuda_tutorial_aberto`,
-`ajuda_ver_planos`, `ajuda_whatsapp`.
+`ajuda_ver_planos`, `ajuda_whatsapp`, `ajuda_pergunta_aberta` (pergunta), `ajuda_video` (video).
 
 ## Outras regras de tela (16/12/2026)
 
