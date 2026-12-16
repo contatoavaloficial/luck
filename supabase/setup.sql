@@ -2904,7 +2904,7 @@ create table if not exists public.platform_admins (
   created_at timestamptz not null default now()
 );
 insert into public.platform_admins (email, name)
-values ('contatoavaloficial@gmail.com', 'Aval'), ('luckfrost.lk100@gmail.com', 'Cauã')
+values ('contatoavaloficial@gmail.com', 'Cauã'), ('luckfrost.lk100@gmail.com', 'Lucas')
 on conflict (email) do nothing;
 
 -- Um navegador (id aleatório guardado no aparelho). Guarda a PRIMEIRA origem (first touch).
