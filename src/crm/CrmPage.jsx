@@ -234,7 +234,33 @@ function Table({ head, rows, empty = "Nada no período." }) {
   );
 }
 
-function Overview({ overview, contacts, tasks, open, showTasks }) {
+/** Ativação: quem está no teste e mandou o 1º link de aprovação para um cliente em até 24 h da 1ª entrada. */
+function Activation({ data }) {
+  if (!data) return null;
+  const rows = (data.rows || []).map((r) => [
+    r.name || r.email,
+    fmtDateTime(r.started_at),
+    r.orders,
+    r.first_link_at ? `${fmtDateTime(r.first_link_at)} (${r.hours_to_link} h)` : "ainda não",
+    r.activated_24h ? "sim" : "não",
+    r.paying ? "sim" : "não",
+  ]);
+  return (
+    <section className="crm-card crm-span-2">
+      <h2><i className="fa-solid fa-rocket" aria-hidden="true" /> Ativação do teste grátis</h2>
+      <div className="crm-kpis">
+        <div><span>Entraram no teste</span><strong>{data.trials}</strong></div>
+        <div><span>1º link em 24 h</span><strong>{data.activated_24h}</strong><em>{pct(data.activated_24h, data.trials)} dos testes</em></div>
+        <div><span>Mandaram link (total)</span><strong>{data.with_link}</strong></div>
+        <div className="is-money"><span>Pagando</span><strong>{data.paying}</strong><em>{pct(data.paying, data.trials)} dos testes</em></div>
+      </div>
+      <Table head={["Gráfica", "Entrou", "Pedidos", "1º link para cliente", "Ativou em 24 h", "Pagando"]} rows={rows} empty="Ninguém entrou no teste neste período." />
+      <p className="muted">Ativar = mandar o 1º link de aprovação para um cliente nas primeiras 24 h. Quem ativa é quem costuma assinar.</p>
+    </section>
+  );
+}
+
+function Overview({ overview, contacts, tasks, open, showTasks, activation }) {
   const f = overview.funnel;
   const notes = insights(overview, contacts);
   const hot = tasks.slice(0, 6);
@@ -250,6 +276,8 @@ function Overview({ overview, contacts, tasks, open, showTasks }) {
           <div className="is-money"><span>Pagaram</span><strong>{f.paid}</strong><em>{pct(f.paid, f.leads)} dos leads</em></div>
         </div>
       </section>
+
+      <Activation data={activation} />
 
       <section className="crm-card">
         <h2><i className="fa-solid fa-filter" aria-hidden="true" /> Funil</h2>
@@ -657,12 +685,14 @@ export default function CrmPage() {
   const load = useCallback(async () => {
     if (!hasSession()) return setState({ status: "out" });
     try {
-      const [overview, contacts, tasks] = await Promise.all([
+      const [overview, contacts, tasks, activation] = await Promise.all([
         callRpc("crm_overview", { p_days: days }),
         callRpc("crm_contacts"),
         callRpc("crm_tasks"),
+        // Ativação do teste (setup.sql seção 12). Se o banco ainda não tiver, o resto do CRM segue.
+        callRpc("activation_report", { p_days: days }).catch(() => null),
       ]);
-      setState({ status: "ready", overview, contacts: contacts || [], tasks: tasks || [] });
+      setState({ status: "ready", overview, contacts: contacts || [], tasks: tasks || [], activation });
       setUpdatedAt(new Date());
     } catch (error) {
       if (/forbidden/.test(error.message)) setState({ status: "forbidden" });
@@ -749,7 +779,7 @@ export default function CrmPage() {
       {state.warning && <p className="notice notice-error crm-warning">{state.warning}</p>}
       <main className="crm-main">
         {tab === "hoje" && <Today tasks={state.tasks} contacts={state.contacts} open={setOpenKey} />}
-        {tab === "visao" && <Overview overview={state.overview} contacts={state.contacts} tasks={state.tasks} open={setOpenKey} showTasks={() => setTab("hoje")} />}
+        {tab === "visao" && <Overview overview={state.overview} contacts={state.contacts} tasks={state.tasks} activation={state.activation} open={setOpenKey} showTasks={() => setTab("hoje")} />}
         {tab === "pipeline" && <Pipeline contacts={state.contacts} open={setOpenKey} />}
         {tab === "contatos" && <Contacts contacts={state.contacts} open={setOpenKey} />}
       </main>
