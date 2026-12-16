@@ -66,9 +66,9 @@ export default async function handler(req, res) {
   return sendJson(res, 400, { error: "Pedido inválido." });
 }
 
-// Modo de teste (STUDIO_PROVIDER=simulado): só as contas de STUDIO_TEST_EMAILS (separadas por vírgula).
+// Modo de teste (STUDIO_PROVIDER=simulado ou gratis): só as contas de STUDIO_TEST_EMAILS (separadas por vírgula).
 function testModeBlocked(user) {
-  if (providerName() !== "simulado") return false;
+  if (!["simulado", "gratis"].includes(providerName())) return false;
   const list = (process.env.STUDIO_TEST_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   return list.length > 0 && !list.includes(String(user.email || "").toLowerCase());
 }
@@ -131,6 +131,9 @@ export async function processJob(job) {
     const { confidence, warnings } = assessResult(clean.stats, job.mode);
     if (result.provider === "simulado") {
       warnings.unshift("Modo de teste: a IA não foi usada. Esta é uma arte de exemplo, não a sua imagem.");
+    }
+    if (result.provider === "gratis") {
+      warnings.unshift("Versão de teste grátis: a IA redesenhou a arte de forma aproximada. A versão paga separa as camadas com muito mais fidelidade.");
     }
     await stage(job.id, "salvando");
     const svgPath = `${folder}/camadas-${job.attempts}.svg`;
