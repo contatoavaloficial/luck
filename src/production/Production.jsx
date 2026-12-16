@@ -15,7 +15,7 @@ import {
   setTyped,
   USE_TEST_MEASUREMENTS,
 } from "./measurements.js";
-import { preferencesOf, useShop } from "../shop.js";
+import { preferencesOf, savePreferences, useShop } from "../shop.js";
 import {
   aspectMismatch,
   buildMap,
@@ -194,6 +194,25 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
       if (!shop) saveLocalMeasurements(next);
       return next;
     });
+  }
+
+  // Gráfica nova (teste grátis) ainda sem nenhuma medida: em vez de uma tela travada, mostra
+  // os dois caminhos (experimentar com medidas de exemplo ou cadastrar as suas).
+  const noMeasures = Boolean(shop) && !sample && rows.length > 0 && rows.every((row) => !row.measure);
+  const owner = shop?.role === "owner";
+  const [enabling, setEnabling] = useState(false);
+  async function useSamples() {
+    if (enabling) return;
+    setEnabling(true);
+    try {
+      const result = await savePreferences({ sample_measures: true });
+      shopCtx.updateShop({ preferences: result });
+      onToast?.("Medidas de exemplo ligadas: já dá para gerar o pacote e ver como fica.", "success");
+    } catch (failure) {
+      onToast?.(failure.message || "Não foi possível ligar as medidas de exemplo.", "error");
+    } finally {
+      setEnabling(false);
+    }
   }
 
   function skipMissing() {
@@ -381,6 +400,26 @@ export default function Production({ name, design, arts, partsInfo, viewerRef, o
               medidas por cima para substituir{shop ? " ou desligue em Configurações > Preferências" : ""}.
             </span>
           </p>
+        )}
+        {noMeasures && (
+          <div className="notice prod-start">
+            <i className="fa-solid fa-ruler-combined" aria-hidden="true" />
+            <div>
+              <strong>Ainda não há medidas cadastradas.</strong> Para ver os arquivos de produção agora, use as
+              medidas de exemplo (só para testar). Para produzir de verdade, cadastre as medidas do seu molde.
+              <div className="btn-row">
+                {owner && (
+                  <button type="button" className="btn btn-small btn-primary" disabled={enabling} onClick={useSamples}>
+                    <i className="fa-solid fa-flask" aria-hidden="true" /> Testar com medidas de exemplo
+                  </button>
+                )}
+                <a className="btn btn-small" href="#/configuracoes/medidas">
+                  <i className="fa-solid fa-ruler" aria-hidden="true" /> Cadastrar minhas medidas
+                </a>
+              </div>
+              {!owner && <p className="field-hint">As medidas de exemplo são ligadas pela dona da conta, em Configurações.</p>}
+            </div>
+          </div>
         )}
         <div className="prod-meta">
           <span>

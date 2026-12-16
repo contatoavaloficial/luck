@@ -122,7 +122,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
 
   async function publish() {
     if (share.status === "working") return;
-    const payload = { name, design, view: controls.view, spinning: openSpinning, arts: usedArts };
+    const payload = { name, design, view: controls.view, spinning: openSpinning, arts: usedArts, contact: shop?.whatsapp };
     const at = changes;
 
     if (!cloudReady) {
@@ -511,7 +511,7 @@ function ClientMockup({ mockup, remoteArts }) {
 
   return (
     <div className={`app app-client${presenting ? " is-presenting" : ""}`}>
-      <ClientView name={mockup.name} design={mockup.design}>
+      <ClientView name={mockup.name} design={mockup.design} contact={mockup.contact}>
         <MockupStage mockup={mockup} remoteArts={remoteArts} presenting={presenting} onPresent={togglePresenting} />
       </ClientView>
     </div>

@@ -13,8 +13,10 @@ Quem entra na Aval pela primeira vez (teste grátis, assinante ou alguém da equ
      Enquanto faltar algum, o `?` mostra um ponto verde.
    - "Ver o guia ao vivo de novo".
    - Passo a passo de cada ferramenta (`src/onboarding/guides.js`).
-   - No teste grátis, para a dona da conta: convite para ver os planos.
-   - WhatsApp da Aval.
+   - No teste grátis, para a dona da conta: convite para ver os planos (com o suporte no WhatsApp como vantagem).
+   - **Suporte Aval no WhatsApp (85 98158-4808): só para quem paga** (qualquer situação que não seja teste
+     grátis; `hasSupport` em `src/onboarding/onboarding.js`). Também na aba Enviar do editor ("WhatsApp da Aval").
+     No teste, a aba Enviar mostra "Abrir a central de ajuda" no lugar.
 
 O guia não aparece no link do cliente (`?p=`, `?m=`): só dentro da área da gráfica.
 
@@ -38,8 +40,21 @@ Tudo sai como evento de janela `aval:guia` (`event.detail.acao`), para o CRM int
 `passo_concluido` (passo, feitos, total), `primeiros_passos_completos`, `ajuda_ir_para`, `ajuda_tutorial_aberto`,
 `ajuda_ver_planos`, `ajuda_whatsapp`.
 
+## Outras regras de tela (16/12/2026)
+
+- O cliente final nunca cai no WhatsApp da Aval: o link de apresentação (`?m=`) leva o WhatsApp da gráfica
+  (`contact`); links antigos, sem ele, não mostram o botão.
+- Celular: a barra de cima tem Baixar, Enviar, ajuda e avisos; o nome do mockup fica na aba Enviar.
+- O atalho do teste grátis fica no alto, à esquerda da camisa, no editor (embaixo ficam os botões de vista).
+- Produção sem nenhuma medida: "Testar com medidas de exemplo" (dona da conta) ou "Cadastrar minhas medidas".
+
 ## Teste
 
 `npm run test:guia [pasta]`: cadastra um teste grátis num banco local, percorre o guia no celular e no
 computador, confere que cada balão cabe na tela sem cobrir o destaque, que pular e concluir funcionam, que a
 lista de primeiros passos marca sozinha e que o link do cliente não mostra o guia. Tira capturas.
+
+`npm run test:telas [pasta]`: todas as telas em 10 larguras (320 px a 1920 px, celular deitado e tablet),
+procurando rolagem lateral, botão fora da tela, texto cortado, barra de cima encavalada e aviso cobrindo
+botão; e usa cada ferramenta (Baixar, modelo, arte, cores, visual, ZIP da produção, envio, aprovação do cliente,
+link de apresentação, painel, nova versão, suporte só para assinante).

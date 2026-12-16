@@ -1,7 +1,8 @@
-import { COMPANY, GENDERS, STYLES, isMobileDevice } from "./config.js";
+import { GENDERS, STYLES, isMobileDevice } from "./config.js";
 import BrandMark, { BrandTagline } from "./Brand.jsx";
 
-const whatsapp = (text) => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(text)}`;
+/** Conversa no WhatsApp da gráfica que mandou o link (o cliente final nunca cai no WhatsApp da Aval). */
+const whatsapp = (phone, text) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 
 const ERRORS = {
   "not-found": {
@@ -23,7 +24,7 @@ const ERRORS = {
  * e a aprovação não passa por aqui (ela acontece na página do pedido, ApprovalPage).
  * O visualizador (com miniaturas dos lados, 360°, zoom e tela cheia) vem em `children`.
  */
-export default function ClientView({ name, design, status = "ready", reason, children }) {
+export default function ClientView({ name, design, contact = "", status = "ready", reason, children }) {
   const title = name || "Mockup 3D";
   const ready = status === "ready";
   const style = STYLES.find((item) => item.id === design?.style);
@@ -42,15 +43,17 @@ export default function ClientView({ name, design, status = "ready", reason, chi
             <BrandTagline />
           </span>
         </div>
-        <a
-          className="btn btn-ghost client-contact"
-          href={whatsapp(`Olá! Tenho uma dúvida sobre o mockup "${title}".`)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <i className="fa-brands fa-whatsapp" aria-hidden="true" />
-          <span>Falar com a malharia</span>
-        </a>
+        {contact && (
+          <a
+            className="btn btn-ghost client-contact"
+            href={whatsapp(contact, `Olá! Tenho uma dúvida sobre o mockup "${title}".`)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <i className="fa-brands fa-whatsapp" aria-hidden="true" />
+            <span>Falar com a malharia</span>
+          </a>
+        )}
       </header>
 
       <main className="client-main">
@@ -75,14 +78,16 @@ export default function ClientView({ name, design, status = "ready", reason, chi
               <i className="fa-regular fa-face-frown client-state-icon" aria-hidden="true" />
               <h1>{error.title}</h1>
               <p>{error.text}</p>
-              <a
-                className="btn btn-primary"
-                href={whatsapp("Olá! O link do mockup que recebi não abriu.")}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Falar com a malharia
-              </a>
+              {contact && (
+                <a
+                  className="btn btn-primary"
+                  href={whatsapp(contact, "Olá! O link do mockup que recebi não abriu.")}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Falar com a malharia
+                </a>
+              )}
             </div>
           )}
         </section>

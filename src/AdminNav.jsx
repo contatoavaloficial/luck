@@ -12,7 +12,7 @@ const AREAS = [
 export default function AdminNav({ current, go }) {
   const guide = useGuide();
   const pending = guide.owner && guide.done < guide.total;
-  const helpLabel = pending ? `Ajuda: primeiros passos ${guide.done} de ${guide.total}` : "Ajuda e tutoriais";
+  const helpLabel = pending ? `Ajuda: primeiros passos ${guide.done} de ${guide.total}` : "Ajuda e suporte";
   // Só os sócios da Aval veem o botão (o servidor confere de novo dentro do CRM).
   const admin = useIsAdmin();
   return (

@@ -93,6 +93,12 @@ export function useGuide() {
   return { ...current, done, total: MILESTONES.length, owner: Boolean(owner) };
 }
 
+/**
+ * Suporte direto no WhatsApp da Aval: só para quem já paga (ou conta cortesia da Aval).
+ * No teste grátis, não. Sem informação de cobrança (banco antigo), mostra.
+ */
+export const hasSupport = (shop) => shop?.billing?.status !== "trialing";
+
 /** Pedidos entre partes do app que não se enxergam (barra de cima, editor, central de ajuda). */
 export const openHelp = () => window.dispatchEvent(new Event("aval:ajuda"));
 export const startTour = () => window.dispatchEvent(new Event("aval:tour"));

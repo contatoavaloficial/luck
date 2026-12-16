@@ -507,3 +507,66 @@
     margin-top: 4px;
   }
 }
+
+/* Suporte direto (só assinantes) */
+.help-support {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 14px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid rgba(37, 211, 102, 0.35);
+  border-radius: var(--radius-lg);
+  background: rgba(37, 211, 102, 0.07);
+}
+
+.help-support > div {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.help-support p {
+  margin: 2px 0 0;
+  color: #d4d4d4;
+  font-size: 13px;
+}
+
+.help-support-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: rgba(37, 211, 102, 0.16);
+  color: #25d366;
+  font-size: 18px;
+}
+
+.help-note {
+  margin: 0 !important;
+  font-size: 12.5px !important;
+}
+
+@media (max-width: 520px) {
+  .help-support .btn {
+    width: 100%;
+  }
+}
+
+/* Botões da ajuda quebram a linha em tela estreita em vez de alargar a janela. */
+.help .btn {
+  height: auto;
+  min-height: var(--tap);
+  white-space: normal;
+  text-align: center;
+}
+
+.help .btn-small {
+  min-height: 34px;
+}
+
+.help-steps .btn-small {
+  flex: none;
+  white-space: nowrap;
+}
