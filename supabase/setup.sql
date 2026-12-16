@@ -86,6 +86,11 @@ create table if not exists public.orders (
   updated_at timestamptz not null default now()
 );
 create index if not exists orders_shop_updated on public.orders (shop_id, updated_at desc);
+-- Produção (seção 13): etapa de fabricação do pedido APROVADO. Vazio = aprovado, na fila.
+alter table public.orders add column if not exists production_stage text;
+alter table public.orders add column if not exists production_due date;
+alter table public.orders add column if not exists production_owner text not null default '';
+alter table public.orders add column if not exists production_updated_at timestamptz;
 
 -- Versões de cada pedido. Uma versão nunca é alterada depois de criada:
 -- mudou a arte, cria-se a versão seguinte.
@@ -583,6 +588,8 @@ as $$
     select o.id, o.project_name, o.client_name, o.status, o.current_version,
            o.created_at, o.updated_at, (o.token_revoked_at is not null) as link_revoked,
            v.design, v.preview, v.decided_at, v.client_identity,
+           o.production_stage, o.production_due, o.production_owner, o.production_updated_at,
+           (select u.email from auth.users u where u.id = o.created_by) as created_by_email,
            (select count(*) from public.order_versions x where x.order_id = o.id) as versions,
            o.shop_id::text || '/' || o.id::text as base, v.folder
     from public.orders o
@@ -616,7 +623,7 @@ begin
     'events', (
       select coalesce(jsonb_agg(jsonb_build_object(
         'id', e.id, 'type', e.type, 'version', e.version_number, 'actor', e.actor,
-        'who', e.client_identity, 'note', e.note, 'at', e.created_at) order by e.id desc), '[]'::jsonb)
+        'who', e.client_identity, 'note', e.note, 'meta', case when e.type = 'production' then e.meta end, 'at', e.created_at) order by e.id desc), '[]'::jsonb)
       from public.order_events e where e.order_id = p_order
     ),
     'notifications', (
@@ -706,7 +713,10 @@ begin
   v_number := v_order.current_version + 1;
   insert into public.order_versions (order_id, number, shop_id, folder, design, arts, preview, note, created_by)
   values (p_order, v_number, v_shop, p_folder, p_design, p_arts, p_preview, coalesce(btrim(p_note), ''), auth.uid());
-  update public.orders set current_version = v_number, status = 'pending', updated_at = now() where id = p_order;
+  -- versão nova: a produção da versão aprovada anterior deixa de valer (volta quando aprovarem de novo)
+  update public.orders set current_version = v_number, status = 'pending', updated_at = now(),
+    production_stage = null, production_updated_at = null
+  where id = p_order;
   insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note)
   values (p_order, v_shop, v_number, 'version_created', 'shop', auth.uid(), coalesce(btrim(p_note), ''));
   return jsonb_build_object('id', p_order, 'token', v_order.token, 'version', v_number);
@@ -3885,6 +3895,82 @@ revoke execute on function public._trial_facts(uuid), public._fundador_open(), p
 grant execute on function public.trial_welcome_claim(uuid), public.trial_nurture_due(), public.activation_report(integer)
   to service_role;
 grant execute on function public.activation_report(integer) to authenticated; -- a função confere se é sócio
+
+-- ============================================================================
+-- 13. PRODUÇÃO (acompanhamento da fabricação dos pedidos aprovados)
+-- ============================================================================
+-- Fluxo: Criação (editor) → Revisão/Aprovação (link do cliente) → Preparação → Produção → Finalizado.
+-- Só pedido APROVADO entra na produção, e sempre na versão aprovada (a atual). Uma versão nova
+-- tira o pedido da produção (add_version limpa a etapa). Cada mudança fica no histórico do pedido.
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'orders_production_stage_check') then
+    alter table public.orders add constraint orders_production_stage_check
+      check (production_stage is null or production_stage in ('preparacao', 'producao', 'finalizado'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'orders_production_owner_check') then
+    alter table public.orders add constraint orders_production_owner_check check (char_length(production_owner) <= 80);
+  end if;
+end
+$$;
+
+-- o histórico do pedido ganha o tipo 'production'
+alter table public.order_events drop constraint if exists order_events_type_check;
+alter table public.order_events add constraint order_events_type_check check (type in (
+  'version_created', 'link_sent', 'link_copied', 'link_opened', 'link_revoked', 'link_renewed',
+  'approved', 'changes_requested', 'info_edited', 'cancelled', 'reopened',
+  'files_added', 'notification_sent', 'notification_failed', 'production'
+));
+
+create index if not exists orders_shop_production on public.orders (shop_id, production_stage) where status = 'approved';
+
+-- Muda a etapa, o prazo e/ou o responsável. p_stage: '' = fila (aprovado, ainda não começou).
+-- Devolve o pedido como fica. Não faz nada (nem registra) quando nada mudou.
+create or replace function public.set_production(p_order uuid, p_stage text, p_due date, p_owner text, p_note text default '')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_order public.orders;
+  v_stage text := nullif(btrim(coalesce(p_stage, '')), '');
+  v_owner text := left(btrim(coalesce(p_owner, '')), 80);
+begin
+  if v_stage is not null and v_stage not in ('preparacao', 'producao', 'finalizado') then
+    raise exception 'invalid_stage';
+  end if;
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if v_order.status <> 'approved' then
+    raise exception 'not_approved';
+  end if;
+  if v_order.production_stage is not distinct from v_stage
+     and v_order.production_due is not distinct from p_due
+     and v_order.production_owner = v_owner then
+    return jsonb_build_object('id', p_order, 'production_stage', v_stage, 'production_due', p_due,
+      'production_owner', v_owner, 'production_updated_at', v_order.production_updated_at, 'changed', false);
+  end if;
+  update public.orders
+     set production_stage = v_stage, production_due = p_due, production_owner = v_owner,
+         production_updated_at = now(), updated_at = now()
+   where id = p_order;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note, meta)
+  values (p_order, v_shop, v_order.current_version, 'production', 'shop', auth.uid(),
+    left(coalesce(btrim(p_note), ''), 500),
+    jsonb_build_object('stage', coalesce(v_stage, 'fila'), 'from', coalesce(v_order.production_stage, 'fila'),
+      'due', p_due, 'owner', v_owner));
+  return jsonb_build_object('id', p_order, 'production_stage', v_stage, 'production_due', p_due,
+    'production_owner', v_owner, 'production_updated_at', now(), 'changed', true);
+end
+$$;
+
+revoke execute on function public.set_production(uuid, text, date, text, text) from public, anon;
+grant execute on function public.set_production(uuid, text, date, text, text) to authenticated;
 
 -- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)

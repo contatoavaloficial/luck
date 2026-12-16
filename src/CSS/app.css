@@ -3,34 +3,48 @@
    ===================================================================== */
 
 :root {
-  /* Marca Aval (04/12/2026): verde #028D3E, preto #000000, branco #FFFFFF.
-     Fundo preto é o principal; branco é a alternativa. */
-  --ink: #000000;
-  --green: #028d3e;
-  --green-text: #028d3e;
+  /* Aval (atualização "2.0", 16/12/2026): futurista premium.
+     Preto profundo #090D0B, grafite #151C18, verde Aval #00D879, verde secundário #08A957,
+     branco #FFFFFF, cinza claro #E8EEEB. O verde marca ações importantes, itens ativos e indicadores. */
+  --ink: #090d0b;
+  --green: #00d879;
+  --green-2: #08a957;
+  --green-text: #2fe394;
   --white: #ffffff;
+  --mist: #e8eeeb;
 
-  --bg: #000000;
-  --panel: #0a0a0a;
-  --surface: #161616;
-  --surface-hover: #212121;
-  /* "--blue" é a cor de destaque (botões, seleção). Na Aval é o verde #028D3E. */
-  --blue: #028d3e;
-  --blue-hover: #027a35;
-  --on-accent: #ffffff;
+  --bg: #090d0b;
+  --panel: #0e1411;
+  --surface: #151c18;
+  --surface-hover: #1c2520;
+  --surface-raised: #19221d;
+  /* "--blue" é a cor de destaque (botões, seleção): o verde Aval. */
+  --blue: #00d879;
+  --blue-hover: #08a957;
+  --on-accent: #04110a;
   --text: #ffffff;
-  --muted: #a6a6a6;
-  --border: #2a2a2a;
-  --danger: #e5484d;
-  --success: #12a150;
+  --muted: #9aaba2;
+  --border: #223029;
+  --border-strong: #2f4038;
+  --danger: #ff5c61;
+  --success: #00d879;
   --warn: #f5b041;
+
+  /* camadas translúcidas, brilho e profundidade (discretos) */
+  --glass: rgba(21, 28, 24, 0.72);
+  --glass-border: rgba(232, 238, 235, 0.08);
+  --accent-soft: rgba(0, 216, 121, 0.12);
+  --accent-line: rgba(0, 216, 121, 0.45);
+  --glow: 0 0 0 1px rgba(0, 216, 121, 0.35), 0 6px 22px rgba(0, 216, 121, 0.16);
 
   --radius: 10px;
   --radius-lg: 14px;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 140ms;
+  --slow: 260ms;
   --tap: 40px;
+  --rail: 76px;
   --font-display: "Montserrat Variable", Montserrat, "Inter Variable", Inter, system-ui, sans-serif;
 
   color-scheme: dark;
@@ -124,7 +138,7 @@ a {
 
 .btn:hover {
   background: var(--surface-hover);
-  border-color: #3d3d3d;
+  border-color: var(--border-strong);
 }
 
 .btn:active {
@@ -133,7 +147,7 @@ a {
 
 .btn.is-active {
   border-color: var(--blue);
-  background: rgba(2, 141, 62, 0.16);
+  background: rgba(0, 216, 121, 0.16);
   color: #d3f2df;
 }
 
@@ -683,7 +697,7 @@ input[type="range"]:disabled {
 .art-card.is-dragging {
   border-style: dashed;
   border-color: var(--blue-hover);
-  background: rgba(2, 141, 62, 0.12);
+  background: rgba(0, 216, 121, 0.12);
 }
 
 .art-card.is-flash {
@@ -993,7 +1007,7 @@ button.preset:hover {
 
 .ambient-card.is-active {
   border-color: var(--blue);
-  box-shadow: 0 0 0 1px var(--blue), 0 6px 18px rgba(2, 141, 62, 0.18);
+  box-shadow: 0 0 0 1px var(--blue), 0 6px 18px rgba(0, 216, 121, 0.18);
 }
 
 .ambient-thumb {
@@ -1460,7 +1474,7 @@ button.preset:hover {
   border-color: var(--blue);
   background: var(--blue);
   color: var(--on-accent);
-  box-shadow: 0 6px 18px rgba(2, 141, 62, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 216, 121, 0.28);
 }
 
 .btn-approve:hover {
@@ -2659,7 +2673,7 @@ input[type="date"]:focus {
 .tag {
   padding: 1px 8px;
   border-radius: 999px;
-  background: rgba(2, 141, 62, 0.18);
+  background: rgba(0, 216, 121, 0.18);
   color: #d3f2df;
   font-size: 11px;
   font-weight: 700;
@@ -2828,12 +2842,12 @@ blockquote {
 }
 
 .stat-card:hover {
-  border-color: #3d3d3d;
+  border-color: var(--border-strong);
 }
 
 .stat-card.is-active {
   border-color: var(--blue);
-  background: rgba(2, 141, 62, 0.1);
+  background: rgba(0, 216, 121, 0.1);
 }
 
 .stat-card span {
@@ -2939,7 +2953,7 @@ blockquote {
 }
 
 .order-row:hover {
-  border-color: #3d3d3d;
+  border-color: var(--border-strong);
   background: #1d2432;
 }
 
@@ -3208,7 +3222,7 @@ blockquote {
 
 .file-links a:hover,
 .file-links button:hover {
-  border-color: #3d3d3d;
+  border-color: var(--border-strong);
   background: var(--surface);
 }
 
@@ -3230,7 +3244,7 @@ blockquote {
 }
 
 .timeline-item.is-client .timeline-icon {
-  background: rgba(2, 141, 62, 0.22);
+  background: rgba(0, 216, 121, 0.22);
   color: #9cc3ff;
 }
 
@@ -4076,7 +4090,7 @@ code {
 
   .settings-nav-item.is-active {
     border-color: var(--blue);
-    background: rgba(2, 141, 62, 0.16);
+    background: rgba(0, 216, 121, 0.16);
   }
 }
 
@@ -4233,7 +4247,7 @@ h2,
 }
 
 ::selection {
-  background: rgba(2, 141, 62, 0.35);
+  background: rgba(0, 216, 121, 0.35);
 }
 
 .cycle-toggle {
@@ -4348,8 +4362,8 @@ h2,
 
 /* Produção sem nenhuma medida (gráfica nova): os dois caminhos para começar. */
 .notice.prod-start {
-  border-color: rgba(2, 141, 62, 0.45);
-  background: rgba(2, 141, 62, 0.07);
+  border-color: rgba(0, 216, 121, 0.45);
+  background: rgba(0, 216, 121, 0.07);
   color: #d4d4d4;
   font-size: 13px;
   line-height: 1.45;

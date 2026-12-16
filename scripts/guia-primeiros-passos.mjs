@@ -94,6 +94,14 @@ async function device(options) {
 }
 
 /** Cadastro no teste grátis e primeira entrada com o código. */
+/** Vai para uma área: pela barra lateral (computador) ou pelo menu das áreas (celular). */
+async function goArea(page, label) {
+  const rail = page.locator(".rail-item", { hasText: label }).first();
+  if (await rail.isVisible().catch(() => false)) return rail.click();
+  await page.locator(".area-menu-btn >> visible=true").first().click();
+  return page.locator(".area-menu .admin-nav-item", { hasText: label }).first().click();
+}
+
 async function signup(page, n) {
   await page.goto(`${SITE}/#/teste`);
   await page.waitForSelector("#tr-shop");
@@ -181,7 +189,7 @@ try {
     ok("celular: 'Fazer agora' fecha a ajuda e abre a aba Artes", (await page.locator(".help").count()) === 0 && (await page.locator(".tab.is-active").innerText()).includes("Artes"));
 
     // Painel conta como passo
-    await page.click("[data-tour='aprovacoes']:visible");
+    await goArea(page, "Aprovações");
     await page.waitForTimeout(800);
     await page.click("[data-tour='ajuda']:visible");
     await page.waitForSelector(".help");

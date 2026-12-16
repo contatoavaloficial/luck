@@ -55,7 +55,7 @@
 .crm-tabs button.is-active {
   color: #d3f2df;
   border-color: var(--blue);
-  background: rgba(2, 141, 62, 0.16);
+  background: rgba(0, 216, 121, 0.16);
 }
 .crm-tools {
   display: flex;
@@ -172,7 +172,7 @@
   display: block;
   height: 100%;
   border-radius: 6px;
-  background: linear-gradient(90deg, #028d3e, #3fcf7f);
+  background: linear-gradient(90deg, #00d879, #3fcf7f);
 }
 .crm-funnel strong {
   text-align: right;
@@ -342,7 +342,7 @@
   font-weight: 700;
 }
 .crm-score-quente {
-  background: rgba(2, 141, 62, 0.3);
+  background: rgba(0, 216, 121, 0.3);
   color: #8ff0b8;
 }
 .crm-score-morno {
@@ -402,7 +402,7 @@
 }
 .crm-kcard:hover,
 .crm-kcard:focus-visible {
-  border-color: #3d3d3d;
+  border-color: var(--border-strong);
   background: var(--surface-hover);
 }
 .crm-kcard header {

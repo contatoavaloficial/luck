@@ -19,6 +19,7 @@ import {
   updateOrder,
   versionLabel,
   versionToMockup,
+  PRODUCTION_STAGES,
 } from "./orders.js";
 
 const REFRESH_MS = 30000;
@@ -39,6 +40,17 @@ const EVENTS = {
   files_added: { icon: "fa-file-arrow-up", text: () => "Arquivo técnico anexado" },
   notification_sent: { icon: "fa-bell", text: () => "Aviso enviado ao WhatsApp da gráfica" },
   notification_failed: { icon: "fa-bell-slash", text: () => "Falha ao enviar o aviso pelo WhatsApp" },
+  production: {
+    icon: "fa-industry",
+    text: (e) => {
+      const name = (id) => PRODUCTION_STAGES.find((stage) => stage.id === id)?.label || id;
+      const meta = e.meta || {};
+      const parts = [meta.from && meta.from !== meta.stage ? `Produção: ${name(meta.from)} → ${name(meta.stage)}` : `Produção: ${name(meta.stage || "fila")}`];
+      if (meta.owner) parts.push(`responsável ${meta.owner}`);
+      if (meta.due) parts.push(`prazo ${new Date(`${meta.due}T00:00:00`).toLocaleDateString("pt-BR")}`);
+      return parts.join(" · ");
+    },
+  },
 };
 
 const fileSlug = (text) =>
@@ -539,6 +551,33 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
               </>
             )}
           </section>
+
+          {order.status === "approved" && "production_stage" in order && (
+            <section className="card">
+              <h2>Produção</h2>
+              <dl className="kv">
+                <div>
+                  <dt>Etapa</dt>
+                  <dd>{PRODUCTION_STAGES.find((stage) => stage.id === (order.production_stage || "fila"))?.label}</dd>
+                </div>
+                {order.production_owner && (
+                  <div>
+                    <dt>Responsável</dt>
+                    <dd>{order.production_owner}</dd>
+                  </div>
+                )}
+                {order.production_due && (
+                  <div>
+                    <dt>Prazo de entrega</dt>
+                    <dd>{new Date(`${order.production_due}T00:00:00`).toLocaleDateString("pt-BR")}</dd>
+                  </div>
+                )}
+              </dl>
+              <button type="button" className="btn btn-block" onClick={() => go("#/producao")}>
+                <i className="fa-solid fa-industry" aria-hidden="true" /> Abrir na produção
+              </button>
+            </section>
+          )}
 
           <section className="card">
             <h2>Informações</h2>

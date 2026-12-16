@@ -77,6 +77,8 @@ const MESSAGES = {
   cannot_remove_self: "Você não pode tirar a si mesma da equipe.",
   read_only: "A assinatura está com o pagamento em aberto e a conta ficou só para consulta. Pague para voltar a criar e enviar.",
   order_limit: "Você chegou ao limite de projetos ativos do seu plano. Finalize ou cancele algum pedido, ou mude para o plano Profissional (ilimitado).",
+  not_approved: "Só pedidos aprovados pelo cliente entram na produção.",
+  invalid_stage: "Etapa de produção inválida. Recarregue a página.",
   seat_limit: "Todos os lugares do plano estão ocupados. Remova alguém da equipe ou fale com a Aval para aumentar o plano.",
 };
 
@@ -278,6 +280,27 @@ export const reopenOrder = (id) => rpc("reopen_order", { p_order: id });
 export const revokeLink = (id) => rpc("revoke_link", { p_order: id });
 export const renewLink = (id) => rpc("renew_link", { p_order: id });
 /** Registra no histórico que o link foi copiado ("link_copied") ou enviado ("link_sent"). */
+/* -------------------------------- Produção -------------------------------- */
+
+// Etapas depois da aprovação (seção 13 do setup.sql). "fila" = aprovado, ainda não começou.
+export const PRODUCTION_STAGES = [
+  { id: "fila", label: "Aprovado, na fila", short: "Na fila", icon: "fa-inbox" },
+  { id: "preparacao", label: "Preparação", short: "Preparação", icon: "fa-scissors" },
+  { id: "producao", label: "Em produção", short: "Produção", icon: "fa-industry" },
+  { id: "finalizado", label: "Finalizado", short: "Finalizado", icon: "fa-flag-checkered" },
+];
+export const stageOf = (order) => order?.production_stage || "fila";
+/** O banco já tem a produção instalada? (a lista de pedidos traz o campo, mesmo vazio) */
+export const hasProduction = (orders) => orders.length === 0 || orders.some((order) => "production_stage" in order);
+export const setProduction = (id, { stage, due, owner, note }) =>
+  rpc("set_production", {
+    p_order: id,
+    p_stage: stage === "fila" ? "" : stage,
+    p_due: due || null,
+    p_owner: owner || "",
+    p_note: note || "",
+  });
+
 export const logLink = (id, type) => rpc("log_link", { p_order: id, p_type: type }).catch(() => {});
 
 /* --------------------------- Excluir um pedido --------------------------- */

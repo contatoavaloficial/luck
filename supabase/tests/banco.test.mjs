@@ -167,12 +167,32 @@ check("painel mostra APROVADO", (await as(U.luck, "select status from public.ord
 const note = (await admin("select * from public.notifications"))[0];
 check("notificação traz projeto, cliente e versão", note.kind === "approved" && note.status === "queued" && note.payload.project === "Camiseta Evento 2027" && note.payload.version === 1);
 
+// F2. Produção: só pedido aprovado, histórico de cada mudança, isolado por gráfica
+const setProd = (user, stage, due = null, owner = "", noteText = "") =>
+  rpc(user, "public.set_production($1, $2, $3, $4, $5)", [order1, stage, due, owner, noteText]);
+check("etapa inválida é recusada", (await setProd(U.luck, "costura")).error?.includes("invalid_stage"));
+check("outra gráfica não mexe na produção alheia", (await setProd(U.outra, "producao")).error?.includes("not_found"));
+check("anônimo não mexe na produção", (await setProd(null, "producao")).error?.includes("permission denied"));
+const prod1 = await setProd(U.equipe, "preparacao", "2027-01-20", " Marcos ", "separar tecido");
+check("equipe põe o pedido aprovado em preparação", prod1?.production_stage === "preparacao" && prod1.production_owner === "Marcos" && prod1.changed === true, JSON.stringify(prod1));
+check("repetir a mesma etapa não registra de novo", (await setProd(U.luck, "preparacao", "2027-01-20", "Marcos")).changed === false
+  && (await count("order_events", "type = 'production'")) === 1);
+await setProd(U.luck, "producao", "2027-01-20", "Marcos");
+const listed = (await rpc(U.luck, "public.list_orders()"))[0];
+check("lista de pedidos traz a etapa, o prazo, o responsável e quem criou",
+  listed.production_stage === "producao" && listed.production_due === "2027-01-20" && listed.production_owner === "Marcos" && listed.created_by_email === "luckfrost100@gmail.com", JSON.stringify(listed));
+const prodEvent = (await rpc(U.luck, "public.get_order($1)", [order1])).events.find((e) => e.type === "production");
+check("histórico registra de onde para onde foi", prodEvent?.meta?.stage === "producao" && prodEvent.meta.from === "preparacao");
+check("o histórico não expõe dados internos de outros registros", (await rpc(U.luck, "public.get_order($1)", [order1])).events.filter((e) => e.type !== "production").every((e) => e.meta === null));
+
 // G. Nova versão: nova decisão obrigatória
 const dir2 = await uploadVersion(U.luck, luck.id, order1);
 const addVersion = (user, dir, noteText = "Estampa das costas maior") =>
   rpc(user, "public.add_version($1, $2, $3, $4, $5, $6)", [order1, dir, { ...DESIGN, style: "polo" }, ARTS, "mockup.webp", noteText]);
 check("versão sem arquivos é recusada", (await addVersion(U.luck, folder())).error?.includes("missing_file"));
 const v2 = await addVersion(U.equipe, dir2);
+check("versão nova tira o pedido da produção", (await admin("select production_stage from public.orders where id = $1", [order1]))[0].production_stage === null);
+check("pedido não aprovado não entra na produção", (await setProd(U.luck, "producao")).error?.includes("not_approved"));
 check("equipe cria a versão 02", v2?.version === 2, JSON.stringify(v2));
 check("repetir a criação não gera a versão 03", (await addVersion(U.equipe, dir2)).version === 2 && (await count("order_versions")) === 2);
 check("pedido volta para PENDENTE", (await as(U.luck, "select status, current_version from public.orders"))[0].status === "pending");
@@ -193,7 +213,7 @@ await addVersion(U.luck, dir3, "Costas ampliadas");
 await rpc(U.luck, "public.log_link($1, 'link_sent')", [order1]);
 check("cliente aprova a versão 03", (await decide(token, 3, "approve")).result === "ok" && (await count("notifications")) === 3);
 const history = (await as(U.luck, "select type, version_number from public.order_events order by id")).map((e) => `${e.type}:${e.version_number}`);
-check("histórico completo e em ordem", history.join(" ") === "version_created:1 link_opened:1 approved:1 version_created:2 link_opened:2 changes_requested:2 version_created:3 link_sent:3 approved:3", history.join(" "));
+check("histórico completo e em ordem", history.join(" ") === "version_created:1 link_opened:1 approved:1 production:1 production:1 version_created:2 link_opened:2 changes_requested:2 version_created:3 link_sent:3 approved:3", history.join(" "));
 
 // G2. Arte que não mudou é reaproveitada da versão anterior (sem enviar o arquivo de novo)
 const order3 = await uuid();

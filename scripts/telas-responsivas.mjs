@@ -105,6 +105,14 @@ async function newPage(view) {
 }
 
 let signups = 0;
+/** Vai para uma área: pela barra lateral (computador) ou pelo menu das áreas (celular). */
+async function goArea(page, label) {
+  const rail = page.locator(".rail-item", { hasText: label }).first();
+  if (await rail.isVisible().catch(() => false)) return rail.click();
+  await page.locator(".area-menu-btn >> visible=true").first().click();
+  return page.locator(".area-menu .admin-nav-item", { hasText: label }).first().click();
+}
+
 async function signup(page) {
   signups += 1;
   await page.goto(`${SITE}/#/teste`);
@@ -247,10 +255,10 @@ try {
     await page.waitForSelector(".help");
     await check(page, view, "ajuda");
     await page.keyboard.press("Escape");
-    await page.locator("[data-tour='aprovacoes']:visible").click();
+    await goArea(page, "Aprovações");
     await wait(page, 800);
     await check(page, view, "aprovacoes");
-    await page.locator(".admin-nav-item:visible", { hasText: "Configurações" }).click();
+    await goArea(page, /Configurações|Ajustes/);
     await wait(page, 800);
     const sections = await page.locator(".settings-nav-item").count();
     for (let i = 0; i < sections; i += 1) {
@@ -396,7 +404,7 @@ try {
     await viewer.context.close();
 
     // Painel: o pedido aparece aprovado
-    await page.locator("[data-tour='aprovacoes']:visible").click();
+    await goArea(page, "Aprovações");
     await wait(page, 1500);
     ok(`${tag}: painel mostra o pedido aprovado`, (await page.locator(".order-row", { hasText: "Uniforme 2027" }).count()) === 1);
     await page.locator(".order-row", { hasText: "Uniforme 2027" }).click();

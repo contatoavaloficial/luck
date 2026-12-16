@@ -3,6 +3,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/montserrat";
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import "./CSS/app.css";
+import "./CSS/aval.css";
 import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
@@ -31,6 +32,9 @@ import PageScroll from "./PageScroll.jsx";
 import HelpCenter from "./onboarding/HelpCenter.jsx";
 import { markStep, setGuideOwner } from "./onboarding/onboarding.js";
 import { sessionEmail } from "./auth.js";
+import { AppRail } from "./AdminNav.jsx";
+import Dashboard from "./Dashboard.jsx";
+import ProductionBoard from "./ProductionBoard.jsx";
 import { track, trackThrottled } from "./track.js";
 
 // CRM dos sócios: carregado só quando alguém abre #/crm (as gráficas nunca baixam este código).
@@ -547,11 +551,13 @@ function CloudClient({ id }) {
 /* ------------------------------ Área da gráfica ------------------------------ */
 
 /**
- * Área atual pelo endereço: #/ é o editor, #/aprovacoes o painel, #/aprovacoes/<id> um pedido,
- * #/configuracoes/<seção> as configurações da gráfica.
+ * Área atual pelo endereço: #/ é o editor, #/inicio o resumo (dashboard), #/aprovacoes o painel,
+ * #/aprovacoes/<id> um pedido, #/producao a produção, #/configuracoes/<seção> as configurações.
  */
 function readRoute() {
   const [section, id] = window.location.hash.replace(/^#\/?/, "").split("/");
+  if (section === "inicio") return { screen: "home", orderId: null };
+  if (section === "producao") return { screen: "production", orderId: null };
   if (section === "aprovacoes") return { screen: "orders", orderId: id || null };
   if (section === "configuracoes") return { screen: "settings", section: id || null, orderId: null };
   return { screen: "editor", orderId: null };
@@ -706,6 +712,9 @@ function Workspace({ initialShop, onLogout }) {
   return (
     <ShopContext.Provider value={shopValue}>
       <NotificationsProvider shop={shop} go={go}>
+      <div className="shell">
+      <AppRail current={route.screen} go={go} />
+      <div className="shell-main">
       <EditorApp
         shop={shop}
         hidden={route.screen !== "editor"}
@@ -717,7 +726,11 @@ function Workspace({ initialShop, onLogout }) {
       {route.screen === "orders" && (
         <OrdersPanel shop={shop} orderId={route.orderId} go={go} onLogout={onLogout} onNewVersion={requestNewVersion} />
       )}
+      {route.screen === "home" && <Dashboard shop={shop} go={go} onLogout={onLogout} />}
+      {route.screen === "production" && <ProductionBoard shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
+      </div>
+      </div>
       {helpOpen && <HelpCenter shop={shop} go={go} onClose={() => setHelpOpen(false)} />}
       {confirmLoad && (
         <Modal
