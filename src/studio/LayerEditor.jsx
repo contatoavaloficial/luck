@@ -48,6 +48,25 @@ function LayerThumb({ layer }) {
   );
 }
 
+// Caixa justa do texto: a largura vem do SVG; a altura, das letras de verdade
+// (getBBox usa a altura da fonte inteira e deixa a seleção alta demais).
+let measureCtx = null;
+function glyphBox(l, b) {
+  try {
+    measureCtx = measureCtx || document.createElement("canvas").getContext("2d");
+    measureCtx.font = fontCss(l.text);
+    const m = measureCtx.measureText(String(l.text.content || " "));
+    const asc = m.actualBoundingBoxAscent;
+    const desc = m.actualBoundingBoxDescent;
+    if (!Number.isFinite(asc) || !Number.isFinite(desc) || asc + desc <= 0) throw new Error("sem medida");
+    const top = l.y - asc - 2;
+    const bottom = Math.max(l.y + desc + 2, top + 4);
+    return { x: b.x, y: top, w: b.width, h: bottom - top };
+  } catch {
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
+  }
+}
+
 export default function LayerEditor({ job, go, onApply }) {
   const [status, setStatus] = useState({ state: "loading" });
   const history = useHistory(null);
@@ -156,8 +175,9 @@ export default function LayerEditor({ job, go, onApply }) {
       if (l.type !== "text") return;
       const el = textRefs.current[l.id];
       if (!el) return;
-      const b = el.getBBox();
-      next[l.id] = { x: b.x, y: b.y, w: b.width, h: b.height };
+      const b = { ...glyphBox(l, el.getBBox()) };
+      b.width = b.w; b.height = b.h;
+      next[l.id] = { x: b.x, y: b.y, w: b.w, h: b.h };
       const old = measures[l.id];
       if (!old || Math.abs(old.x - b.x) > 0.5 || Math.abs(old.w - b.width) > 0.5 || Math.abs(old.y - b.y) > 0.5 || Math.abs(old.h - b.height) > 0.5) changed = true;
     });
