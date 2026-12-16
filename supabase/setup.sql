@@ -2884,6 +2884,667 @@ using (
 );
 
 -- ============================================================================
+-- 11. CRM DOS ADMINISTRADORES (só os sócios da Aval)
+-- ============================================================================
+--
+-- Mostra a jornada de cada lead e gráfica: de onde veio (UTM do anúncio), cadastro no teste,
+-- primeira entrada, o que usou, por onde clicou, se abriu o pagamento, se tentou pagar e se pagou.
+--
+-- Quem vê: só os e-mails da tabela platform_admins (conferido AQUI no servidor, em cada função,
+-- com o e-mail confirmado da conta logada). Para incluir alguém, no SQL Editor:
+--   insert into public.platform_admins (email, name) values ('email@gmail.com', 'Nome');
+--
+-- Rastreamento (src/track.js): o site manda eventos de uso por log_events. Nunca entram:
+-- conteúdo de artes, nomes de pedidos, textos digitados, nem nada do link do cliente final (?p=).
+-- Só nome do evento, a tela (#/rota, sem parâmetros) e rótulos curtos de botões.
+
+create table if not exists public.platform_admins (
+  email text primary key check (email = lower(btrim(email)) and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  name text not null default '',
+  created_at timestamptz not null default now()
+);
+insert into public.platform_admins (email, name)
+values ('contatoavaloficial@gmail.com', 'Aval'), ('luckfrost.lk100@gmail.com', 'Cauã')
+on conflict (email) do nothing;
+
+-- Um navegador (id aleatório guardado no aparelho). Guarda a PRIMEIRA origem (first touch).
+create table if not exists public.app_visitors (
+  visitor text primary key check (visitor ~ '^[a-z0-9]{12,40}$'),
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  utm_source text, utm_medium text, utm_campaign text, utm_content text, utm_term text,
+  fbclid boolean not null default false,
+  referrer text,
+  landing text,
+  device text,
+  user_id uuid,
+  email_key text
+);
+create index if not exists app_visitors_user on public.app_visitors (user_id) where user_id is not null;
+create index if not exists app_visitors_email on public.app_visitors (email_key) where email_key is not null;
+
+-- Eventos de uso. Uma linha por ação (abrir tela, clicar, enviar pedido, abrir o pagamento...).
+create table if not exists public.app_events (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  visitor text not null,
+  session text,
+  user_id uuid,
+  shop_id uuid references public.shops (id) on delete set null,
+  name text not null check (name ~ '^[a-z][a-z0-9_.]{1,47}$'),
+  path text check (char_length(path) <= 120),
+  props jsonb not null default '{}'::jsonb
+);
+create index if not exists app_events_visitor on public.app_events (visitor, at desc);
+create index if not exists app_events_user on public.app_events (user_id, at desc) where user_id is not null;
+create index if not exists app_events_at on public.app_events (at desc);
+
+-- O que os sócios anotam de cada contato: nome, etapa escolhida à mão e etiquetas.
+create table if not exists public.crm_contacts (
+  key text primary key check (char_length(key) between 3 and 200),
+  name text check (char_length(name) <= 120),
+  stage text,
+  tags text[] not null default '{}',
+  whatsapp text check (whatsapp ~ '^[0-9]{10,15}$'),
+  trial_at timestamptz, -- pediu o teste grátis (fica mesmo se o teste sem uso for apagado)
+  updated_at timestamptz not null default now(),
+  updated_by text
+);
+create table if not exists public.crm_notes (
+  id bigint generated always as identity primary key,
+  key text not null,
+  author text not null,
+  body text not null check (char_length(btrim(body)) between 1 and 2000),
+  at timestamptz not null default now()
+);
+create index if not exists crm_notes_key on public.crm_notes (key, at desc);
+
+alter table public.platform_admins enable row level security;
+alter table public.app_visitors enable row level security;
+alter table public.app_events enable row level security;
+alter table public.crm_contacts enable row level security;
+alter table public.crm_notes enable row level security;
+revoke all on public.platform_admins, public.app_visitors, public.app_events, public.crm_contacts, public.crm_notes
+  from anon, authenticated;
+
+-- Contas dos sócios (para tirar as próprias visitas das contas do funil).
+create or replace function public._crm_admin_users()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select u.id from auth.users u join public.platform_admins a on a.email = lower(btrim(u.email))
+$$;
+
+-- E-mail da conta logada, se ela for de um sócio (e-mail confirmado). Senão, erro.
+create or replace function public._require_admin()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text;
+begin
+  select a.email into v_email
+  from auth.users u join public.platform_admins a on a.email = lower(btrim(u.email))
+  where u.id = auth.uid() and u.email_confirmed_at is not null;
+  if v_email is null then
+    raise exception 'forbidden';
+  end if;
+  return v_email;
+end
+$$;
+
+-- O site pergunta se mostra o botão do CRM. Não revela nada além de sim/não para a própria conta.
+create or replace function public.crm_is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from auth.users u join public.platform_admins a on a.email = lower(btrim(u.email))
+    where u.id = auth.uid() and u.email_confirmed_at is not null
+  )
+$$;
+
+-- Texto curto e limpo (UTM, origem...): sem quebras de linha, no máximo p_max caracteres.
+create or replace function public._crm_text(p_value text, p_max integer)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select nullif(left(btrim(regexp_replace(coalesce(p_value, ''), '[[:cntrl:]]', ' ', 'g')), p_max), '')
+$$;
+
+-- Recebe os eventos do site (visitante sem login ou conta logada). Só escreve, nunca devolve dados.
+--   p_visitor  id aleatório do navegador     p_session  id da visita (aba)
+--   p_events   [{ "n": nome, "p": "#/rota", "d": {..}, "ago": ms desde que aconteceu }]  (até 40)
+--   p_context  { utm_source.., fbclid, ref, landing, device } (só usado na primeira visita)
+-- Devolve quantos eventos foram gravados. Limite: 2.000 envios (de até 40 eventos) por hora por conexão.
+create or replace function public.log_events(p_visitor text, p_session text, p_events jsonb, p_context jsonb default '{}'::jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_shop uuid;
+  v_session text := case when p_session ~ '^[a-z0-9]{8,40}$' then p_session end;
+  v_ctx jsonb := case when jsonb_typeof(p_context) = 'object' and pg_column_size(p_context) <= 3000 then p_context else '{}'::jsonb end;
+  v_count integer := 0;
+  v_ev jsonb;
+  v_name text;
+  v_path text;
+  v_props jsonb;
+  v_ago bigint;
+begin
+  if p_visitor is null or p_visitor !~ '^[a-z0-9]{12,40}$' then
+    raise exception 'invalid_visitor';
+  end if;
+  if jsonb_typeof(p_events) <> 'array' or jsonb_array_length(p_events) not between 1 and 40
+     or pg_column_size(p_events) > 24000 then
+    raise exception 'invalid_events';
+  end if;
+  if not public._allow('ev:' || coalesce(public._client_ip(), '?'), 2000, 3600) then
+    return 0; -- excesso: descarta em silêncio (o site não precisa saber)
+  end if;
+  if v_uid is not null then
+    v_shop := public.my_shop();
+  end if;
+
+  insert into public.app_visitors as v (visitor, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
+    fbclid, referrer, landing, device, user_id)
+  values (p_visitor,
+    public._crm_text(v_ctx ->> 'utm_source', 100), public._crm_text(v_ctx ->> 'utm_medium', 100),
+    public._crm_text(v_ctx ->> 'utm_campaign', 150), public._crm_text(v_ctx ->> 'utm_content', 150),
+    public._crm_text(v_ctx ->> 'utm_term', 100),
+    coalesce((v_ctx ->> 'fbclid') = 'true', false),
+    public._crm_text(v_ctx ->> 'ref', 100),
+    public._crm_text(split_part(coalesce(v_ctx ->> 'landing', ''), '?', 1), 120),
+    case when v_ctx ->> 'device' in ('mobile', 'tablet', 'desktop') then v_ctx ->> 'device' end,
+    v_uid)
+  on conflict (visitor) do update set
+    last_seen = now(),
+    user_id = coalesce(excluded.user_id, v.user_id),
+    -- a primeira origem conhecida fica; uma visita sem UTM não apaga a do anúncio
+    utm_source = coalesce(v.utm_source, excluded.utm_source),
+    utm_medium = coalesce(v.utm_medium, excluded.utm_medium),
+    utm_campaign = coalesce(v.utm_campaign, excluded.utm_campaign),
+    utm_content = coalesce(v.utm_content, excluded.utm_content),
+    utm_term = coalesce(v.utm_term, excluded.utm_term),
+    fbclid = v.fbclid or excluded.fbclid,
+    referrer = coalesce(v.referrer, excluded.referrer),
+    device = coalesce(excluded.device, v.device);
+
+  for v_ev in select value from jsonb_array_elements(p_events) loop
+    continue when jsonb_typeof(v_ev) <> 'object';
+    v_name := v_ev ->> 'n';
+    continue when v_name is null or v_name !~ '^[a-z][a-z0-9_.]{1,47}$';
+    -- só a rota (#/teste, #/aprovacoes...), sem nada depois de "?" (lá podem ir códigos)
+    v_path := left(split_part(coalesce(v_ev ->> 'p', ''), '?', 1), 120);
+    if v_path !~ '^(#/|/)[A-Za-z0-9/_:.-]*$' then
+      v_path := null;
+    end if;
+    v_props := v_ev -> 'd';
+    if v_props is null or jsonb_typeof(v_props) <> 'object' or pg_column_size(v_props) > 600 then
+      v_props := '{}'::jsonb;
+    end if;
+    v_ago := least(greatest(coalesce(case when (v_ev ->> 'ago') ~ '^[0-9]{1,9}$' then (v_ev ->> 'ago')::bigint end, 0), 0), 600000);
+    insert into public.app_events (at, visitor, session, user_id, shop_id, name, path, props)
+    values (now() - make_interval(secs => v_ago / 1000.0), p_visitor, v_session, v_uid, v_shop, v_name, v_path, v_props);
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end
+$$;
+
+-- O cadastro do teste e o dos planos (api/teste.js e api/assinar.js, com a chave secreta) ligam o
+-- navegador ao e-mail do lead, para o CRM saber de qual anúncio veio mesmo que a pessoa nunca entre.
+-- Nome, WhatsApp e a data do pedido de teste ficam no CRM mesmo se o teste sem uso for apagado
+-- depois de 24 h (purge_unverified_trials).
+create or replace function public.crm_link_visitor(p_visitor text, p_email text, p_name text default null,
+  p_whatsapp text default null, p_trial boolean default false)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_key text := public._email_key(p_email);
+begin
+  if v_key is null or v_key !~ '^[^@\s]+@[^@\s]+$' then
+    return;
+  end if;
+  if p_visitor ~ '^[a-z0-9]{12,40}$' then
+    insert into public.app_visitors as v (visitor, email_key) values (p_visitor, v_key)
+    on conflict (visitor) do update set email_key = excluded.email_key, last_seen = now();
+  end if;
+  insert into public.crm_contacts as c (key, name, whatsapp, trial_at)
+  values (v_key, public._crm_text(p_name, 120),
+    case when regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g') ~ '^[0-9]{10,15}$'
+      then regexp_replace(p_whatsapp, '\D', '', 'g') end,
+    case when p_trial then now() end)
+  on conflict (key) do update set name = coalesce(c.name, excluded.name), whatsapp = coalesce(excluded.whatsapp, c.whatsapp),
+    trial_at = coalesce(c.trial_at, excluded.trial_at);
+end
+$$;
+
+-- Eventos com mais de p_days dias saem (rotina diária). Padrão: 1 ano.
+create or replace function public.crm_purge_events(p_days integer default 365)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_n integer;
+begin
+  delete from public.app_events where at < now() - make_interval(days => greatest(coalesce(p_days, 365), 30));
+  get diagnostics v_n = row_count;
+  return v_n;
+end
+$$;
+
+-- Uma linha por contato (e-mail): junta teste, cadastro, conta, gráfica, uso, pagamento e origem.
+-- Etapas automáticas, da mais avançada para a mais simples:
+--   interno       conta dos sócios ou cortesia
+--   cancelou      assinatura cancelada
+--   cliente       plano pago em dia (ou com atraso de até 15 dias)
+--   tentou_pagar  gerou cobrança (Pix/cartão/boleto) ou abriu a fatura e não pagou
+--   checkout      abriu a página de planos/pagamento
+--   teste_vencido entrou, o teste acabou e não pagou
+--   usando        entrou e usou o editor (3+ ações) ou enviou pedido
+--   entrou        digitou o código e entrou na gráfica
+--   cadastrou     pediu o teste e nunca digitou o código
+--   sem_teste     criou conta pelo "Entrar" sem ter pedido o teste (ficou em "conta não liberada")
+create or replace function public._crm_rows()
+returns table (
+  key text, email text, name text, whatsapp text, user_id uuid, shop_id uuid, shop_name text,
+  plan text, status text, period_end timestamptz, signed_up timestamptz, confirmed boolean,
+  member boolean, last_seen timestamptz, sessions integer, events integer, editor_actions integer,
+  orders integer, checkout_events integer, pay_attempts integer, invoice_views integer, pay_failures integer,
+  paid boolean, source text, medium text, campaign text, ad text, referrer text, device text, landing text,
+  stage_auto text, stage text, score integer, internal boolean, tags text[]
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with emails as (
+    select public._email_key(t.email) as key, lower(btrim(t.email)) as email, t.created_at as at from public.trial_claims t
+    union all
+    select public._email_key(s.email), s.email, s.created_at from public.signups s
+    union all
+    select public._email_key(s.owner_email), lower(btrim(s.owner_email)), s.created_at from public.shops s where s.owner_email is not null
+    union all
+    select public._email_key(u.email), lower(btrim(u.email)), u.created_at from auth.users u where u.email is not null
+    union all
+    select c.key, null, c.updated_at from public.crm_contacts c
+  ),
+  keys as (
+    select e.key, (array_agg(e.email order by e.at desc) filter (where e.email is not null))[1] as email, min(e.at) as signed_up
+    from emails e where e.key like '%@%' group by e.key
+  ),
+  base as (
+    select k.key, k.email, k.signed_up, u.id as uid, u.email_confirmed_at, u.last_sign_in_at,
+      m.shop_id as member_shop, tc.whatsapp as tc_whatsapp, tc.shop_id as tc_shop, tc.email_key as tc_key,
+      sg.owner_name, sg.whatsapp as sg_whatsapp, coalesce(sg.shop_id, sg.target_shop) as sg_shop
+    from keys k
+    left join lateral (
+      select u.* from auth.users u where public._email_key(u.email) = k.key
+      order by u.email_confirmed_at desc nulls last limit 1
+    ) u on true
+    left join lateral (select m.* from public.shop_members m where m.user_id = u.id limit 1) m on true
+    left join public.trial_claims tc on tc.email_key = k.key
+    left join lateral (
+      select s.* from public.signups s where public._email_key(s.email) = k.key
+      order by (s.paid_at is not null) desc, s.created_at desc limit 1
+    ) sg on true
+  ),
+  full_rows as (
+    select b.*, sh.id as sid, sh.name as sname, sh.plan as splan, sh.status as sstatus, sh.current_period_end, sh.whatsapp as sh_whatsapp,
+      c.name as cname, c.stage as cstage, coalesce(c.tags, '{}') as ctags, c.whatsapp as c_whatsapp, c.trial_at as c_trial,
+      vis.utm_source, vis.utm_medium, vis.utm_campaign, vis.utm_content, vis.referrer as vref, vis.device as vdevice, vis.landing as vlanding,
+      coalesce(ev.events, 0) as ev_events, coalesce(ev.sessions, 0) as ev_sessions, ev.last_at as ev_last,
+      coalesce(ev.editor, 0) as ev_editor, coalesce(ev.checkout, 0) as ev_checkout,
+      al.last_at as al_last, coalesce(o.n, 0) as n_orders,
+      coalesce(pay.attempts, 0) as attempts, coalesce(pay.paid, false) as was_paid,
+      coalesce(bill.views, 0) as views, coalesce(bill.failures, 0) as failures,
+      (b.key in (select public._email_key(a.email) from public.platform_admins a) or coalesce(sh.plan = 'cortesia', false)) as is_internal
+    from base b
+    left join lateral (
+      select s.* from public.shops s
+      where s.id = coalesce(b.member_shop, b.tc_shop, b.sg_shop,
+        (select x.id from public.shops x where public._email_key(x.owner_email) = b.key order by x.created_at desc limit 1))
+    ) sh on true
+    left join public.crm_contacts c on c.key = b.key
+    left join lateral (
+      select v.* from public.app_visitors v
+      where v.email_key = b.key or (b.uid is not null and v.user_id = b.uid)
+      order by (v.utm_source is not null) desc, (v.referrer is not null) desc, v.first_seen limit 1
+    ) vis on true
+    left join lateral (
+      select count(*)::int as events, count(distinct e.session)::int as sessions, max(e.at) as last_at,
+        count(*) filter (where e.name like 'editor.%' or e.name like 'order.%' or e.name like 'share.%')::int as editor,
+        count(*) filter (where e.name like 'checkout.%' or e.path like '#/pagar%' or e.path like '#/assinar%')::int as checkout
+      from public.app_events e
+      where (b.uid is not null and e.user_id = b.uid)
+         or e.visitor in (select v.visitor from public.app_visitors v where v.email_key = b.key or (b.uid is not null and v.user_id = b.uid))
+    ) ev on true
+    left join lateral (select max(a.at) as last_at from public.access_log a where b.uid is not null and a.user_id = b.uid) al on true
+    left join lateral (select count(*)::int as n from public.orders o where o.shop_id = sh.id) o on true
+    left join lateral (
+      select count(*)::int as attempts, bool_or(s.paid_at is not null) as paid
+      from public.signups s where public._email_key(s.email) = b.key
+    ) pay on true
+    left join lateral (
+      select count(*) filter (where be.event = 'PAYMENT_CHECKOUT_VIEWED')::int as views,
+        count(*) filter (where be.event ~ '(REFUSED|REPROVED|DECLINED|FAILED|CHARGEBACK)')::int as failures
+      from public.billing_events be
+      where be.subscription in (select s.asaas_subscription from public.signups s
+        where public._email_key(s.email) = b.key and s.asaas_subscription is not null)
+    ) bill on true
+  ),
+  staged as (
+    select r.*,
+      case
+        when r.is_internal then 'interno'
+        when r.sstatus = 'canceled' then 'cancelou'
+        when r.splan not in ('gratis', 'cortesia') and r.sstatus in ('active', 'past_due') then 'cliente'
+        when r.attempts > 0 or r.views > 0 then 'tentou_pagar'
+        when r.ev_checkout > 0 then 'checkout'
+        when r.member_shop is not null and r.sstatus = 'trialing' and r.current_period_end < now() then 'teste_vencido'
+        when r.member_shop is not null and (r.ev_editor >= 3 or r.n_orders > 0) then 'usando'
+        when r.member_shop is not null then 'entrou'
+        when r.tc_key is not null or r.sid is not null or r.c_trial is not null then 'cadastrou'
+        else 'sem_teste'
+      end as auto_stage
+    from full_rows r
+  )
+  select s.key, s.email, coalesce(s.cname, s.owner_name), coalesce(s.tc_whatsapp, s.sg_whatsapp, s.sh_whatsapp, s.c_whatsapp),
+    s.uid, s.sid, s.sname, s.splan, s.sstatus, s.current_period_end, s.signed_up,
+    s.email_confirmed_at is not null, s.member_shop is not null,
+    nullif(greatest(coalesce(s.last_sign_in_at, '-infinity'), coalesce(s.ev_last, '-infinity'), coalesce(s.al_last, '-infinity')), '-infinity'),
+    s.ev_sessions, s.ev_events, s.ev_editor, s.n_orders, s.ev_checkout, s.attempts, s.views, s.failures, s.was_paid,
+    coalesce(s.utm_source, case when s.vref is not null then 'site:' || s.vref end, case when s.ev_events > 0 then 'direto' end),
+    s.utm_medium, s.utm_campaign, s.utm_content, s.vref, s.vdevice, s.vlanding,
+    s.auto_stage, coalesce(s.cstage, s.auto_stage),
+    case when s.auto_stage = 'cliente' or s.was_paid then 100 else least(99,
+      (case when s.email_confirmed_at is not null then 10 else 0 end)
+      + (case when s.member_shop is not null then 15 else 0 end)
+      + least(s.ev_editor, 10) * 3
+      + least(s.n_orders, 3) * 8
+      + (case when s.ev_checkout > 0 then 12 else 0 end)
+      + (case when s.attempts > 0 or s.views > 0 then 15 else 0 end)
+      + (case when s.ev_sessions > 1 then 5 else 0 end)
+      + (case when coalesce(s.tc_whatsapp, s.sg_whatsapp, s.c_whatsapp) is not null then 5 else 0 end)) end,
+    s.is_internal, s.ctags
+  from staged s
+$$;
+
+-- Lista de contatos do CRM (mais recentes primeiro).
+create or replace function public.crm_contacts()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public._require_admin();
+  return coalesce((
+    select jsonb_agg(to_jsonb(r) - 'user_id' - 'shop_id' order by coalesce(r.last_seen, r.signed_up) desc nulls last)
+    from public._crm_rows() r
+  ), '[]'::jsonb);
+end
+$$;
+
+-- Ficha de um contato: dados, origem, aparelhos/visitas e a linha do tempo completa.
+create or replace function public.crm_contact(p_key text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_row record;
+  v_visitors text[];
+  v_subs text[];
+  v_timeline jsonb;
+begin
+  perform public._require_admin();
+  select * into v_row from public._crm_rows() r where r.key = p_key;
+  if v_row.key is null then
+    raise exception 'not_found';
+  end if;
+  select coalesce(array_agg(v.visitor), '{}') into v_visitors from public.app_visitors v
+  where v.email_key = p_key or (v_row.user_id is not null and v.user_id = v_row.user_id);
+  select coalesce(array_agg(s.asaas_subscription), '{}') into v_subs from public.signups s
+  where public._email_key(s.email) = p_key and s.asaas_subscription is not null;
+
+  select coalesce(jsonb_agg(t order by t.at desc), '[]'::jsonb) into v_timeline from (
+    (select e.at, 'event' as kind, e.name as what, e.path, e.props as data
+     from public.app_events e
+     where e.visitor = any (v_visitors) or (v_row.user_id is not null and e.user_id = v_row.user_id)
+     order by e.at desc limit 600)
+    union all
+    select u.created_at, 'milestone', 'account.created', null, '{}'::jsonb from auth.users u where u.id = v_row.user_id
+    union all
+    select u.email_confirmed_at, 'milestone', 'account.code_ok', null, '{}'::jsonb from auth.users u
+      where u.id = v_row.user_id and u.email_confirmed_at is not null
+    union all
+    select t.created_at, 'milestone', 'trial.claimed', null, '{}'::jsonb from public.trial_claims t where t.email_key = p_key
+    union all
+    select m.created_at, 'milestone', 'shop.joined', null, jsonb_build_object('role', m.role)
+      from public.shop_members m where m.user_id = v_row.user_id
+    union all
+    select s.created_at, 'milestone', 'checkout.started', null, jsonb_build_object('plan', s.plan, 'cycle', s.cycle)
+      from public.signups s where public._email_key(s.email) = p_key
+    union all
+    select s.paid_at, 'milestone', 'checkout.paid', null, jsonb_build_object('plan', s.plan)
+      from public.signups s where public._email_key(s.email) = p_key and s.paid_at is not null
+    union all
+    select b.received_at, 'billing', b.event, null, jsonb_build_object('result', b.result)
+      from public.billing_events b where b.subscription = any (v_subs)
+    union all
+    (select a.at, 'access', 'access', null, jsonb_build_object('device', a.label)
+     from public.access_log a where v_row.user_id is not null and a.user_id = v_row.user_id order by a.at desc limit 100)
+    union all
+    select o.created_at, 'milestone', 'order.created', null, '{}'::jsonb
+      from public.orders o where v_row.shop_id is not null and o.shop_id = v_row.shop_id
+  ) t where t.at is not null;
+
+  return jsonb_build_object(
+    'contact', to_jsonb(v_row) - 'user_id' - 'shop_id',
+    'visitors', coalesce((select jsonb_agg(jsonb_build_object(
+        'first_seen', v.first_seen, 'last_seen', v.last_seen, 'utm_source', v.utm_source, 'utm_medium', v.utm_medium,
+        'utm_campaign', v.utm_campaign, 'utm_content', v.utm_content, 'utm_term', v.utm_term, 'fbclid', v.fbclid,
+        'referrer', v.referrer, 'landing', v.landing, 'device', v.device) order by v.first_seen)
+      from public.app_visitors v where v.visitor = any (v_visitors)), '[]'::jsonb),
+    'notes', coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'author', n.author, 'body', n.body, 'at', n.at)
+      order by n.at desc) from public.crm_notes n where n.key = p_key), '[]'::jsonb),
+    'timeline', v_timeline
+  );
+end
+$$;
+
+-- Visão geral dos últimos p_days dias: funil, origens, campanhas, telas, cliques, erros e dia a dia.
+-- As visitas e contas dos sócios ficam de fora.
+create or replace function public.crm_overview(p_days integer default 30)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_days integer := least(greatest(coalesce(p_days, 30), 1), 365);
+  v_since timestamptz := now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 365));
+  v_out jsonb;
+begin
+  perform public._require_admin();
+  with lr as (
+    select * from public._crm_rows() r where not r.internal and r.signed_up >= v_since
+  ),
+  vis as (
+    select v.* from public.app_visitors v
+    where v.last_seen >= v_since and (v.user_id is null or v.user_id not in (select public._crm_admin_users()))
+      and (v.email_key is null or v.email_key not in (select public._email_key(a.email) from public.platform_admins a))
+  ),
+  ev as (
+    select e.* from public.app_events e join vis on vis.visitor = e.visitor where e.at >= v_since
+  )
+  select jsonb_build_object(
+    'days', v_days,
+    'funnel', jsonb_build_object(
+      'visitors', (select count(distinct ev.visitor) from ev),
+      'saw_trial', (select count(distinct ev.visitor) from ev where ev.path like '#/teste%' or ev.name like 'trial.%'),
+      'saw_plans', (select count(distinct ev.visitor) from ev where ev.path like '#/assinar%'),
+      'leads', (select count(*) from lr),
+      'no_trial', (select count(*) from lr where stage_auto = 'sem_teste'),
+      'trials', (select count(*) from lr where stage_auto <> 'sem_teste'),
+      'entered', (select count(*) from lr where member),
+      'used', (select count(*) from lr where member and (editor_actions >= 3 or orders > 0)),
+      'sent_order', (select count(*) from lr where orders > 0),
+      'checkout', (select count(*) from lr where checkout_events > 0 or pay_attempts > 0),
+      'tried_pay', (select count(*) from lr where pay_attempts > 0 or invoice_views > 0),
+      'paid', (select count(*) from lr where paid or stage_auto = 'cliente')
+    ),
+    'stages', (select coalesce(jsonb_object_agg(stage, n), '{}'::jsonb) from (select stage, count(*) n from lr group by stage) s),
+    'sources', (select coalesce(jsonb_agg(x order by x.visitors desc), '[]'::jsonb) from (
+      select coalesce(vis.utm_source, case when vis.referrer is not null then 'site:' || vis.referrer end, 'direto') as source,
+        count(*) as visitors,
+        count(*) filter (where vis.email_key is not null or vis.user_id is not null) as leads,
+        count(*) filter (where vis.fbclid) as from_meta_click
+      from vis group by 1) x),
+    'campaigns', (select coalesce(jsonb_agg(x order by x.visitors desc), '[]'::jsonb) from (
+      select coalesce(vis.utm_campaign, '(sem campanha)') as campaign, coalesce(vis.utm_content, '') as ad,
+        count(*) as visitors, count(*) filter (where vis.email_key is not null or vis.user_id is not null) as leads
+      from vis where vis.utm_source is not null or vis.fbclid group by 1, 2) x),
+    'lead_sources', (select coalesce(jsonb_agg(x order by x.leads desc), '[]'::jsonb) from (
+      select coalesce(source, '(desconhecida)') as source, count(*) as leads,
+        count(*) filter (where member) as entered, count(*) filter (where paid or stage_auto = 'cliente') as paid,
+        round(avg(score)) as avg_score
+      from lr group by 1) x),
+    'devices', (select coalesce(jsonb_object_agg(d, n), '{}'::jsonb) from (
+      select coalesce(vis.device, '?') d, count(*) n from vis group by 1) x),
+    'pages', (select coalesce(jsonb_agg(x order by x.visitors desc), '[]'::jsonb) from (
+      select coalesce(ev.path, '/') as path, count(*) as views, count(distinct ev.visitor) as visitors
+      from ev where ev.name = 'page.view' group by 1 order by 3 desc limit 25) x),
+    'clicks', (select coalesce(jsonb_agg(x order by x.clicks desc), '[]'::jsonb) from (
+      select coalesce(ev.props ->> 'label', '?') as label, coalesce(ev.path, '/') as path,
+        count(*) as clicks, count(distinct ev.visitor) as visitors
+      from ev where ev.name = 'ui.click' group by 1, 2 order by 3 desc limit 40) x),
+    'actions', (select coalesce(jsonb_agg(x order by x.times desc), '[]'::jsonb) from (
+      select ev.name, count(*) as times, count(distinct ev.visitor) as visitors
+      from ev where ev.name not in ('page.view', 'ui.click') group by 1 order by 2 desc limit 40) x),
+    'errors', (select coalesce(jsonb_agg(x order by x.times desc), '[]'::jsonb) from (
+      select ev.name, coalesce(ev.props ->> 'code', ev.props ->> 'message', '') as detail, count(*) as times,
+        count(distinct ev.visitor) as visitors, max(ev.at) as last_at
+      from ev where ev.name like '%error%' or ev.name like '%.fail%' group by 1, 2 order by 3 desc limit 30) x),
+    'daily', (select coalesce(jsonb_agg(x order by x.day), '[]'::jsonb) from (
+      select d::date as day,
+        (select count(distinct ev.visitor) from ev where ev.at >= d and ev.at < d + interval '1 day') as visitors,
+        (select count(*) from lr where lr.signed_up >= d and lr.signed_up < d + interval '1 day') as leads
+      from generate_series(date_trunc('day', v_since at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo',
+        now(), interval '1 day') d) x)
+  ) into v_out;
+  return v_out;
+end
+$$;
+
+-- Etapa à mão (vazio = automática), nome e etiquetas de um contato.
+create or replace function public.crm_save_contact(p_key text, p_stage text, p_name text, p_tags text[])
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin text := public._require_admin();
+  v_stage text := nullif(btrim(coalesce(p_stage, '')), '');
+  v_tags text[];
+begin
+  if p_key is null or p_key !~ '^[^@\s]+@[^@\s]+$' or char_length(p_key) > 200 then
+    raise exception 'invalid_key';
+  end if;
+  if v_stage is not null and v_stage not in ('sem_teste', 'cadastrou', 'entrou', 'usando', 'teste_vencido', 'checkout',
+      'tentou_pagar', 'cliente', 'cancelou', 'perdido', 'interno') then
+    raise exception 'invalid_stage';
+  end if;
+  select coalesce(array_agg(distinct left(btrim(t), 30)) filter (where btrim(t) <> ''), '{}') into v_tags
+  from unnest(coalesce(p_tags, '{}')) t;
+  if cardinality(v_tags) > 12 then
+    raise exception 'invalid_tags';
+  end if;
+  insert into public.crm_contacts as c (key, name, stage, tags, updated_at, updated_by)
+  values (p_key, public._crm_text(p_name, 120), v_stage, v_tags, now(), v_admin)
+  on conflict (key) do update set name = excluded.name, stage = excluded.stage, tags = excluded.tags,
+    updated_at = now(), updated_by = v_admin;
+end
+$$;
+
+create or replace function public.crm_add_note(p_key text, p_body text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin text := public._require_admin();
+  v_row public.crm_notes;
+begin
+  if p_key is null or p_key !~ '^[^@\s]+@[^@\s]+$' or char_length(p_key) > 200 then
+    raise exception 'invalid_key';
+  end if;
+  if char_length(btrim(coalesce(p_body, ''))) not between 1 and 2000 then
+    raise exception 'invalid_note';
+  end if;
+  insert into public.crm_notes (key, author, body) values (p_key, v_admin, btrim(p_body)) returning * into v_row;
+  return jsonb_build_object('id', v_row.id, 'author', v_row.author, 'body', v_row.body, 'at', v_row.at);
+end
+$$;
+
+create or replace function public.crm_delete_note(p_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public._require_admin();
+  delete from public.crm_notes where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+revoke execute on function
+  public.crm_is_admin(), public.log_events(text, text, jsonb, jsonb), public.crm_link_visitor(text, text, text, text, boolean),
+  public.crm_purge_events(integer), public._crm_rows(), public.crm_contacts(), public.crm_contact(text),
+  public.crm_overview(integer), public.crm_save_contact(text, text, text, text[]), public.crm_add_note(text, text),
+  public.crm_delete_note(bigint)
+  from public, anon, authenticated;
+-- log_events: o único ponto novo aberto ao visitante sem login. Só grava (com limite por conexão).
+grant execute on function public.log_events(text, text, jsonb, jsonb) to anon, authenticated;
+grant execute on function
+  public.crm_is_admin(), public.crm_contacts(), public.crm_contact(text), public.crm_overview(integer),
+  public.crm_save_contact(text, text, text, text[]), public.crm_add_note(text, text), public.crm_delete_note(bigint)
+  to authenticated;
+grant execute on function public.crm_link_visitor(text, text, text, text, boolean), public.crm_purge_events(integer) to service_role;
+
+-- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)
 -- ============================================================================
 -- Rede de segurança contra esquecimentos em qualquer seção acima:

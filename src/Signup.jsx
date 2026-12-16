@@ -8,6 +8,7 @@ import { COMPANY } from "./config.js";
 import { SUPABASE_KEY, SUPABASE_URL, hasSession, sessionEmail } from "./auth.js";
 import { saveCheckout } from "./Checkout.jsx";
 import PageScroll from "./PageScroll.jsx";
+import { visitorId } from "./track.js";
 import "./CSS/auth-glass.css";
 
 const money = (value) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -179,7 +180,7 @@ export function SignupPage() {
       const response = await fetch("/api/assinar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, plan: plan.id, cycle: yearly ? "yearly" : "monthly", whatsapp: `55${onlyDigits(form.whatsapp)}`, document: onlyDigits(form.document) }),
+        body: JSON.stringify({ ...form, visitor: visitorId(), plan: plan.id, cycle: yearly ? "yearly" : "monthly", whatsapp: `55${onlyDigits(form.whatsapp)}`, document: onlyDigits(form.document) }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.payUrl) throw new Error(data.error || "Não foi possível concluir agora. Tente de novo.");

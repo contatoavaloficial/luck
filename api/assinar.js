@@ -5,7 +5,7 @@
 // do Asaas para quem preferir cartão ou boleto. O acesso é liberado quando o pagamento entra
 // (veja asaas-webhook.js).
 
-import { SITE_URL, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia, emailDomainOk } from "./_lib.js";
+import { SITE_URL, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia, emailDomainOk, linkLead } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos cadastros a partir desta conexão. Tente de novo em uma hora."],
@@ -60,6 +60,7 @@ export default async function handler(req, res) {
     console.error("assinar: signup_start", error.message);
     return sendJson(res, 500, { error: "Não foi possível concluir agora. Tente de novo em instantes." });
   }
+  await linkLead(body, text(body.email, 200).toLowerCase(), false); // CRM dos sócios: origem do lead
 
   try {
     const customer = await asaas("/customers", {

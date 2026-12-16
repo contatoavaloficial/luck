@@ -13,6 +13,8 @@
 //
 // O link de aprovação do cliente da gráfica (?p=...) nunca carrega o pixel: ele é da gráfica.
 
+import { track as trackUse } from "./track.js";
+
 /* global __META_PIXEL_ID__ */
 const PIXEL_ID = typeof __META_PIXEL_ID__ === "string" ? __META_PIXEL_ID__.trim() : "";
 
@@ -62,6 +64,8 @@ export function startPixel() {
 
 /** Evento padrão. `eventId` evita contar duas vezes quando o servidor manda o mesmo evento. */
 export function track(name, data = {}, eventId) {
+  // a mesma conversão vai para o CRM dos sócios (conv.lead, conv.purchase...), com ou sem pixel
+  trackUse(`conv.${name.toLowerCase()}`, { value: data.value, plan: data.content_name });
   if (!pixelEnabled() || !window.fbq) return;
   try {
     window.fbq("track", name, data, eventId ? { eventID: eventId } : undefined);

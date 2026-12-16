@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sendMetaEvents } from "./_meta.js";
-import { clientIp, emailDomainOk, missingConfig, readBody, rpc, sendAccessEmail, sendJson, userFromRequest } from "./_lib.js";
+import { clientIp, emailDomainOk, linkLead, missingConfig, readBody, rpc, sendAccessEmail, sendJson, userFromRequest } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos testes a partir desta conexão hoje. Tente amanhã ou fale com a gente pelo WhatsApp."],
@@ -59,6 +59,7 @@ export default async function handler(req, res) {
   // Conversão para os anúncios (mesmo id que o pixel do navegador usa).
   // Correção de e-mail digitado errado não é um cadastro novo: não conta de novo para os anúncios.
   const emailChanged = Boolean(started?.emailChanged);
+  const linked = linkLead(body, email, true); // CRM dos sócios: origem do lead
   const eventId = emailChanged ? null : `teste-${randomUUID()}`;
   const conversion = emailChanged ? Promise.resolve() : sendMetaEvents(
     [
@@ -71,7 +72,7 @@ export default async function handler(req, res) {
   // de outro código: o teste fica ligado a esta conta na próxima leitura da gráfica (join_shop).
   const user = await userFromRequest(req).catch(() => null);
   if (user && user.email.toLowerCase() === email) {
-    await conversion;
+    await Promise.all([conversion, linked]);
     return sendJson(res, 200, { ok: true, emailSent: false, verified: true, eventId, emailChanged });
   }
   try {
@@ -79,9 +80,9 @@ export default async function handler(req, res) {
   } catch (error) {
     // O teste já está criado: a pessoa pede o código de novo na tela.
     console.error("teste: e-mail", error.message);
-    await conversion;
+    await Promise.all([conversion, linked]);
     return sendJson(res, 200, { ok: true, emailSent: false, eventId, emailChanged });
   }
-  await conversion;
+  await Promise.all([conversion, linked]);
   return sendJson(res, 200, { ok: true, emailSent: true, eventId, emailChanged });
 }

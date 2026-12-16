@@ -116,6 +116,25 @@ export async function rpc(name, args) {
   return data;
 }
 
+/**
+ * Liga o navegador do cadastro (id do src/track.js) ao e-mail do lead, para o CRM dos sócios saber
+ * de qual anúncio ele veio. Nunca atrapalha o cadastro: qualquer falha só vai para o log.
+ */
+export async function linkLead(body, email, trial) {
+  const visitor = typeof body?.visitor === "string" && /^[a-z0-9]{12,40}$/.test(body.visitor) ? body.visitor : null;
+  try {
+    await rpc("crm_link_visitor", {
+      p_visitor: visitor,
+      p_email: email,
+      p_name: String(body?.ownerName || "").trim().slice(0, 120) || null,
+      p_whatsapp: String(body?.whatsapp || "").replace(/\D/g, "").slice(0, 15) || null,
+      p_trial: Boolean(trial),
+    });
+  } catch (error) {
+    console.error("crm: ligar visitante", error.message);
+  }
+}
+
 /** Chama a API do Asaas. */
 export async function asaas(path, { method = "GET", body } = {}) {
   const response = await fetch(`${ASAAS_BASE}${path}`, {

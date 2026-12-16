@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/montserrat";
 import "@fortawesome/fontawesome-free/css/all.min.css";
@@ -31,6 +31,10 @@ import PageScroll from "./PageScroll.jsx";
 import HelpCenter from "./onboarding/HelpCenter.jsx";
 import { markStep, setGuideOwner } from "./onboarding/onboarding.js";
 import { sessionEmail } from "./auth.js";
+import { track, trackThrottled } from "./track.js";
+
+// CRM dos sócios: carregado só quando alguém abre #/crm (as gráficas nunca baixam este código).
+const CrmPage = lazy(() => import("./crm/CrmPage.jsx"));
 
 const slug = (text) =>
   (text || "mockup")
@@ -97,6 +101,20 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   );
   const artCount = Object.keys(usedArts).length;
 
+  // Uso do editor para o CRM dos sócios: só o tipo de ação, nunca a arte ou o nome do projeto.
+  const usage = useRef(null);
+  useEffect(() => {
+    const now = { model: `${design.gender}-${design.style}`, arts: artCount, colors: JSON.stringify(design.colors),
+      scene: JSON.stringify([design.scene, design.lighting, design.bg]) };
+    const before = usage.current;
+    usage.current = now;
+    if (!before || !shop) return;
+    if (before.model !== now.model) track("editor.model", { gender: design.gender, style: design.style });
+    if (now.arts > before.arts) track("editor.art", { parts: now.arts });
+    if (before.colors !== now.colors) trackThrottled("editor.color");
+    if (before.scene !== now.scene) trackThrottled("editor.scene");
+  }, [design, artCount, shop]);
+
   const dirty = changes !== (sentAt ?? 0);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -119,6 +137,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       );
       setShare({ status: "done", url: buildCloudLink(id), withArts: true, artCount, at });
       markStep("enviado");
+      track("share.link", { arts: artCount });
       showToast("Link pronto para enviar.", "success");
     } catch (error) {
       console.error("Falha ao publicar o mockup:", error);
@@ -191,6 +210,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       setSentAt(at);
       markStep("enviado");
       setSending({ status: "idle" });
+      track("order.sent", { version: result.version, arts: artCount });
       setSendOpen(false);
       showToast(
         result.version === 1 ? "Pedido enviado para aprovação." : `${versionLabel(result.version)} enviada para aprovação.`,
@@ -198,6 +218,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       );
     } catch (error) {
       console.error("Falha ao enviar para aprovação:", error);
+      track("order.send_error", { message: error.message });
       setSending({ status: "error", message: error.message });
     } finally {
       sendingRef.current = false;
@@ -400,6 +421,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       const link = document.createElement("a");
       link.href = dataUrl;
       link.download = `${slug(name)}.png`;
+      track("editor.download");
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -730,6 +752,7 @@ function readPublicPage() {
   if (hash.startsWith("#/bem-vindo")) return "welcome";
   if (hash.startsWith("#/teste")) return "trial";
   if (hash.startsWith("#/pagar")) return "checkout";
+  if (hash.startsWith("#/crm")) return "crm";
   return null;
 }
 
@@ -755,5 +778,12 @@ export default function App() {
   if (publicPage === "welcome") return <WelcomePage />;
   if (publicPage === "trial") return <TrialPage />;
   if (publicPage === "checkout") return <CheckoutPage />;
+  if (publicPage === "crm") {
+    return (
+      <Suspense fallback={<main className="login" role="status" aria-label="Carregando"><span className="spinner spinner-lg" aria-hidden="true" /></main>}>
+        <CrmPage />
+      </Suspense>
+    );
+  }
   return <LoginGate>{(logout, shop) => <ShopLoader shop={shop} onLogout={logout} />}</LoginGate>;
 }

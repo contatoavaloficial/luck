@@ -84,5 +84,11 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("cobranca: limpeza de testes sem uso", error.message);
   }
-  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped, purged });
+  let oldEvents = 0;
+  try {
+    oldEvents = await rpc("crm_purge_events", { p_days: 365 }); // eventos de uso com mais de 1 ano
+  } catch (error) {
+    console.error("cobranca: limpeza de eventos antigos", error.message);
+  }
+  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped, purged, oldEvents });
 }

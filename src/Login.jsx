@@ -14,6 +14,7 @@ import {
 } from "./auth.js";
 import Account, { BillingBanner, BillingBlocked, TrialBanner } from "./Account.jsx";
 import PageScroll from "./PageScroll.jsx";
+import { track } from "./track.js";
 import "./CSS/auth-glass.css";
 import LoginExperience from "./showcase/LoginExperience.jsx";
 import { TrialPage } from "./Trial.jsx";
@@ -71,6 +72,7 @@ function LoginForm({ notice, onEnter }) {
     try {
       await task();
     } catch (failure) {
+      track("login.error", { message: failure.message });
       setError(failure.message);
     } finally {
       setBusy(false);
@@ -80,6 +82,7 @@ function LoginForm({ notice, onEnter }) {
   const askCode = () =>
     run(async () => {
       await sendLoginCode(email);
+      track("login.code_sent");
       remember();
       setStep("verify");
       setCode("");
@@ -92,6 +95,7 @@ function LoginForm({ notice, onEnter }) {
     if (mode === "password") {
       run(async () => {
         await login(email, password);
+        track("login.ok", { method: "password" });
         remember();
         onEnter();
       });
@@ -100,6 +104,7 @@ function LoginForm({ notice, onEnter }) {
     } else {
       run(async () => {
         await verifyLoginCode(email, code);
+        track("login.ok", { method: "code" });
         onEnter(resetting ? "#/conta" : null);
       });
     }
@@ -259,7 +264,10 @@ export default function LoginGate({ children }) {
     loadShop()
       .then(async (shop) => {
         if (!active) return;
-        if (!shop) return setState({ status: "blocked" });
+        if (!shop) {
+          track("login.blocked"); // conta sem gráfica: ficou em "Conta ainda não liberada"
+          return setState({ status: "blocked" });
+        }
         // registra este aparelho (limite de aparelhos por pessoa)
         await callRpc("register_device", { p_label: deviceLabel() }).catch(() => {});
         if (!active) return;

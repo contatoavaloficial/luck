@@ -1,5 +1,6 @@
 import NotificationBell from "./notifications/NotificationBell.jsx";
 import { openHelp, useGuide } from "./onboarding/onboarding.js";
+import { useIsAdmin } from "./crm/crmData.js";
 
 const AREAS = [
   { id: "editor", label: "Editor", icon: "fa-shirt", hash: "#/" },
@@ -12,6 +13,8 @@ export default function AdminNav({ current, go }) {
   const guide = useGuide();
   const pending = guide.owner && guide.done < guide.total;
   const helpLabel = pending ? `Ajuda: primeiros passos ${guide.done} de ${guide.total}` : "Ajuda e tutoriais";
+  // Só os sócios da Aval veem o botão (o servidor confere de novo dentro do CRM).
+  const admin = useIsAdmin();
   return (
     <>
       <nav className="admin-nav" aria-label="Áreas da gráfica">
@@ -29,6 +32,12 @@ export default function AdminNav({ current, go }) {
             <span>{area.label}</span>
           </button>
         ))}
+        {admin && (
+          <a className="admin-nav-item" href="#/crm" title="CRM (só sócios)">
+            <i className="fa-solid fa-chart-line" aria-hidden="true" />
+            <span>CRM</span>
+          </a>
+        )}
       </nav>
       <NotificationBell />
       <button

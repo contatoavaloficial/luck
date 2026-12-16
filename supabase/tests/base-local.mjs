@@ -15,7 +15,8 @@ const SETUP_FILE = process.env.LUCK_SETUP || fileURLToPath(new URL("../setup.sql
 const SUPABASE_BASE = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin;
   create schema auth;
-  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz,
+    created_at timestamptz default now(), last_sign_in_at timestamptz);
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(nullif(current_setting('request.jwt.claims', true), '')::json ->> 'sub', '')::uuid $$;
   create function auth.jwt() returns jsonb language sql stable as $$

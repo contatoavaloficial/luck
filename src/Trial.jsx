@@ -10,6 +10,7 @@ import PageScroll from "./PageScroll.jsx";
 import { Terms } from "./Signup.jsx";
 import "./CSS/auth-glass.css";
 import { trackOnce } from "./pixel.js";
+import { track as trackUse, visitorId } from "./track.js";
 import { suggestEmail } from "./emailTypos.js";
 
 const onlyDigits = (value) => value.replace(/\D/g, "");
@@ -73,7 +74,10 @@ export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
             : !form.terms
               ? "Para começar, aceite os termos de uso."
               : "";
-    if (problem) return setState({ status: "error", message: problem });
+    if (problem) {
+      trackUse("trial.form_error", { message: problem });
+      return setState({ status: "error", message: problem });
+    }
     // Domínio parecido com um conhecido (gmial.com, hotmal.com...): pergunta uma vez antes de mandar.
     if (suggestion && typoAsked !== email) {
       setTypoAsked(email);
@@ -86,10 +90,14 @@ export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
       const response = await fetch("/api/teste", {
         method: "POST",
         headers,
-        body: JSON.stringify({ ...form, email, whatsapp: `55${onlyDigits(form.whatsapp)}` }),
+        body: JSON.stringify({ ...form, email, whatsapp: `55${onlyDigits(form.whatsapp)}`, visitor: visitorId() }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) return setState({ status: "error", message: data.error || "Não foi possível começar agora.", code: data.code });
+      if (!response.ok) {
+        trackUse("trial.error", { code: data.code || String(response.status) });
+        return setState({ status: "error", message: data.error || "Não foi possível começar agora.", code: data.code });
+      }
+      trackUse("trial.submitted", { email_sent: data.emailSent !== false, fixed: Boolean(data.emailChanged) });
       remember(email);
       // Só conta para os anúncios um teste novo de verdade (correção de e-mail não tem eventId).
       if (data.eventId) {
@@ -115,9 +123,11 @@ export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
     setState({ status: "busy" });
     try {
       await verifyLoginCode(email, code);
+      trackUse("trial.code_ok");
       trackOnce("CompleteRegistration", { content_name: "teste_3_dias", status: true });
       window.location.hash = "#/";
     } catch (error) {
+      trackUse("trial.code_error", { message: error.message });
       setState({ status: "error", message: error.message });
     }
   }
@@ -126,6 +136,7 @@ export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
     setState({ status: "busy" });
     try {
       await sendLoginCode(email);
+      trackUse("trial.code_resent");
       setState({ status: "info", message: "Mandamos outro código. Confira também o spam." });
     } catch (error) {
       setState({ status: "error", message: error.message });

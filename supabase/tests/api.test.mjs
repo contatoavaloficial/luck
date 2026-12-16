@@ -194,11 +194,13 @@ check("trocar de plano apaga a assinatura anterior no Asaas", deletes.some((item
 await db.query("update public.signups set created_at = now() - interval '6 days' where asaas_subscription = 'sub_t2'");
 
 /* Teste grátis pelo site */
-const trialForm = { shopName: "Estamparia Bia", ownerName: "Bia", email: "Bia.Souza@gmail.com", whatsapp: "5521977776666", terms: true };
+const trialForm = { shopName: "Estamparia Bia", ownerName: "Bia", email: "Bia.Souza@gmail.com", whatsapp: "5521977776666", terms: true, visitor: "navegadordabia000001" };
 check("teste: sem aceitar os termos é recusado", (await call(teste, { body: { ...trialForm, terms: false } })).status === 400);
 const otpBefore = otp().length;
 const trialOk = await call(teste, { body: trialForm });
 check("teste grátis começa e manda o código", trialOk.status === 200 && trialOk.body.emailSent === true && otp().length === otpBefore + 1 && otp().at(-1).body.email === "bia.souza@gmail.com", JSON.stringify(trialOk));
+const biaCrm = (await db.query("select c.name, c.whatsapp, c.trial_at is not null as trial, v.email_key from public.crm_contacts c left join public.app_visitors v on v.visitor = 'navegadordabia000001' where c.key = 'biasouza@gmail.com'")).rows[0];
+check("teste: CRM liga o navegador do cadastro ao lead (nome, WhatsApp, origem)", biaCrm?.name === "Bia" && biaCrm.whatsapp === "5521977776666" && biaCrm.trial && biaCrm.email_key === "biasouza@gmail.com", JSON.stringify(biaCrm));
 const trialAgain = await call(teste, { body: { ...trialForm, email: "biasouza+1@gmail.com" } });
 check("teste repetido (mesmo Gmail) volta com mensagem clara", trialAgain.status === 409 && trialAgain.body.code === "trial_used" && /já usou o teste/.test(trialAgain.body.error), JSON.stringify(trialAgain));
 const trialPhone = await call(teste, { body: { ...trialForm, email: "outra@estamparia.com" } });
