@@ -5,7 +5,7 @@ import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
 import AdminNav from "./AdminNav.jsx";
 import Tour, { tourSteps } from "./onboarding/Tour.jsx";
-import { setTourResult, emit, useGuide } from "./onboarding/onboarding.js";
+import { setTourResult, emit, hasSupport, openHelp, useGuide } from "./onboarding/onboarding.js";
 import { versionLabel } from "./orders.js";
 import { clientMessage, preferencesOf, useShop } from "./shop.js";
 import {
@@ -947,21 +947,32 @@ function SendSection({
         )}
       </Section>
 
-      <Section title="Suporte">
-        <div className="btn-row">
-          <a
-            className="btn"
-            href={`https://wa.me/${COMPANY.whatsapp}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <i className="fa-brands fa-whatsapp" aria-hidden="true" /> WhatsApp
-          </a>
-          <a className="btn" href={`mailto:${COMPANY.email}`}>
-            <i className="fa-solid fa-envelope" aria-hidden="true" /> E-mail
-          </a>
-        </div>
-      </Section>
+      {!shopCtx?.shop || hasSupport(shopCtx.shop) ? (
+        <Section title="Suporte" hint="Fale direto com a equipe da Aval.">
+          <div className="btn-row">
+            <a
+              className="btn btn-whatsapp"
+              href={`https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(
+                `Olá! Sou da gráfica ${shopCtx?.shop?.name || ""} (cliente Aval) e preciso de ajuda.`,
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => emit("ajuda_whatsapp", { origem: "editor" })}
+            >
+              <i className="fa-brands fa-whatsapp" aria-hidden="true" /> WhatsApp da Aval
+            </a>
+            <a className="btn" href={`mailto:${COMPANY.email}`}>
+              <i className="fa-solid fa-envelope" aria-hidden="true" /> E-mail
+            </a>
+          </div>
+        </Section>
+      ) : (
+        <Section title="Ajuda" hint="Passo a passo de cada ferramenta e o guia ao vivo.">
+          <button type="button" className="btn btn-block" onClick={openHelp}>
+            <i className="fa-solid fa-circle-question" aria-hidden="true" /> Abrir a central de ajuda
+          </button>
+        </Section>
+      )}
 
       {onLogout && (
         <Section title="Conta" hint="Ao sair, o mockup que está na tela é descartado.">

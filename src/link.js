@@ -71,6 +71,8 @@ export function normalizeMockup(raw = {}) {
   });
   return {
     name: String(raw.name || "").slice(0, 80),
+    // WhatsApp da gráfica que enviou (links antigos não têm: o botão de contato não aparece)
+    contact: /^\d{10,13}$/.test(String(raw.contact || "")) ? String(raw.contact) : "",
     view: pick(raw.view, Object.keys(CAMERA_ANGLES), "front"),
     spinning: Boolean(raw.spinning),
     design: {

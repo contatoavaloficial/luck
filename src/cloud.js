@@ -98,7 +98,7 @@ export async function artToBlob(img) {
  * Envia as artes e a configuração. Devolve o id do mockup publicado.
  * onProgress(feitos, total) é chamado a cada arquivo enviado.
  */
-export async function publishMockup({ name, design, view, spinning, arts }, onProgress) {
+export async function publishMockup({ name, design, view, spinning, arts, contact }, onProgress) {
   if (!cloudReady) throw new Error("Supabase não configurado.");
   const token = await getToken(); // só a conta autorizada envia
   const id = newId();
@@ -129,6 +129,9 @@ export async function publishMockup({ name, design, view, spinning, arts }, onPr
     design,
     arts: savedArts,
   };
+  // WhatsApp da gráfica: o botão "Falar com a malharia" do cliente vai para ela (não para a Aval).
+  const phone = String(contact || "").replace(/\D/g, "");
+  if (phone.length >= 10 && phone.length <= 13) mockup.contact = phone;
   // O JSON vai por último: o link só passa a existir quando as artes já estão lá.
   await upload(`${id}/mockup.json`, JSON.stringify(mockup), "application/json", token);
   onProgress?.(total, total);

@@ -346,5 +346,5 @@ Contato e nome da empresa ficam em `src/config.js` (`COMPANY`).
 
 ## Contato
 
-- WhatsApp: +55 93 98410-2544
+- WhatsApp: +55 85 98158-4808
 - E-mail: luckfrost100@gmail.com

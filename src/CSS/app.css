@@ -1751,8 +1751,9 @@ button.preset:hover {
     display: inline;
   }
 
-  /* No celular, "Baixar imagem" fica na aba Visual: o espaço vai para o nome do mockup e a ajuda. */
-  .topbar-actions .btn-ghost {
+  /* No celular o nome do mockup é editado na aba Enviar (e na janela de envio):
+     a barra de cima fica com as áreas, Baixar, Enviar, ajuda e avisos, sem apertar nada. */
+  .topbar .project-name {
     display: none;
   }
 }
@@ -2559,6 +2560,11 @@ input[type="date"]:focus {
 
 .modal-wide {
   width: min(100%, 980px);
+}
+
+/* O conteúdo nunca alarga a janela além da tela (telas de 320 px). */
+.modal {
+  min-width: 0;
 }
 
 .modal-head {
@@ -4338,4 +4344,22 @@ h2,
   font-weight: 700;
   font-size: inherit;
   padding: 0;
+}
+
+/* Produção sem nenhuma medida (gráfica nova): os dois caminhos para começar. */
+.notice.prod-start {
+  border-color: rgba(2, 141, 62, 0.45);
+  background: rgba(2, 141, 62, 0.07);
+  color: #d4d4d4;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.prod-start .btn-row {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.prod-start .btn i {
+  margin-top: 0;
 }

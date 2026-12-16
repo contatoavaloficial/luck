@@ -48,7 +48,14 @@ const site = createServer(async (req, res) => {
     return teste(req, res);
   }
   let file = join(dist, decodeURIComponent(url.pathname));
-  if (!existsSync(file) || statSync(file).isDirectory()) file = join(dist, "index.html");
+  if (!existsSync(file) || statSync(file).isDirectory()) {
+    // arquivo que não existe aqui (ex.: /_vercel/insights, só na Vercel): 404, como no site
+    if (extname(url.pathname)) {
+      res.writeHead(404);
+      return res.end();
+    }
+    file = join(dist, "index.html");
+  }
   res.writeHead(200, { "Content-Type": TYPES[extname(file)] || "application/octet-stream" });
   res.end(readFileSync(file));
 });

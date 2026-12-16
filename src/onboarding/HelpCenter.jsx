@@ -5,7 +5,7 @@ import { useState } from "react";
 import Modal from "../Modal.jsx";
 import { COMPANY } from "../config.js";
 import { GUIDES } from "./guides.js";
-import { MILESTONES, emit, openEditorTab, startTour, useGuide } from "./onboarding.js";
+import { MILESTONES, emit, hasSupport, openEditorTab, startTour, useGuide } from "./onboarding.js";
 
 const whatsappLink = (text) => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(text)}`;
 
@@ -27,6 +27,8 @@ export default function HelpCenter({ shop, go, onClose }) {
   const complete = guide.done === guide.total;
   const billing = shop?.billing || {};
   const trialOwner = billing.status === "trialing" && shop?.role === "owner";
+  const support = hasSupport(shop);
+  const supportLink = whatsappLink(`Olá! Sou da gráfica ${shop?.name || ""} (cliente Aval) e preciso de ajuda.`);
 
   const leaveTo = (item) => {
     onClose();
@@ -34,8 +36,28 @@ export default function HelpCenter({ shop, go, onClose }) {
   };
 
   return (
-    <Modal title="Central de ajuda" wide onClose={onClose}>
+    <Modal title="Ajuda e suporte" wide onClose={onClose}>
       <div className="help">
+        {support && (
+          <section className="help-support" aria-labelledby="help-support-title">
+            <span className="help-support-icon" aria-hidden="true">
+              <i className="fa-solid fa-headset" />
+            </span>
+            <div>
+              <h3 id="help-support-title">Suporte Aval</h3>
+              <p>Fale direto com a nossa equipe no WhatsApp, {COMPANY.whatsappLabel}.</p>
+            </div>
+            <a
+              className="btn btn-whatsapp"
+              href={supportLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => emit("ajuda_whatsapp", { origem: "ajuda" })}
+            >
+              <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Chamar no WhatsApp
+            </a>
+          </section>
+        )}
         <section className={`help-start${complete ? " is-complete" : ""}`} aria-labelledby="help-start-title">
           <div className="help-start-head">
             <div>
@@ -96,7 +118,7 @@ export default function HelpCenter({ shop, go, onClose }) {
               setTimeout(startTour, 60);
             }}
           >
-            <i className="fa-solid fa-route" aria-hidden="true" /> Ver o guia ao vivo de novo (1 min)
+            <i className="fa-solid fa-route" aria-hidden="true" /> Ver o guia ao vivo de novo
           </button>
         </section>
 
@@ -142,7 +164,7 @@ export default function HelpCenter({ shop, go, onClose }) {
                         ))}
                       </ol>
                       <button type="button" className="btn btn-small" onClick={() => leaveTo(item)}>
-                        Abrir {item.title.toLowerCase()} <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+                        Abrir agora <i className="fa-solid fa-arrow-right" aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -157,7 +179,7 @@ export default function HelpCenter({ shop, go, onClose }) {
             <i className="fa-solid fa-gift" aria-hidden="true" />
             <p>
               <strong>Está no teste grátis.</strong> Assinando, tudo o que você fez aqui continua: pedidos, artes e
-              configurações. Pague no Pix e libera na hora.
+              configurações, e você ganha suporte direto da equipe Aval no WhatsApp. Pague no Pix e libera na hora.
             </p>
             <a
               className="btn btn-primary btn-small"
@@ -176,18 +198,12 @@ export default function HelpCenter({ shop, go, onClose }) {
           </section>
         )}
 
-        <section className="help-contact">
-          <p>Não achou o que procurava? A gente responde no WhatsApp.</p>
-          <a
-            className="btn btn-whatsapp btn-block"
-            href={whatsappLink(`Olá! Sou da gráfica ${shop?.name || ""} e tenho uma dúvida sobre como usar a Aval.`)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => emit("ajuda_whatsapp")}
-          >
-            <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Falar com a Aval no WhatsApp
-          </a>
-        </section>
+        {!support && !trialOwner && (
+          <p className="help-note muted">
+            O suporte direto no WhatsApp da Aval é para gráficas assinantes. Durante o teste, este guia e os
+            tutoriais acima cobrem tudo o que você precisa.
+          </p>
+        )}
       </div>
     </Modal>
   );

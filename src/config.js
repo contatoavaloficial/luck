@@ -3,8 +3,8 @@
 export const COMPANY = {
   name: "Aval",
   tagline: "Mostrou. Aprovou.",
-  whatsapp: "5593984102544",
-  whatsappLabel: "+55 93 98410-2544",
+  whatsapp: "5585981584808", // WhatsApp Business da Aval
+  whatsappLabel: "+55 85 98158-4808",
   email: "luckfrost100@gmail.com",
 };
 

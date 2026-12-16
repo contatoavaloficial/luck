@@ -512,6 +512,33 @@
   }
 }
 
+/* No editor, embaixo ficam os botões de vista e as abas: o atalho vai para o alto, à esquerda da
+   camisa, onde não cobre nenhum botão. */
+body:has(.app-editor:not([hidden])) .trial-chip {
+  top: calc(66px + env(safe-area-inset-top));
+  right: auto;
+  bottom: auto;
+  left: 12px;
+}
+
+@media (max-width: 899px) {
+  body:has(.app-editor:not([hidden])) .trial-chip {
+    top: calc(60px + env(safe-area-inset-top));
+    left: 10px;
+  }
+}
+
+@media (max-width: 950px) and (orientation: landscape) and (max-height: 540px) {
+  body:has(.app-editor:not([hidden])) .trial-chip {
+    top: calc(52px + env(safe-area-inset-top));
+  }
+}
+
+/* Painel e Configurações: o fim da página sobe acima do atalho. */
+body:has(.trial-chip) .orders-main {
+  padding-bottom: 64px;
+}
+
 /* Mudar de plano / cancelar (Plano e conta, Minha conta) */
 .billing-actions {
   display: flex;
