@@ -286,7 +286,7 @@ export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
           </a>
         )}
         {state.code === "already_customer" && (
-          <a className="btn btn-block" href="#/">
+          <a className="btn btn-block" href="#/entrar">
             Entrar
           </a>
         )}
@@ -299,7 +299,7 @@ export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
         </p>
         {footer || (
           <p className="muted login-foot">
-            Já decidiu? <a href="#/assinar">Assinar agora</a> · Já usa? <a href="#/">Entrar</a>
+            Já decidiu? <a href="#/assinar">Assinar agora</a> · Já usa? <a href="#/entrar">Entrar</a>
           </p>
         )}
       </form>

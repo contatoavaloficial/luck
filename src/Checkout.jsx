@@ -72,7 +72,7 @@ function Paid({ checkout }) {
         )}
         <a
           className="btn btn-primary btn-block"
-          href="#/"
+          href="#/entrar"
           onClick={() => {
             try {
               sessionStorage.removeItem(KEY);

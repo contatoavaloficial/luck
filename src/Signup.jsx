@@ -318,7 +318,7 @@ export function SignupPage() {
           <i className="fa-solid fa-lock" aria-hidden="true" /> Pagamento processado pelo Asaas. Não guardamos os dados do seu cartão.
         </p>
         <p className="muted login-foot">
-          {inTrial ? <a href="#/">Voltar para a Aval</a> : <>Já assina? <a href="#/">Entrar</a></>}
+          {inTrial ? <a href="#/">Voltar para a Aval</a> : <>Já assina? <a href="#/entrar">Entrar</a></>}
         </p>
       </form>
     </main>
@@ -337,7 +337,7 @@ export function WelcomePage() {
           Assim que o pagamento é confirmado (Pix e cartão em poucos minutos, boleto em até 2 dias úteis), mandamos para o seu
           e-mail um <strong>código de acesso</strong>. Não precisa criar senha.
         </p>
-        <a className="btn btn-primary btn-block" href="#/">
+        <a className="btn btn-primary btn-block" href="#/entrar">
           Entrar com o código
         </a>
         <p className="muted small">

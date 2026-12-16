@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COMPANY } from "./config.js";
 import {
   callRpc,
@@ -7,6 +7,7 @@ import {
   loadShop,
   login,
   logout,
+  requestTrialWelcome,
   sendLoginCode,
   sessionEmail,
   takeLinkNotice,
@@ -50,6 +51,16 @@ function LoginForm({ notice, onEnter }) {
   const [info, setInfo] = useState("");
   const [resetting, setResetting] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  // Quem nunca entrou neste aparelho (ex.: veio de um anúncio para a página inicial) vê primeiro
+  // o teste grátis; o formulário fica atrás de "Já sou cliente". Já abre direto para quem já entrou
+  // aqui, tem um aviso para ler ou chegou por um endereço do sistema (#/entrar, #/aprovacoes, links dos e-mails).
+  const [open, setOpen] = useState(() => Boolean(email || notice) || !/^#?\/?$/.test(window.location.hash));
+  const openedByClick = useRef(false);
+
+  // Quem tocou em "Já sou cliente" já pode digitar o e-mail.
+  useLayoutEffect(() => {
+    if (open && openedByClick.current) document.getElementById("login-email")?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -123,6 +134,23 @@ function LoginForm({ notice, onEnter }) {
       <PageScroll />
       {/* Apresentação e vitrine 3D em volta do formulário (src/showcase/). O formulário é o mesmo. */}
       <LoginExperience>
+      {!open ? (
+        <form className="login-card login-card-closed" onSubmit={(event) => event.preventDefault()}>
+          <h1>Já é cliente da {COMPANY.name}?</h1>
+          <p className="muted">Entre com o código que chega no seu e-mail.</p>
+          <button
+            type="button"
+            className="btn btn-block"
+            onClick={() => {
+              track("login.open_form");
+              openedByClick.current = true;
+              setOpen(true);
+            }}
+          >
+            <i className="fa-solid fa-right-to-bracket" aria-hidden="true" /> Já sou cliente: entrar
+          </button>
+        </form>
+      ) : (
       <form className="login-card" onSubmit={submit} noValidate>
         <h1>Entrar na sua gráfica</h1>
 
@@ -220,6 +248,7 @@ function LoginForm({ notice, onEnter }) {
           Ainda não usa a {COMPANY.name}? <a href="#/teste">Teste 3 dias grátis</a>
         </p>
       </form>
+      )}
       </LoginExperience>
     </main>
   );
@@ -272,6 +301,8 @@ export default function LoginGate({ children }) {
         await callRpc("register_device", { p_label: deviceLabel() }).catch(() => {});
         if (!active) return;
         if (!hasSession()) return setState({ status: "out", notice: "Este aparelho foi desconectado. Entre de novo." });
+        // 1ª entrada no teste grátis: e-mail de boas-vindas (só a dona; o servidor manda uma vez)
+        if (shop.role === "owner" && shop.billing?.status === "trialing") requestTrialWelcome(shop.id);
         setState({ status: "in", shop });
       })
       .catch((error) => {
