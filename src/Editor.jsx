@@ -28,6 +28,40 @@ import {
   resolveScene,
 } from "./config.js";
 
+/** "hoje 18:42", "ontem 09:10", "12/12 14:00" */
+function savedLabel(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  if (date.toDateString() === today.toDateString()) return `hoje às ${time}`;
+  if (date.toDateString() === yesterday.toDateString()) return `ontem às ${time}`;
+  return `${date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${time}`;
+}
+
+/** Indicador do salvamento automático (neste aparelho). */
+function AutosaveBadge({ status }) {
+  if (!status || status.state === "idle") return null;
+  const info = {
+    pending: { icon: "fa-circle", text: "Alterações", title: "Salvando em instantes" },
+    saving: { icon: "fa-arrows-rotate fa-spin", text: "Salvando…", title: "Salvando neste aparelho" },
+    saved: {
+      icon: "fa-circle-check",
+      text: "Salvo",
+      title: `Salvo neste aparelho às ${status.at?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Para o cliente ver, envie para aprovação.`,
+    },
+    error: { icon: "fa-triangle-exclamation", text: "Não salvou", title: "Não foi possível salvar neste aparelho (memória cheia ou navegação anônima)." },
+  }[status.state];
+  if (!info) return null;
+  return (
+    <span className={`autosave autosave-${status.state}`} title={info.title} role="status">
+      <i className={`fa-solid ${info.icon}`} aria-hidden="true" />
+      <span>{info.text}</span>
+    </span>
+  );
+}
+
 const TABS = [
   { id: "modelo", label: "Modelo", icon: "fa-shirt" },
   { id: "artes", label: "Artes", icon: "fa-image" },
@@ -1094,7 +1128,34 @@ export default function Editor({
           value={name}
           onChange={(event) => actions.rename(event.target.value)}
         />
+        <div className="history-btns" role="group" aria-label="Histórico">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Desfazer (Ctrl+Z)"
+            title="Desfazer (Ctrl+Z)"
+            disabled={!actions.canUndo}
+            onClick={actions.undo}
+          >
+            <i className="fa-solid fa-rotate-left" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Refazer (Ctrl+Shift+Z)"
+            title="Refazer (Ctrl+Shift+Z)"
+            disabled={!actions.canRedo}
+            onClick={actions.redo}
+          >
+            <i className="fa-solid fa-rotate-right" aria-hidden="true" />
+          </button>
+        </div>
+        <AutosaveBadge status={actions.autosave} />
         <div className="topbar-actions">
+          <button type="button" className="btn btn-ghost topbar-preview" onClick={onPresent} title="Pré-visualizar em tela cheia">
+            <i className="fa-solid fa-expand" aria-hidden="true" />
+            <span>Pré-visualizar</span>
+          </button>
           <button type="button" className="btn btn-ghost" onClick={actions.download} title="Baixar imagem">
             <i className="fa-solid fa-download" aria-hidden="true" />
             <span>Baixar</span>
@@ -1132,6 +1193,21 @@ export default function Editor({
         </div>
       </header>
 
+      {actions.recovery && (
+        <div className="recovery-bar" role="status">
+          <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
+          <span>
+            <strong>Há um mockup não terminado neste aparelho</strong>
+            {` (${[actions.recovery.name, actions.recovery.arts ? `${actions.recovery.arts} ${actions.recovery.arts === 1 ? "arte" : "artes"}` : ""].filter(Boolean).join(", ") || "sem nome"}, salvo ${savedLabel(actions.recovery.savedAt)}).`}
+          </span>
+          <button type="button" className="btn btn-primary btn-small" onClick={actions.recoverDraft}>
+            Recuperar
+          </button>
+          <button type="button" className="btn btn-ghost btn-small" onClick={actions.discardDraft}>
+            Descartar
+          </button>
+        </div>
+      )}
       <main className={`workspace${sheetOpen ? " is-sheet-open" : ""}`}>
         <section className="stage">{children}</section>
 

@@ -32,6 +32,7 @@ import PageScroll from "./PageScroll.jsx";
 import HelpCenter from "./onboarding/HelpCenter.jsx";
 import { markStep, setGuideOwner } from "./onboarding/onboarding.js";
 import { sessionEmail } from "./auth.js";
+import { clearDraft, hasContent, readDraft, restoreArts, saveDraft } from "./editorDraft.js";
 import { AppRail } from "./AdminNav.jsx";
 import Dashboard from "./Dashboard.jsx";
 import ProductionBoard from "./ProductionBoard.jsx";
@@ -125,6 +126,136 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
+
+  /* ---------- Desfazer / refazer ---------- */
+  // Cada alteração guarda como o mockup estava antes. Mudanças seguidas no mesmo controle
+  // (arrastar uma cor, digitar o nome) viram um passo só.
+  const live = useRef({});
+  live.current = { name, design, arts, openSpinning };
+  const history = useRef({ past: [], future: [], key: "", at: 0 });
+  const [historyTick, setHistoryTick] = useState(0);
+  const record = useCallback((key) => {
+    const h = history.current;
+    const now = Date.now();
+    if (key && key === h.key && now - h.at < 700) {
+      h.at = now;
+      return;
+    }
+    h.past.push(live.current);
+    if (h.past.length > 80) h.past.shift();
+    h.future = [];
+    h.key = key;
+    h.at = now;
+    setHistoryTick((tick) => tick + 1);
+  }, []);
+  const resetHistory = useCallback(() => {
+    history.current = { past: [], future: [], key: "", at: 0 };
+    setHistoryTick((tick) => tick + 1);
+  }, []);
+  const applySnapshot = useCallback(
+    (snap) => {
+      setName(snap.name);
+      setDesign(snap.design);
+      setArts(snap.arts);
+      setOpenSpinning(snap.openSpinning);
+      touch();
+    },
+    [touch],
+  );
+  const undo = useCallback(() => {
+    const h = history.current;
+    if (!h.past.length) return;
+    h.future.push(live.current);
+    applySnapshot(h.past.pop());
+    h.key = "";
+    setHistoryTick((tick) => tick + 1);
+    track("editor.undo");
+  }, [applySnapshot]);
+  const redo = useCallback(() => {
+    const h = history.current;
+    if (!h.future.length) return;
+    h.past.push(live.current);
+    applySnapshot(h.future.pop());
+    h.key = "";
+    setHistoryTick((tick) => tick + 1);
+  }, [applySnapshot]);
+  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd no Mac). Dentro de um campo de texto vale o do próprio campo.
+  useEffect(() => {
+    if (hidden) return undefined;
+    const onKey = (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || "") || event.target?.isContentEditable;
+      if (typing || document.querySelector(".modal")) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((key === "z" && event.shiftKey) || key === "y") {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hidden, undo, redo]);
+
+  /* ---------- Salvamento automático neste aparelho ---------- */
+  const draftKey = shop ? `${shop.id}|${sessionEmail() || ""}` : "";
+  const [autosave, setAutosave] = useState({ state: "idle" }); // idle | saving | saved | error
+  const [recovery, setRecovery] = useState(null); // rascunho encontrado ao abrir
+  const linkedRef = useRef(null);
+  linkedRef.current = linked;
+  useEffect(() => {
+    if (!draftKey) return undefined;
+    let active = true;
+    readDraft(draftKey).then((draft) => {
+      if (active && hasContent(draft) && changesRef.current === 0) setRecovery(draft);
+    });
+    return () => {
+      active = false;
+    };
+  }, [draftKey]);
+  useEffect(() => {
+    if (!draftKey || changes === 0) return undefined;
+    setAutosave((current) => (current.state === "saving" ? current : { ...current, state: "pending" }));
+    const timer = setTimeout(() => {
+      setAutosave((current) => ({ ...current, state: "saving" }));
+      saveDraft(draftKey, { ...live.current, linked: linkedRef.current, clean: changesRef.current === (sentAtRef.current ?? 0) })
+        .then(() => setAutosave({ state: "saved", at: new Date() }))
+        .catch(() => setAutosave({ state: "error" }));
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [draftKey, changes]);
+  const sentAtRef = useRef(null);
+  sentAtRef.current = sentAt;
+
+  async function recoverDraft() {
+    const draft = recovery;
+    setRecovery(null);
+    if (!draft) return;
+    const restored = await restoreArts(draft.arts);
+    resetHistory();
+    setName(draft.name || "");
+    setDesign({ ...DEFAULT_DESIGN, ...draft.design });
+    setOpenSpinning(draft.openSpinning ?? true);
+    setArts(restored);
+    if (draft.linked) {
+      setLinked(draft.linked);
+      draftRef.current = null;
+    }
+    setChanges((count) => {
+      const next = count + 1;
+      setSentAt(draft.linked && draft.clean ? next : null);
+      return next;
+    });
+    const lost = Object.keys(draft.arts || {}).length - Object.keys(restored).length;
+    track("editor.recover", { arts: Object.keys(restored).length });
+    showToast(lost > 0 ? `Mockup recuperado. ${lost} arte(s) não puderam ser abertas: envie de novo.` : "Mockup recuperado.", lost > 0 ? "error" : "success");
+  }
+  function discardDraft() {
+    setRecovery(null);
+    clearDraft(draftKey);
+  }
 
   async function publish() {
     if (share.status === "working") return;
@@ -311,6 +442,8 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       cancelled: order.status === "cancelled",
     });
     setSentAt(changesRef.current);
+    resetHistory();
+    setRecovery(null);
 
     Object.entries(remote).forEach(([part, source]) => {
       const meta = version.arts[part];
@@ -335,7 +468,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     return () => {
       active = false;
     };
-  }, [loadRequest, setView, showToast]);
+  }, [loadRequest, setView, showToast, resetHistory]);
 
   // Arte pronta no AI Design Studio: entra como a arte da parte escolhida.
   useEffect(() => {
@@ -356,17 +489,29 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   }, [showToast, touch]);
 
   const actions = {
+    undo,
+    redo,
+    canUndo: history.current.past.length > 0,
+    canRedo: history.current.future.length > 0,
+    historyTick,
+    autosave,
+    recovery: recovery ? { savedAt: recovery.savedAt, name: recovery.name, arts: Object.keys(recovery.arts || {}).length, linked: recovery.linked } : null,
+    recoverDraft,
+    discardDraft,
     rename(value) {
+      record("name");
       setName(value);
       touch();
     },
     updateDesign(patch) {
+      record(`design:${Object.keys(patch).sort().join(",")}`);
       setDesign((current) => ({ ...current, ...patch }));
       touch();
       if (patch.gender || patch.style) markStep("modelo");
       if (patch.colors) markStep("cores");
     },
     setArt(part, art) {
+      record("");
       if (art) markStep("arte");
       setArts((current) => {
         const next = { ...current };
@@ -377,12 +522,14 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       touch();
     },
     adjustArt(part, patch) {
+      record(`adjust:${part}:${Object.keys(patch).sort().join(",")}`);
       setArts((current) =>
         current[part] ? { ...current, [part]: { ...current[part], ...patch } } : current,
       );
       touch();
     },
     setOpenSpinning(value) {
+      record("");
       setOpenSpinning(value);
       touch();
     },

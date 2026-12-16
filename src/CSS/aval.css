@@ -1097,6 +1097,17 @@ button.kpi:hover {
   }
 }
 
+/* com as ferramentas do editor à esquerda, o atalho fica dentro da área do 3D */
+@media (min-width: 900px) and (min-height: 541px) {
+  body:has(.rail):has(.app-editor:not([hidden])) .trial-chip {
+    left: calc(var(--rail) + 84px + 26px);
+  }
+
+  body:has(.rail):has(.app-editor:not([hidden]) .recovery-bar) .trial-chip {
+    top: calc(124px + env(safe-area-inset-top));
+  }
+}
+
 /* ---------- Menu das áreas na barra de cima (celular e tablet) ---------- */
 
 .admin-nav {
@@ -1176,5 +1187,169 @@ button.kpi:hover {
 @media (max-width: 420px) {
   .area-menu-btn span {
     display: none;
+  }
+}
+
+/* =====================================================================
+   Editor 3D (computador): ferramentas à esquerda, 3D no centro, propriedades à direita
+   ===================================================================== */
+
+.history-btns {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.history-btns .icon-btn {
+  width: 36px;
+  height: 36px;
+}
+
+.autosave {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.autosave-saved i {
+  color: var(--blue);
+}
+
+.autosave-pending i {
+  color: var(--warn);
+  font-size: 7px;
+}
+
+.autosave-error {
+  color: #ff9b9e;
+}
+
+.recovery-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--accent-line);
+  background: linear-gradient(90deg, rgba(0, 216, 121, 0.12), rgba(0, 216, 121, 0.03));
+  font-size: 13px;
+}
+
+.recovery-bar > i {
+  color: var(--blue);
+}
+
+.recovery-bar > span {
+  flex: 1 1 280px;
+}
+
+.app-editor:has(.recovery-bar) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+@media (max-width: 1180px) {
+  .topbar-preview span,
+  .autosave span {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .topbar-preview,
+  .autosave {
+    display: none;
+  }
+
+  .history-btns .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (max-width: 520px) {
+  .history-btns {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 541px) {
+  .app-editor .workspace {
+    grid-template-columns: 84px minmax(0, 1fr) 372px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* o painel se desmonta em duas colunas: abas (ferramentas) e conteúdo (propriedades) */
+  .app-editor .panel {
+    display: contents;
+  }
+
+  .app-editor .tabs {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 8px;
+    border-right: 1px solid var(--glass-border);
+    border-bottom: 0;
+    background: var(--panel);
+    overflow-y: auto;
+  }
+
+  .app-editor .stage {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .app-editor .panel-body {
+    grid-column: 3;
+    grid-row: 1;
+    border-left: 1px solid var(--glass-border);
+    background: var(--panel);
+  }
+
+  .app-editor .tab {
+    min-height: 62px;
+    padding: 10px 2px 8px;
+    border-radius: 12px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .app-editor .tab:hover {
+    background: var(--surface);
+  }
+
+  .app-editor .tab.is-active {
+    background: var(--accent-soft);
+    color: #e9fff4;
+  }
+
+  .app-editor .tab::after {
+    top: 16px;
+    right: auto;
+    bottom: 16px;
+    left: -8px;
+    width: 3px;
+    height: auto;
+    transform: scaleY(0);
+  }
+
+  .app-editor .tab.is-active::after {
+    transform: scaleY(1);
+    box-shadow: 0 0 10px rgba(0, 216, 121, 0.6);
+  }
+
+  .app-editor .tab-count {
+    top: 6px;
+    left: calc(50% + 6px);
+  }
+
+  .app-editor .panel-content {
+    padding: 20px 18px 32px;
   }
 }

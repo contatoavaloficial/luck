@@ -202,6 +202,45 @@ try {
   await wait(page, 300);
   ok("filtro por cliente", (await page.locator(".project-card").count()) === 1);
 
+  // Editor: ferramentas à esquerda, desfazer/refazer e salvamento automático com recuperação
+  await page.goto(`${SITE}/#/`);
+  await page.reload();
+  await page.waitForSelector(".topbar >> visible=true", { timeout: 30000 });
+  await wait(page, 2500);
+  const tabsBox = await page.locator(".app-editor .tabs").boundingBox();
+  const stageBox = await page.locator(".app-editor .stage").boundingBox();
+  ok("editor: ferramentas numa coluna à esquerda do 3D", tabsBox && stageBox && tabsBox.x + tabsBox.width <= stageBox.x + 1 && tabsBox.height > tabsBox.width);
+  await page.locator(".tab", { hasText: "Cores" }).first().click();
+  const undoBtn = page.locator(".history-btns button").first();
+  const redoBtn = page.locator(".history-btns button").nth(1);
+  ok("desfazer começa desligado", await undoBtn.isDisabled());
+  const before = await page.locator(".preset.is-active").innerText();
+  await page.locator(".preset").nth(4).click();
+  await wait(page, 300);
+  const changed = await page.locator(".preset.is-active").innerText();
+  await undoBtn.click();
+  await wait(page, 300);
+  ok("desfazer volta as cores", changed !== before && (await page.locator(".preset.is-active").innerText()) === before);
+  await redoBtn.click();
+  await wait(page, 300);
+  ok("refazer aplica de novo", (await page.locator(".preset.is-active").innerText()) === changed);
+  await page.keyboard.press("Control+z");
+  await wait(page, 300);
+  ok("Ctrl+Z desfaz", (await page.locator(".preset.is-active").innerText()) === before);
+  await page.fill(".topbar .project-name >> visible=true", "Camisa recuperada");
+  await page.locator(".preset").nth(2).click();
+  await page.waitForSelector(".autosave-saved", { timeout: 10000 });
+  ok("salvamento automático mostra Salvo", await page.locator(".autosave-saved").isVisible());
+  await snap(page, "computador-editor");
+  await page.reload();
+  await page.waitForSelector(".recovery-bar", { timeout: 20000 });
+  await snap(page, "computador-editor-recuperar");
+  await page.locator(".recovery-bar .btn-primary").click();
+  await wait(page, 800);
+  await page.locator(".tab", { hasText: "Cores" }).first().click();
+  ok("recupera o mockup não terminado", (await page.inputValue(".topbar .project-name >> visible=true")) === "Camisa recuperada"
+    && (await page.locator(".preset.is-active").innerText()) === (await page.locator(".preset").nth(2).innerText()));
+
   // Outras áreas com o visual novo
   await page.locator(".rail-item", { hasText: "Aprovações" }).click();
   await wait(page, 1500);
@@ -209,9 +248,6 @@ try {
   await page.locator(".order-row").first().click();
   await wait(page, 1500);
   await snap(page, "computador-pedido");
-  await page.locator(".rail-item", { hasText: "Editor" }).click();
-  await wait(page, 2000);
-  await snap(page, "computador-editor");
   await page.locator(".rail-item", { hasText: "Ajustes" }).click();
   await wait(page, 1000);
   await snap(page, "computador-configuracoes");
