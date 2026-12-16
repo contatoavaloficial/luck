@@ -249,7 +249,7 @@ try {
       });
       await check(page, view, `aba ${tab} (fim)`);
     }
-    const baixar = page.locator(".topbar-actions .btn-ghost");
+    const baixar = page.locator(".topbar-actions .btn-ghost[title=\"Baixar imagem\"]");
     ok(`${view.name}: botão Baixar visível na barra de cima`, await baixar.isVisible());
     await page.locator("[data-tour='ajuda']:visible").click();
     await page.waitForSelector(".help");
@@ -282,7 +282,7 @@ try {
 
     // Baixar (barra de cima)
     let download = page.waitForEvent("download", { timeout: 20000 });
-    await page.locator(".topbar-actions .btn-ghost").click();
+    await page.locator(".topbar-actions .btn-ghost[title=\"Baixar imagem\"]").click();
     let file = await download.catch(() => null);
     ok(`${tag}: Baixar na barra de cima baixa a imagem PNG`, Boolean(file) && file.suggestedFilename().endsWith(".png"));
 
