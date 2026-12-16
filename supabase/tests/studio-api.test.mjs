@@ -144,6 +144,13 @@ check("sem login é recusado", (await call(studio, { token: "" })).status === 40
 const semIa = await call(studio, { body: { action: "start", ...upload() } });
 check("sem chave da IA: avisa e não cobra", semIa.status === 503 && /não foi configurada/.test(semIa.body.error), JSON.stringify(semIa));
 
+process.env.STUDIO_PROVIDER = "simulado";
+process.env.STUDIO_TEST_EMAILS = "outra@x.com";
+const fora = await call(studio, { body: { action: "start", ...upload() } });
+check("modo de teste: conta fora da lista não usa", fora.status === 503, JSON.stringify(fora));
+delete process.env.STUDIO_PROVIDER;
+delete process.env.STUDIO_TEST_EMAILS;
+
 process.env.GEMINI_API_KEY = "chave-teste";
 await call(studio, { body: {} }); // nada
 check("sem créditos: 402", (await call(studio, { body: { action: "start", ...upload() } })).status === 402);

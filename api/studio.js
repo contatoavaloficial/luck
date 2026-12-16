@@ -66,8 +66,15 @@ export default async function handler(req, res) {
   return sendJson(res, 400, { error: "Pedido inválido." });
 }
 
+// Modo de teste (STUDIO_PROVIDER=simulado): só as contas de STUDIO_TEST_EMAILS (separadas por vírgula).
+function testModeBlocked(user) {
+  if (providerName() !== "simulado") return false;
+  const list = (process.env.STUDIO_TEST_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return list.length > 0 && !list.includes(String(user.email || "").toLowerCase());
+}
+
 async function start(res, user, body) {
-  if (!providerName()) return sendJson(res, 503, { error: "A inteligência artificial do Studio ainda não foi configurada." });
+  if (!providerName() || testModeBlocked(user)) return sendJson(res, 503, { error: "A inteligência artificial do Studio ainda não foi configurada." });
   const jobId = String(body.jobId || "");
   const path = String(body.path || "");
   const mime = String(body.mime || "");
