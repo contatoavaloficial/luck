@@ -187,7 +187,7 @@ async function uploadVersionFiles({ shopId, orderId, folder, arts, preview }, on
   for (const [part, art] of Object.entries(arts)) {
     const slug = PART_FILES[part];
     if (!slug || !art?.img) continue;
-    const place = { zoom: art.zoom, ox: art.ox, oy: art.oy };
+    const place = { zoom: art.zoom, ox: art.ox, oy: art.oy, rot: Number(art.rot) || 0 };
     if (art.remote) {
       payload[part] = { ...art.remote, ...place };
       continue;
@@ -385,7 +385,7 @@ export function versionToMockup({ name, base, folder, design, arts }) {
   Object.entries(arts || {}).forEach(([part, art]) => {
     const url = PART_FILES[part] ? fileUrl(base, art?.folder || folder, art?.file) : "";
     if (!url) return;
-    remote[part] = { url, zoom: Number(art.zoom) || 1, ox: Number(art.ox) || 0, oy: Number(art.oy) || 0 };
+    remote[part] = { url, zoom: Number(art.zoom) || 1, ox: Number(art.ox) || 0, oy: Number(art.oy) || 0, rot: Number(art.rot) || 0 };
   });
   return { mockup, arts: remote };
 }

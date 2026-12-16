@@ -31,9 +31,9 @@ export function loadImage(src, crossOrigin) {
 }
 
 /** Monta a arte usada pelo visualizador a partir de um mockup publicado. */
-export async function loadRemoteArt({ url, zoom, ox, oy }) {
+export async function loadRemoteArt({ url, zoom, ox, oy, rot = 0 }) {
   const img = await loadImage(url, true);
-  return { id: nextArtId++, img, src: url, zoom, ox, oy };
+  return { id: nextArtId++, img, src: url, zoom, ox, oy, rot };
 }
 
 /**

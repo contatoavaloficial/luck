@@ -1353,3 +1353,35 @@ button.kpi:hover {
     padding: 20px 18px 32px;
   }
 }
+
+/* ---------- Editor: texto como arte ---------- */
+.text-art {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.text-art label { font-size: 0.82rem; color: var(--muted); }
+.text-art textarea,
+.text-art select {
+  width: 100%;
+  font: inherit;
+  color: var(--text, #fff);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.text-art-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.text-art-row > label:first-child { min-width: 42px; }
+.text-art-row select { flex: 1; width: auto; min-width: 0; }
+.text-art input[type="color"] {
+  width: 34px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none;
+}
+.text-art-check { display: inline-flex; align-items: center; gap: 4px; color: var(--text, #fff) !important; }
+.icon-btn.is-active { color: var(--blue); border-color: var(--accent-line); }
+.art-adjust .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }

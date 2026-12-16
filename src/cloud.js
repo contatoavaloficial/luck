@@ -114,7 +114,7 @@ export async function publishMockup({ name, design, view, spinning, arts, contac
       const extension = blob.type === "image/webp" ? "webp" : "png";
       const file = `${PART_FILES[part]}.${extension}`;
       await upload(`${id}/${file}`, blob, blob.type, token);
-      savedArts[part] = { file, zoom: art.zoom, ox: art.ox, oy: art.oy };
+      savedArts[part] = { file, zoom: art.zoom, ox: art.ox, oy: art.oy, rot: Number(art.rot) || 0 };
       done += 1;
       onProgress?.(done, total);
     }),
@@ -140,7 +140,7 @@ export async function publishMockup({ name, design, view, spinning, arts, contac
 
 export const isMockupId = (value) => /^[a-z0-9]{8,32}$/.test(value || "");
 
-/** Lê um mockup publicado. As artes voltam como { url, zoom, ox, oy }. */
+/** Lê um mockup publicado. As artes voltam como { url, zoom, ox, oy, rot }. */
 export async function fetchMockup(id) {
   if (!BASE) throw new Error("not-configured");
   if (!isMockupId(id)) throw new Error("not-found");
@@ -162,6 +162,7 @@ export async function fetchMockup(id) {
       zoom: Number(art.zoom) || 1,
       ox: Number(art.ox) || 0,
       oy: Number(art.oy) || 0,
+      rot: Number(art.rot) || 0,
     };
   });
   return { ...mockup, arts };

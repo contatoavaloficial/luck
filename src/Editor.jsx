@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { backdropThumb } from "./scene/backdrop.js";
 import BrandMark from "./Brand.jsx";
 import { loadArtFile } from "./artFiles.js";
+import { TEXT_FONTS, renderTextArt } from "./textArt.js";
 import Production from "./production/Production.jsx";
 import AdminNav from "./AdminNav.jsx";
 import Tour, { tourSteps } from "./onboarding/Tour.jsx";
@@ -153,8 +154,91 @@ function ModelSection({ design, actions }) {
 
 /* ---------------------------------- ARTES ---------------------------------- */
 
-function ArtCard({ part, art, selected, onSelect, actions }) {
+/** Soma um giro e mantém o ângulo entre -180° e 180°. */
+const turn = (rot, delta) => ((((Number(rot) || 0) + delta + 180) % 360) + 360) % 360 - 180;
+
+/** Formulário de texto: vira uma arte PNG com a proporção da peça. */
+function TextArtForm({ id, aspect, onCreate, onCancel }) {
+  const [text, setText] = useState("");
+  const [fontId, setFontId] = useState(TEXT_FONTS[0].id);
+  const [bold, setBold] = useState(true);
+  const [color, setColor] = useState("#ffffff");
+  const [outline, setOutline] = useState(false);
+  const [outlineColor, setOutlineColor] = useState("#000000");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function create(event) {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const file = await renderTextArt({ text, fontId, bold, color, outline: outline ? outlineColor : "", aspect });
+      await onCreate(file);
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="text-art" onSubmit={create}>
+      <label htmlFor={`${id}-text`}>Texto</label>
+      <textarea
+        id={`${id}-text`}
+        rows={2}
+        maxLength={120}
+        value={text}
+        placeholder="Ex.: Time 2026"
+        onChange={(event) => setText(event.target.value)}
+        autoFocus
+      />
+      <div className="text-art-row">
+        <label htmlFor={`${id}-font`}>Fonte</label>
+        <select id={`${id}-font`} value={fontId} onChange={(event) => setFontId(event.target.value)}>
+          {TEXT_FONTS.map((font) => (
+            <option key={font.id} value={font.id}>
+              {font.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="text-art-row">
+        <label htmlFor={`${id}-color`}>Cor</label>
+        <input id={`${id}-color`} type="color" value={color} onChange={(event) => setColor(event.target.value)} />
+        <label className="text-art-check">
+          <input type="checkbox" checked={bold} onChange={(event) => setBold(event.target.checked)} /> Negrito
+        </label>
+        <label className="text-art-check">
+          <input type="checkbox" checked={outline} onChange={(event) => setOutline(event.target.checked)} /> Contorno
+        </label>
+        {outline && (
+          <input
+            type="color"
+            aria-label="Cor do contorno"
+            value={outlineColor}
+            onChange={(event) => setOutlineColor(event.target.value)}
+          />
+        )}
+      </div>
+      {error && <p className="notice notice-error">{error}</p>}
+      <div className="btn-row">
+        <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
+          {busy ? <span className="spinner" aria-hidden="true" /> : <i className="fa-solid fa-font" aria-hidden="true" />} Criar arte
+        </button>
+        <button type="button" className="btn" onClick={onCancel}>
+          Cancelar
+        </button>
+      </div>
+      <p className="muted">O texto vira uma imagem da peça. Depois de aplicar, ajuste tamanho, posição e giro.</p>
+    </form>
+  );
+}
+
+function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
   const [pending, setPending] = useState(null);
+  const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -257,6 +341,19 @@ function ArtCard({ part, art, selected, onSelect, actions }) {
           </label>
           <button
             type="button"
+            className={`icon-btn${writing ? " is-active" : ""}`}
+            title={`Escrever texto em ${label}`}
+            aria-label={`Escrever texto em ${label}`}
+            aria-expanded={writing}
+            onClick={() => {
+              setWriting((open) => !open);
+              onSelect();
+            }}
+          >
+            <i className="fa-solid fa-font" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             className="icon-btn icon-btn-danger"
             disabled={!art}
             title={`Remover arte de ${label}`}
@@ -267,6 +364,18 @@ function ArtCard({ part, art, selected, onSelect, actions }) {
           </button>
         </div>
       </div>
+
+      {writing && !pending && (
+        <TextArtForm
+          id={`${inputId}-texto`}
+          aspect={aspect}
+          onCancel={() => setWriting(false)}
+          onCreate={async (file) => {
+            await handleFile(file);
+            setWriting(false);
+          }}
+        />
+      )}
 
       {pending && (
         <div className="art-preview">
@@ -324,13 +433,40 @@ function ArtCard({ part, art, selected, onSelect, actions }) {
             value={art.oy}
             onChange={(oy) => actions.adjustArt(part, { oy })}
           />
-          <button
-            type="button"
-            className="btn btn-small"
-            onClick={() => actions.adjustArt(part, { zoom: 1, ox: 0, oy: 0 })}
-          >
-            Restaurar posição
-          </button>
+          <Slider
+            id={`${inputId}-rot`}
+            label={`Girar (${Math.round(art.rot || 0)}°)`}
+            min={-180}
+            max={180}
+            step={1}
+            value={art.rot || 0}
+            onChange={(rot) => actions.adjustArt(part, { rot })}
+          />
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-small"
+              title="Girar 90° para a esquerda"
+              onClick={() => actions.adjustArt(part, { rot: turn(art.rot, -90) })}
+            >
+              <i className="fa-solid fa-rotate-left" aria-hidden="true" /> 90°
+            </button>
+            <button
+              type="button"
+              className="btn btn-small"
+              title="Girar 90° para a direita"
+              onClick={() => actions.adjustArt(part, { rot: turn(art.rot, 90) })}
+            >
+              <i className="fa-solid fa-rotate-right" aria-hidden="true" /> 90°
+            </button>
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => actions.adjustArt(part, { zoom: 1, ox: 0, oy: 0, rot: 0 })}
+            >
+              Restaurar posição
+            </button>
+          </div>
         </div>
       )}
     </article>
@@ -360,6 +496,7 @@ function ArtsSection({ arts, partsInfo, controls, actions }) {
               key={part}
               part={part}
               art={arts[part]}
+              aspect={partsInfo.pieces?.find((piece) => piece.kind === "art" && piece.part === part)?.aspect}
               selected={selected === part}
               onSelect={() => select(part)}
               actions={actions}

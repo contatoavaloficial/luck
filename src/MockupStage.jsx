@@ -12,7 +12,7 @@ const NO_ARTS = {};
  * Carrega as artes pelo endereço e mostra as miniaturas dos lados. Não edita nada.
  *
  * mockup      { view, spinning, design } já validado (normalizeMockup)
- * remoteArts  { parte: { url, zoom, ox, oy } }
+ * remoteArts  { parte: { url, zoom, ox, oy, rot } }
  * onPresent   alterna a tela cheia; sem ele, o botão não aparece
  */
 export default function MockupStage({ mockup, remoteArts, presenting = false, onPresent }) {

@@ -241,6 +241,49 @@ try {
   ok("recupera o mockup não terminado", (await page.inputValue(".topbar .project-name >> visible=true")) === "Camisa recuperada"
     && (await page.locator(".preset.is-active").innerText()) === (await page.locator(".preset").nth(2).innerText()));
 
+  // Texto vira arte, gira 90° e o giro vai junto no envio ao cliente
+  await page.locator(".tab", { hasText: "Artes" }).first().click();
+  await page.locator("button[aria-label='Escrever texto em Frente']").click();
+  await page.fill(".text-art textarea", "TIME AZUL\n2027");
+  await page.locator(".text-art button[type=submit]").click();
+  await page.waitForSelector(".art-preview", { timeout: 15000 });
+  ok("texto vira prévia de arte", (await page.locator(".art-preview .art-meta").innerText()).includes("×"));
+  await page.locator(".art-preview .btn-primary").click();
+  await page.waitForSelector(".art-adjust", { timeout: 10000 });
+  await wait(page, 2000); // o aviso "Arte aplicada" some e volta o nome do arquivo
+  ok("arte de texto aplicada na frente", (await page.locator(".art-card.is-selected .art-status").innerText()).includes("Texto - TIME AZUL"));
+  await page.locator("button[title='Girar 90° para a direita']").click();
+  await wait(page, 400);
+  ok("girar 90° muda o ângulo", (await page.locator(".art-adjust label", { hasText: "Girar" }).innerText()).includes("90°"));
+  await page.locator(".history-btns button").first().click();
+  await wait(page, 300);
+  ok("desfazer volta o giro", (await page.locator(".art-adjust label", { hasText: "Girar" }).innerText()).includes("(0°)"));
+  await page.locator(".history-btns button").nth(1).click();
+  await wait(page, 600);
+  await snap(page, "computador-editor-texto-girado");
+  await page.locator(".app-editor .tab", { hasText: "Produção" }).first().click();
+  await wait(page, 2500);
+  await snap(page, "computador-editor-producao-girado");
+  const sentBodies = [];
+  const listen = (request) => request.method() === "POST" && sentBodies.push(request.postData() || "");
+  page.on("request", listen);
+  await page.locator("[data-tour='enviar']:visible").first().click();
+  await page.waitForSelector("#send-client");
+  await page.fill("#send-client", "Time Azul FC");
+  await page.fill("#send-project", "Camisa com texto");
+  await page.locator(".modal button[type=submit]").click();
+  await page.waitForSelector(".order-box", { timeout: 60000 });
+  page.off("request", listen);
+  ok("giro salvo na versão enviada", sentBodies.some((body) => /"rot":90\b/.test(body)));
+  const textLink = await page.locator("input[aria-label='Link de aprovação']").inputValue();
+  const viewer = await newPage(PHONE);
+  await viewer.page.goto(textLink);
+  await viewer.page.waitForSelector("text=Aprovar projeto", { timeout: 30000 });
+  await wait(viewer.page, 3000);
+  await snap(viewer.page, "celular-cliente-texto-girado");
+  await viewer.context.close();
+  await page.keyboard.press("Escape");
+
   // Outras áreas com o visual novo
   await page.locator(".rail-item", { hasText: "Aprovações" }).click();
   await wait(page, 1500);

@@ -35,7 +35,7 @@ async function run(mode, action) {
   }
 }
 
-const ART_FIELDS = ["src", "file", "fileName", "width", "height", "vector", "lowRes", "zoom", "ox", "oy", "remote", "originalUrl"];
+const ART_FIELDS = ["src", "file", "fileName", "width", "height", "vector", "lowRes", "zoom", "ox", "oy", "rot", "remote", "originalUrl"];
 
 /** Grava o estado do editor (sem as imagens já decodificadas, que são refeitas ao recuperar). */
 export function saveDraft(key, { name, design, arts, openSpinning, linked, clean }) {

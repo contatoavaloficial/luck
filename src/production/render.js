@@ -80,7 +80,8 @@ export function artPlacement(piece, art, W, H) {
   const heightFraction = ih * scale; // fração da altura da peça no mockup
   const w = Math.max(widthFraction * W, (heightFraction * H * iw) / ih);
   const h = (w * ih) / iw;
-  return { x: (0.5 + (art.ox ?? 0)) * W - w / 2, y: (0.5 + (art.oy ?? 0)) * H - h / 2, w, h };
+  const rot = Number(art.rot) || 0; // giro em graus, em torno do centro da arte
+  return { x: (0.5 + (art.ox ?? 0)) * W - w / 2, y: (0.5 + (art.oy ?? 0)) * H - h / 2, w, h, rot };
 }
 
 /** Resolução real da arte depois de impressa (pixels do arquivo ÷ polegadas no tecido). */
@@ -102,10 +103,14 @@ function drawComposition(ctx, { piece, art, color, W, H, image, transparent }) {
     ctx.fillRect(0, 0, W, H);
   }
   if (art && image) {
-    const { x, y, w, h } = artPlacement(piece, art, W, H);
+    const { x, y, w, h, rot } = artPlacement(piece, art, W, H);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, x, y, w, h);
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    if (rot) ctx.rotate((rot * Math.PI) / 180);
+    ctx.drawImage(image, -w / 2, -h / 2, w, h);
+    ctx.restore();
   }
 }
 

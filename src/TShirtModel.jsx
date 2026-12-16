@@ -246,7 +246,7 @@ export default function TShirtModel({
       const art = partArts[part.name];
       if (!art?.img) return null;
       const key = [
-        model.uuid, art.id, art.zoom, art.ox, art.oy, fill, textureSize, part.cw, part.ch,
+        model.uuid, art.id, art.zoom, art.ox, art.oy, art.rot, fill, textureSize, part.cw, part.ch,
       ].join("|");
       used.add(part.name);
       const current = cache.get(part.name);

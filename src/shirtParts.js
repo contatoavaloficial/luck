@@ -663,14 +663,19 @@ export function buildPartTexture(part, art, color, maxSize = 1024) {
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, width, height);
 
-  const { img, zoom = 1, ox = 0, oy = 0 } = art;
+  const { img, zoom = 1, ox = 0, oy = 0, rot = 0 } = art;
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
   const scale = Math.max(width / iw, height / ih) * zoom;
   const dw = iw * scale;
   const dh = ih * scale;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, (width - dw) / 2 + ox * width, (height - dh) / 2 + oy * height, dw, dh);
+  // Giro em torno do centro da arte (graus). Sem giro, desenha como sempre.
+  ctx.save();
+  ctx.translate(width / 2 + ox * width, height / 2 + oy * height);
+  if (rot) ctx.rotate((rot * Math.PI) / 180);
+  ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
