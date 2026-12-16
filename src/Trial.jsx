@@ -5,7 +5,7 @@
 import { useState } from "react";
 import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
-import { sendLoginCode, verifyLoginCode } from "./auth.js";
+import { getToken, sendLoginCode, verifyLoginCode } from "./auth.js";
 import PageScroll from "./PageScroll.jsx";
 import { Terms } from "./Signup.jsx";
 import "./CSS/auth-glass.css";
@@ -35,8 +35,13 @@ export const TRIAL_STEPS = [
   ["fa-circle-check", "Gostou? Escolhe um plano e paga no Pix. Tudo o que você fez continua lá."],
 ];
 
-export function TrialPage() {
-  const [form, setForm] = useState({ shopName: "", ownerName: "", email: "", whatsapp: "", terms: false, website: "" });
+/**
+ * signedInEmail: a pessoa já entrou com o código (e-mail confirmado) mas ainda não tem gráfica.
+ * Nesse caso o e-mail vem preenchido, não há segundo código, e onReady() abre a Aval na hora.
+ * footer: botões extras no fim (ex.: "Já paguei, conferir de novo" e "Sair").
+ */
+export function TrialPage({ signedInEmail = "", onReady, footer } = {}) {
+  const [form, setForm] = useState({ shopName: "", ownerName: "", email: signedInEmail, whatsapp: "", terms: false, website: "" });
   const [step, setStep] = useState("form"); // form | code
   const [code, setCode] = useState("");
   const [state, setState] = useState({ status: "idle" });
@@ -76,16 +81,26 @@ export function TrialPage() {
     }
     setState({ status: "busy" });
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (signedInEmail) headers.Authorization = `Bearer ${await getToken()}`;
       const response = await fetch("/api/teste", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ ...form, email, whatsapp: `55${onlyDigits(form.whatsapp)}` }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return setState({ status: "error", message: data.error || "Não foi possível começar agora.", code: data.code });
       remember(email);
-      trackOnce("Lead", { content_name: "teste_3_dias" }, data.eventId);
-      trackOnce("StartTrial", { content_name: "teste_3_dias", value: 0, currency: "BRL" }, data.eventId);
+      // Só conta para os anúncios um teste novo de verdade (correção de e-mail não tem eventId).
+      if (data.eventId) {
+        trackOnce("Lead", { content_name: "teste_3_dias" }, data.eventId);
+        trackOnce("StartTrial", { content_name: "teste_3_dias", value: 0, currency: "BRL" }, data.eventId);
+      }
+      if (data.verified && onReady) {
+        trackOnce("CompleteRegistration", { content_name: "teste_3_dias", status: true });
+        onReady();
+        return;
+      }
       if (data.emailSent === false) await sendLoginCode(email).catch(() => {});
       setStep("code");
       setState({ status: "idle" });
@@ -198,9 +213,15 @@ export function TrialPage() {
         <span className="trial-badge">
           <i className="fa-solid fa-gift" aria-hidden="true" /> 3 dias grátis · sem cartão
         </span>
-        <h1>Teste a {COMPANY.name} na sua gráfica</h1>
+        <h1>{signedInEmail ? "Falta só um passo" : `Teste a ${COMPANY.name} na sua gráfica`}</h1>
+        {signedInEmail && (
+          <p className="muted">
+            Seu e-mail <strong>{signedInEmail}</strong> já está confirmado. Preencha os dados da gráfica e seus 3 dias grátis
+            começam agora, sem outro código.
+          </p>
+        )}
         <ol className="trial-steps">
-          {TRIAL_STEPS.map(([icon, text]) => (
+          {(signedInEmail ? TRIAL_STEPS.slice(1) : TRIAL_STEPS).map(([icon, text]) => (
             <li key={icon}>
               <i className={`fa-solid ${icon}`} aria-hidden="true" />
               <span>{text}</span>
@@ -217,8 +238,8 @@ export function TrialPage() {
         </div>
         <div className="field">
           <label htmlFor="tr-email">E-mail (é por ele que você vai entrar)</label>
-          <input id="tr-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={200} value={form.email} onChange={set("email")} />
-          {suggestion ? (
+          <input id="tr-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={200} value={form.email} onChange={set("email")} disabled={Boolean(signedInEmail)} />
+          {signedInEmail ? null : suggestion ? (
             <p className="email-hint email-hint-warn" role="status">
               Você quis dizer{" "}
               <button type="button" className="link-button" onClick={useSuggestion}>
@@ -238,7 +259,7 @@ export function TrialPage() {
           <label htmlFor="tr-phone">WhatsApp</label>
           <input id="tr-phone" type="text" inputMode="tel" autoComplete="tel-national" placeholder="(00) 00000-0000" value={form.whatsapp} onChange={(e) => setForm((c) => ({ ...c, whatsapp: formatPhone(e.target.value) }))} />
         </div>
-        <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hp-field" value={form.website} onChange={set("website")} aria-hidden="true" />
+        <input type="text" name="hp_campo" tabIndex={-1} autoComplete="off" readOnly className="hp-field" value={form.website} onChange={set("website")} aria-hidden="true" />
         <label className="check-row">
           <input type="checkbox" checked={form.terms} onChange={set("terms")} />
           <span>
@@ -259,15 +280,17 @@ export function TrialPage() {
           </a>
         )}
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? "Preparando seu teste…" : "Começar meus 3 dias grátis"}
+          {busy ? "Preparando seu teste…" : signedInEmail ? "Liberar meus 3 dias grátis" : "Começar meus 3 dias grátis"}
         </button>
         <p className="muted small">
           <i className="fa-solid fa-lock" aria-hidden="true" /> Não pedimos cartão. No fim do teste nada é cobrado sozinho: você
           escolhe se quer assinar.
         </p>
-        <p className="muted login-foot">
-          Já decidiu? <a href="#/assinar">Assinar agora</a> · Já usa? <a href="#/">Entrar</a>
-        </p>
+        {footer || (
+          <p className="muted login-foot">
+            Já decidiu? <a href="#/assinar">Assinar agora</a> · Já usa? <a href="#/">Entrar</a>
+          </p>
+        )}
       </form>
     </main>
   );

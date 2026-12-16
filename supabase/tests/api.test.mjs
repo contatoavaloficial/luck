@@ -1,7 +1,7 @@
 // Testa as rotas /api (cadastro e webhook do Asaas) com o banco local (PGlite) e o Asaas simulado.
 // Não toca no Supabase nem no Asaas de verdade.   Uso: npm run test:db
 
-import { createLocalDb } from "./base-local.mjs";
+import { createLocalDb, runAs } from "./base-local.mjs";
 
 Object.assign(process.env, {
   EMAIL_DNS_CHECK: "off",
@@ -53,6 +53,7 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.includes("/auth/v1/otp")) return reply(200, {});
   if (url.endsWith("/auth/v1/user")) {
     const token = (options.headers.Authorization || "").replace("Bearer ", "");
+    if (token === "token-do-caio") return reply(200, { id: "77777777-7777-4777-8777-777777777777", email: "caio@estampa.com" });
     return token === "token-da-ana" ? reply(200, { id: "99999999-9999-4999-8999-999999999999", email: "ana@teste.com" }) : reply(401, {});
   }
   if (/\/v3\/subscriptions\/sub_9$/.test(url) && (options.method === "POST" || options.method === "DELETE")) {
@@ -202,7 +203,22 @@ const trialAgain = await call(teste, { body: { ...trialForm, email: "biasouza+1@
 check("teste repetido (mesmo Gmail) volta com mensagem clara", trialAgain.status === 409 && trialAgain.body.code === "trial_used" && /já usou o teste/.test(trialAgain.body.error), JSON.stringify(trialAgain));
 const trialPhone = await call(teste, { body: { ...trialForm, email: "outra@estamparia.com" } });
 check("mesmo WhatsApp antes da 1ª entrada corrige o e-mail e manda o código para o novo", trialPhone.status === 200 && trialPhone.body.emailChanged === true && trialPhone.body.eventId === null && otp().at(-1).body.email === "outra@estamparia.com", JSON.stringify(trialPhone.body));
-check("teste: robô (campo isca) não cria nada", (await call(teste, { body: { ...trialForm, email: "robo@x.com", whatsapp: "5511900000000", website: "x" } })).status === 200 && !(await db.query("select 1 from public.trial_claims where email = 'robo@x.com'")).rows.length);
+const otpIsca = otp().length;
+const isca = await call(teste, { body: { ...trialForm, email: "safari@x.com", whatsapp: "5511900000000", website: "https://minhagrafica.com" }, headers: { "x-real-ip": "9.9.9.9" } });
+check("campo isca preenchido (autopreenchimento do navegador) não deixa a pessoa presa: teste criado e código enviado", isca.status === 200 && isca.body.emailSent === true && Boolean(isca.body.eventId) && otp().length === otpIsca + 1 && (await db.query("select 1 from public.trial_claims where email = 'safari@x.com'")).rows.length === 1, JSON.stringify(isca.body));
+
+/* Entrou pelo "Entrar" (código confirmado) sem ter gráfica: o teste começa sem outro código */
+await db.query("insert into auth.users values ('77777777-7777-4777-8777-777777777777', 'caio@estampa.com', now())");
+const semLoja = await runAs(db, "77777777-7777-4777-8777-777777777777", "select public.join_shop() as r");
+check("conta confirmada sem gráfica cai em 'não liberada'", semLoja.rows[0].r === null);
+const caioForm = { shopName: "Estampa do Caio", ownerName: "Caio", email: "caio@estampa.com", whatsapp: "5585999990000", terms: true };
+const otpCaio = otp().length;
+const outroToken = await call(teste, { body: { ...caioForm, email: "intruso@x.com", whatsapp: "5585999990001" }, headers: { authorization: "Bearer token-do-caio" } });
+check("token de outra pessoa não pula o código", outroToken.status === 200 && outroToken.body.verified !== true && otp().length === otpCaio + 1, JSON.stringify(outroToken.body));
+const caio = await call(teste, { body: caioForm, headers: { authorization: "Bearer token-do-caio" } });
+check("logado sem gráfica: teste começa sem mandar outro código", caio.status === 200 && caio.body.verified === true && otp().length === otpCaio + 1, JSON.stringify(caio.body));
+const caioLoja = (await runAs(db, "77777777-7777-4777-8777-777777777777", "select public.join_shop() as r")).rows[0].r;
+check("e já entra na gráfica em teste, com 3 dias", caioLoja?.name === "Estampa do Caio" && caioLoja?.role === "owner" && caioLoja?.billing?.status === "trialing", JSON.stringify(caioLoja));
 
 process.env.CRON_SECRET = "segredo-cron";
 check("rotina diária sem o segredo é recusada", (await call(cobranca, { method: "GET" })).status === 401);

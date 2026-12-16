@@ -8,6 +8,7 @@ import {
   login,
   logout,
   sendLoginCode,
+  sessionEmail,
   takeLinkNotice,
   verifyLoginCode,
 } from "./auth.js";
@@ -15,6 +16,7 @@ import Account, { BillingBanner, BillingBlocked, TrialBanner } from "./Account.j
 import PageScroll from "./PageScroll.jsx";
 import "./CSS/auth-glass.css";
 import LoginExperience from "./showcase/LoginExperience.jsx";
+import { TrialPage } from "./Trial.jsx";
 
 function ErrorNotice({ text }) {
   if (!text) return null;
@@ -336,23 +338,29 @@ export default function LoginGate({ children }) {
     );
   }
   if (state.status === "blocked") {
+    // Entrou com o código mas o e-mail ainda não tem gráfica (muito comum vindo de anúncio: a pessoa
+    // usou "Entrar" achando que era o cadastro). Em vez de um beco sem saída, o teste começa aqui mesmo.
     return (
-      <Message
-        icon="fa-user-lock"
-        title="Conta ainda não liberada"
-        text="Este e-mail ainda não tem uma gráfica na Aval. Se você acabou de assinar, aguarde a confirmação do pagamento (Pix e cartão confirmam em minutos). Se é da equipe, peça para a dona da gráfica convidar este e-mail."
-      >
-        <a className="btn btn-primary btn-block" href="#/teste">
-          Testar 3 dias grátis
-        </a>
-        <a className="btn btn-block" href="#/assinar">
-          Ver os planos
-        </a>
-        <button type="button" className="btn btn-block" onClick={refreshShop}>
-          Já paguei, conferir de novo
-        </button>
-        {leaveButton}
-      </Message>
+      <TrialPage
+        signedInEmail={sessionEmail()}
+        onReady={refreshShop}
+        footer={
+          <div className="login-links">
+            <p className="muted small">
+              Já pagou ou é da equipe de uma gráfica? A dona convida este e-mail em Configurações.
+            </p>
+            <a className="link-button" href="#/assinar">
+              Ver os planos
+            </a>
+            <button type="button" className="link-button" onClick={refreshShop}>
+              Já paguei, conferir de novo
+            </button>
+            <button type="button" className="link-button" onClick={leave}>
+              Sair
+            </button>
+          </div>
+        }
+      />
     );
   }
   if (state.status === "failed") {

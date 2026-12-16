@@ -294,7 +294,7 @@ export function SignupPage() {
           <input id="su-doc" type="text" inputMode="numeric" value={form.document} onChange={(e) => setForm((c) => ({ ...c, document: formatDocument(e.target.value) }))} />
         </div>
         {/* campo isca para robôs (fica escondido) */}
-        <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hp-field" value={form.website} onChange={set("website")} aria-hidden="true" />
+        <input type="text" name="hp_campo" tabIndex={-1} autoComplete="off" readOnly className="hp-field" value={form.website} onChange={set("website")} aria-hidden="true" />
 
         <label className="check-row">
           <input type="checkbox" checked={form.terms} onChange={set("terms")} />

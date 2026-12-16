@@ -32,7 +32,8 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { error: "Pedido inválido." });
   }
   // Campo invisível: robôs preenchem, pessoas não.
-  if (body.website) return sendJson(res, 200, { ok: true });
+  // Campo isca: só registra (preenchimento automático do navegador pode preenchê-lo; veja api/teste.js).
+  if (body.website) console.warn("assinar: campo isca preenchido", String(body.website).slice(0, 60));
   if (body.terms !== true) {
     return sendJson(res, 400, { error: "Para assinar, aceite os termos de uso." });
   }

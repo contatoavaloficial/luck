@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sendMetaEvents } from "./_meta.js";
-import { clientIp, emailDomainOk, missingConfig, readBody, rpc, sendAccessEmail, sendJson } from "./_lib.js";
+import { clientIp, emailDomainOk, missingConfig, readBody, rpc, sendAccessEmail, sendJson, userFromRequest } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos testes a partir desta conexão hoje. Tente amanhã ou fale com a gente pelo WhatsApp."],
@@ -29,7 +29,11 @@ export default async function handler(req, res) {
   } catch {
     return sendJson(res, 400, { error: "Pedido inválido." });
   }
-  if (body.website) return sendJson(res, 200, { ok: true }); // campo isca: robô
+  // Campo isca (anti-robô): antes devolvia um "ok" falso e não criava nada. Navegadores com
+  // preenchimento automático (ex.: Safari/Instagram) podem preencher o campo e a pessoa ficava
+  // esperando um código que nunca saía. Agora só registra no log; e-mail confirmado e o limite
+  // por IP já seguram robôs, e testes nunca usados somem em 24 h (purge_unverified_trials).
+  if (body.website) console.warn("teste: campo isca preenchido", String(body.website).slice(0, 60));
   if (body.terms !== true) return sendJson(res, 400, { error: "Para começar, aceite os termos de uso." });
 
   const text = (value, max) => String(value || "").trim().slice(0, max);
@@ -63,6 +67,13 @@ export default async function handler(req, res) {
     ],
     req,
   );
+  // Quem já entrou com o código (e-mail confirmado) e caiu em "conta ainda não liberada" não precisa
+  // de outro código: o teste fica ligado a esta conta na próxima leitura da gráfica (join_shop).
+  const user = await userFromRequest(req).catch(() => null);
+  if (user && user.email.toLowerCase() === email) {
+    await conversion;
+    return sendJson(res, 200, { ok: true, emailSent: false, verified: true, eventId, emailChanged });
+  }
   try {
     await sendAccessEmail(email);
   } catch (error) {
