@@ -8,3 +8,6 @@ export const AREAS = [
   { id: "production", label: "Produção", icon: "fa-industry", hash: "#/producao" },
   { id: "settings", label: "Configurações", short: "Ajustes", icon: "fa-gear", hash: "#/configuracoes" },
 ];
+
+// AI Design Studio (src/studio/): entra logo depois do Editor 3D, só para gráficas liberadas.
+export const STUDIO = { id: "studio", label: "AI Design Studio", short: "Studio", icon: "fa-wand-magic-sparkles", hash: "#/studio" };

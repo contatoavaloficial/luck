@@ -3,13 +3,19 @@ import NotificationBell from "./notifications/NotificationBell.jsx";
 import { openHelp, useGuide } from "./onboarding/onboarding.js";
 import { useIsAdmin } from "./crm/crmData.js";
 import BrandMark from "./Brand.jsx";
-import { AREAS } from "./areas.js";
+import { AREAS, STUDIO } from "./areas.js";
 import { useShop } from "./shop.js";
+import { useStudioAllowed } from "./studio/api.js";
 
 /** Áreas que esta gráfica vê (uma área pode ter `visible(shop)` para aparecer só para algumas). */
 function useAreas() {
   const shop = useShop()?.shop;
-  return AREAS.filter((area) => !area.visible || area.visible(shop));
+  // AI Design Studio: só aparece para gráficas liberadas (o servidor decide; antes do lançamento, beta).
+  const studio = useStudioAllowed();
+  const areas = AREAS.filter((area) => !area.visible || area.visible(shop));
+  if (!studio) return areas;
+  const at = areas.findIndex((area) => area.id === "editor") + 1;
+  return [...areas.slice(0, at), STUDIO, ...areas.slice(at)];
 }
 
 /**

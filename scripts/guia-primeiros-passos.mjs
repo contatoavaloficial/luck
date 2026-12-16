@@ -36,7 +36,7 @@ Object.assign(process.env, {
 });
 const teste = (await import("../api/teste.js")).default;
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".glb": "model/gltf-binary", ".woff2": "font/woff2", ".json": "application/json", ".hdr": "application/octet-stream", ".ktx2": "application/octet-stream", ".wasm": "application/wasm" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".glb": "model/gltf-binary", ".woff2": "font/woff2", ".json": "application/json", ".hdr": "application/octet-stream", ".ktx2": "application/octet-stream", ".wasm": "application/wasm", ".mp4": "video/mp4" };
 let ip = 0;
 const site = createServer(async (req, res) => {
   const url = new URL(req.url, SITE);
@@ -178,7 +178,24 @@ try {
     const count = await page.locator(".help-start-count").innerText();
     ok("celular: lista de primeiros passos marca modelo e cores (2/5)", count.replace(/\s/g, "") === "2/5");
     await snap(page, "celular-central-de-ajuda");
-    await page.locator(".help-guide-head").nth(1).click();
+    // Perguntas frequentes: a 1ª (o cliente altera a arte?) abre com vídeo em pé que toca
+    const faq = page.locator("section[aria-labelledby='help-faq-title'] .help-guide-head");
+    ok("celular: ajuda tem as perguntas frequentes", (await faq.count()) >= 5);
+    await faq.first().click();
+    await page.waitForTimeout(300);
+    const faqVideo = page.locator(".help-faq.is-open video");
+    ok("celular: pergunta do cliente alterar a arte abre com vídeo em pé", (await faqVideo.count()) === 1 && (await faqVideo.getAttribute("class")).includes("is-tall"));
+    const playable = await faqVideo.evaluate((v) => new Promise((done) => {
+      if (v.readyState >= 1) return done(v.videoHeight > v.videoWidth);
+      v.addEventListener("loadedmetadata", () => done(v.videoHeight > v.videoWidth), { once: true });
+      v.addEventListener("error", () => done(false), { once: true });
+      setTimeout(() => done(false), 8000);
+    }));
+    ok("celular: vídeo da pergunta carrega do próprio site", playable);
+    await page.locator(".help-faq.is-open").scrollIntoViewIfNeeded();
+    await snap(page, "celular-pergunta-frequente");
+    await faq.first().click();
+    await page.locator("section[aria-labelledby='help-guides-title'] .help-guide-head").nth(1).click();
     await page.waitForTimeout(300);
     ok("celular: tutorial da ferramenta abre com o passo a passo", (await page.locator(".help-guide-body li").count()) >= 3);
     await page.locator(".help-guide.is-open").scrollIntoViewIfNeeded();

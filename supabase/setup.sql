@@ -3973,6 +3973,1094 @@ revoke execute on function public.set_production(uuid, text, date, text, text) f
 grant execute on function public.set_production(uuid, text, date, text, text) to authenticated;
 
 -- ============================================================================
+-- 14. AI DESIGN STUDIO (reconstrução de artes em camadas, créditos por gráfica)
+-- ============================================================================
+--
+-- Como funciona:
+--   * A gráfica envia uma imagem (bucket privado "studio", pasta <gráfica>/<tarefa>/). O servidor
+--     (api/studio.js) chama studio_start_job, que confere acesso e RESERVA 1 crédito, e então manda a
+--     imagem para a IA (Gemini). Deu certo: studio_finish_job confirma o crédito. Falhou: devolve.
+--   * Os créditos são da GRÁFICA (todos da equipe usam o mesmo saldo) e ficam em "lotes":
+--       trial   5 créditos, 3 dias, uma vez por gráfica, começa na 1ª ativação do Studio;
+--       monthly 15 por ciclo de cobrança dos planos pagos; vencem no fim do ciclo;
+--       topup   recargas pagas (R$ 30 = 5, R$ 60 = 10), saldo separado, validade de 12 meses;
+--       promo   créditos dados pelos sócios (com justificativa).
+--     O gasto sai sempre do lote que vence primeiro. Nenhum lote fica negativo.
+--   * Toda movimentação vai para studio_credit_moves, que nunca é alterada nem apagada.
+--   * Os números (créditos, preços, limites, orçamento) ficam em studio_config e só os sócios
+--     mudam (studio_admin_config), sempre com registro em studio_audit.
+--   * Enquanto o Studio não estiver pronto para todos, só vê quem está liberado:
+--     studio_config.open_to_all = false e a gráfica em studio_beta (ou com um sócio na equipe).
+
+create table if not exists public.studio_config (
+  id integer primary key default 1 check (id = 1),
+  open_to_all boolean not null default false,
+  trial_days integer not null default 3 check (trial_days between 0 and 60),
+  trial_credits integer not null default 5 check (trial_credits between 0 and 100),
+  monthly_credits integer not null default 15 check (monthly_credits between 0 and 1000),
+  monthly_excluded_plans text[] not null default array['gratis', 'cortesia'],
+  topup_months integer not null default 12 check (topup_months between 1 and 60),
+  packs jsonb not null default '[{"id":"basico","name":"Pacote básico","credits":5,"price":30},{"id":"duplo","name":"Pacote duplo","credits":10,"price":60}]'::jsonb
+    check (jsonb_typeof(packs) = 'array'),
+  max_running_per_shop integer not null default 2 check (max_running_per_shop between 1 and 20),
+  max_jobs_per_shop_day integer not null default 30 check (max_jobs_per_shop_day between 1 and 1000),
+  daily_budget_usd numeric(10, 2) not null default 10 check (daily_budget_usd >= 0),
+  est_cost_usd numeric(10, 4) not null default 0.12 check (est_cost_usd >= 0),
+  high_cost_usd numeric(10, 4) not null default 0.40 check (high_cost_usd >= 0),
+  max_attempts integer not null default 3 check (max_attempts between 1 and 5),
+  updated_at timestamptz not null default now()
+);
+insert into public.studio_config (id) values (1) on conflict (id) do nothing;
+
+-- Gráficas liberadas antes do lançamento.
+create table if not exists public.studio_beta (
+  shop_id uuid primary key references public.shops (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+-- Situação do Studio em cada gráfica (o teste nunca reinicia: a linha não é apagada pela equipe).
+create table if not exists public.studio_accounts (
+  shop_id uuid primary key references public.shops (id) on delete cascade,
+  trial_started_at timestamptz,
+  trial_ends_at timestamptz,
+  suspended_at timestamptz,
+  suspended_reason text,
+  created_at timestamptz not null default now()
+);
+
+-- Lotes de crédito. remaining nunca fica negativo; source_ref impede lote duplicado
+-- (ex.: o mesmo pagamento avisado duas vezes, o mesmo ciclo mensal).
+create table if not exists public.studio_credit_lots (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  kind text not null check (kind in ('trial', 'monthly', 'topup', 'promo')),
+  amount integer not null check (amount > 0),
+  remaining integer not null check (remaining >= 0),
+  expires_at timestamptz,
+  source_ref text not null,
+  note text,
+  created_at timestamptz not null default now(),
+  unique (shop_id, source_ref),
+  check (remaining <= amount)
+);
+create index if not exists studio_lots_shop on public.studio_credit_lots (shop_id, expires_at);
+
+-- Reconstruções (fila). Uma tarefa = uma reconstrução completa = 1 crédito.
+create table if not exists public.studio_jobs (
+  id uuid primary key,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  user_id uuid references auth.users (id) on delete set null,
+  mode text not null default 'art' check (mode in ('art', 'photo')),
+  status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed')),
+  stage text not null default 'recebendo',
+  name text not null default 'Arte' check (char_length(name) <= 80),
+  input_path text not null check (input_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[a-z0-9._-]{1,60}$'),
+  input_mime text not null check (input_mime in ('image/png', 'image/jpeg', 'image/webp')),
+  input_w integer not null check (input_w between 64 and 8192),
+  input_h integer not null check (input_h between 64 and 8192),
+  input_bytes integer not null check (input_bytes between 1 and 20971520),
+  attempts integer not null default 0,
+  lease_until timestamptz,
+  provider text,
+  model text,
+  svg_path text,
+  preview_path text,
+  warnings jsonb not null default '[]'::jsonb,
+  confidence text check (confidence is null or confidence in ('alta', 'media', 'baixa')),
+  document jsonb,
+  document_rev integer not null default 0,
+  error text,
+  lot_id uuid references public.studio_credit_lots (id) on delete set null,
+  credit_state text not null default 'reserved' check (credit_state in ('reserved', 'charged', 'refunded')),
+  cost_usd numeric(10, 4) not null default 0,
+  usage jsonb not null default '{}'::jsonb,
+  duration_ms integer,
+  created_at timestamptz not null default now(),
+  started_at timestamptz,
+  finished_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+create index if not exists studio_jobs_shop on public.studio_jobs (shop_id, created_at desc);
+create index if not exists studio_jobs_open on public.studio_jobs (status) where status in ('queued', 'running');
+
+-- Histórico imutável de créditos.
+create table if not exists public.studio_credit_moves (
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  lot_id uuid references public.studio_credit_lots (id) on delete set null,
+  job_id uuid references public.studio_jobs (id) on delete set null,
+  kind text not null check (kind in ('grant', 'reserve', 'charge', 'refund', 'adjust')),
+  amount integer not null,
+  user_id uuid,
+  actor text,
+  reason text,
+  created_at timestamptz not null default now()
+);
+create index if not exists studio_moves_shop on public.studio_credit_moves (shop_id, created_at desc);
+
+-- Recargas compradas (Asaas). asaas_payment é único: o mesmo pagamento nunca vira crédito duas vezes.
+create table if not exists public.studio_topups (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  user_id uuid references auth.users (id) on delete set null,
+  pack text not null,
+  credits integer not null check (credits > 0),
+  price numeric(10, 2) not null check (price > 0),
+  status text not null default 'pending' check (status in ('pending', 'paid', 'canceled')),
+  asaas_customer text,
+  asaas_payment text unique,
+  invoice_url text,
+  lot_id uuid references public.studio_credit_lots (id) on delete set null,
+  created_at timestamptz not null default now(),
+  paid_at timestamptz
+);
+create index if not exists studio_topups_shop on public.studio_topups (shop_id, created_at desc);
+
+-- Registro das ações dos sócios (corrigir saldo, suspender, mudar preços e limites).
+create table if not exists public.studio_audit (
+  id bigint generated always as identity primary key,
+  admin_email text not null,
+  action text not null,
+  shop_id uuid,
+  detail jsonb not null default '{}'::jsonb,
+  reason text,
+  created_at timestamptz not null default now()
+);
+
+-- Histórico de créditos e auditoria não mudam nunca.
+create or replace function public._studio_append_only()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  raise exception 'append_only';
+end
+$$;
+drop trigger if exists studio_moves_append_only on public.studio_credit_moves;
+create trigger studio_moves_append_only before update or delete on public.studio_credit_moves
+for each row execute function public._studio_append_only();
+drop trigger if exists studio_audit_append_only on public.studio_audit;
+create trigger studio_audit_append_only before update or delete on public.studio_audit
+for each row execute function public._studio_append_only();
+
+alter table public.studio_config enable row level security;
+alter table public.studio_beta enable row level security;
+alter table public.studio_accounts enable row level security;
+alter table public.studio_credit_lots enable row level security;
+alter table public.studio_jobs enable row level security;
+alter table public.studio_credit_moves enable row level security;
+alter table public.studio_topups enable row level security;
+alter table public.studio_audit enable row level security;
+revoke all on public.studio_config, public.studio_beta, public.studio_accounts, public.studio_credit_lots,
+  public.studio_jobs, public.studio_credit_moves, public.studio_topups, public.studio_audit
+  from anon, authenticated;
+
+-- ---------- Funções internas ----------
+
+-- O Studio está liberado para esta gráfica?
+create or replace function public._studio_allowed(p_shop uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce((select open_to_all from public.studio_config where id = 1), false)
+    or exists (select 1 from public.studio_beta where shop_id = p_shop)
+    or exists (
+      select 1 from public.shop_members m
+      join public._crm_admin_users() a(id) on a.id = m.user_id
+      where m.shop_id = p_shop
+    )
+$$;
+
+-- Garante a franquia do ciclo atual (planos pagos). Idempotente: um lote por ciclo.
+-- O ciclo é mensal mesmo no plano anual (fatias de 1 mês até o fim do período pago).
+create or replace function public._studio_refresh(p_shop uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop public.shops;
+  v_cfg public.studio_config;
+  v_end timestamptz;
+begin
+  select * into v_cfg from public.studio_config where id = 1;
+  select * into v_shop from public.shops where id = p_shop;
+  if v_shop.id is null or v_cfg.monthly_credits <= 0 then
+    return;
+  end if;
+  if v_shop.status not in ('active', 'past_due') or v_shop.plan = any (v_cfg.monthly_excluded_plans)
+     or v_shop.current_period_end is null or v_shop.current_period_end <= now()
+     or public._shop_access_level(p_shop) <> 'full' then
+    return;
+  end if;
+  v_end := v_shop.current_period_end;
+  while v_end - interval '1 month' > now() loop
+    v_end := v_end - interval '1 month';
+  end loop;
+  insert into public.studio_credit_lots (shop_id, kind, amount, remaining, expires_at, source_ref, note)
+  values (p_shop, 'monthly', v_cfg.monthly_credits, v_cfg.monthly_credits, v_end,
+          'monthly:' || to_char(v_end at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI'), 'Franquia do ciclo')
+  on conflict (shop_id, source_ref) do nothing;
+  if found then
+    insert into public.studio_credit_moves (shop_id, lot_id, kind, amount, actor, reason)
+    select p_shop, l.id, 'grant', l.amount, 'sistema', 'Franquia mensal'
+    from public.studio_credit_lots l
+    where l.shop_id = p_shop and l.source_ref = 'monthly:' || to_char(v_end at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI');
+  end if;
+end
+$$;
+
+-- Saldo por tipo (só lotes válidos).
+create or replace function public._studio_balance(p_shop uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'total', coalesce(sum(remaining), 0),
+    'trial', coalesce(sum(remaining) filter (where kind = 'trial'), 0),
+    'monthly', coalesce(sum(remaining) filter (where kind = 'monthly'), 0),
+    'topup', coalesce(sum(remaining) filter (where kind = 'topup'), 0),
+    'promo', coalesce(sum(remaining) filter (where kind = 'promo'), 0),
+    'monthly_expires_at', min(expires_at) filter (where kind = 'monthly' and remaining > 0),
+    'trial_expires_at', min(expires_at) filter (where kind = 'trial'),
+    'topup_next_expiry', min(expires_at) filter (where kind = 'topup' and remaining > 0)
+  )
+  from public.studio_credit_lots
+  where shop_id = p_shop and remaining > 0 and (expires_at is null or expires_at > now())
+$$;
+
+-- Gráfica do usuário (chamado pelo servidor com o id do usuário já conferido no Auth).
+create or replace function public._studio_member(p_user uuid)
+returns public.shop_members
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select * from public.shop_members where user_id = p_user
+$$;
+
+-- Devolve o crédito reservado de uma tarefa (uma vez só).
+create or replace function public._studio_refund(p_job uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_job public.studio_jobs;
+begin
+  select * into v_job from public.studio_jobs where id = p_job for update;
+  if v_job.id is null or v_job.credit_state <> 'reserved' then
+    return;
+  end if;
+  if v_job.lot_id is not null then
+    update public.studio_credit_lots set remaining = least(amount, remaining + 1) where id = v_job.lot_id;
+  end if;
+  update public.studio_jobs set credit_state = 'refunded', updated_at = now() where id = p_job;
+  insert into public.studio_credit_moves (shop_id, lot_id, job_id, kind, amount, user_id, actor, reason)
+  values (v_job.shop_id, v_job.lot_id, p_job, 'refund', 1, v_job.user_id, 'sistema', p_reason);
+end
+$$;
+
+-- Resumo de uma tarefa para a tela (sem caminhos internos de outras gráficas, só os desta).
+create or replace function public._studio_job_json(j public.studio_jobs, p_full boolean)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', j.id, 'name', j.name, 'mode', j.mode, 'status', j.status, 'stage', j.stage,
+    'input_path', j.input_path, 'input_w', j.input_w, 'input_h', j.input_h,
+    'svg_path', j.svg_path, 'preview_path', j.preview_path, 'warnings', j.warnings,
+    'confidence', j.confidence, 'error', j.error, 'credit_state', j.credit_state,
+    'attempts', j.attempts, 'lease_until', j.lease_until, 'document_rev', j.document_rev,
+    'has_document', j.document is not null,
+    'created_at', j.created_at, 'started_at', j.started_at, 'finished_at', j.finished_at,
+    'by', (select u.email from auth.users u where u.id = j.user_id)
+  ) || case when p_full then jsonb_build_object('document', j.document) else '{}'::jsonb end
+$$;
+
+-- ---------- Funções da gráfica (site, com login) ----------
+
+-- O site pergunta se mostra o botão do Studio (sim/não para a própria gráfica).
+create or replace function public.studio_allowed()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select public.my_shop() is not null and public._studio_allowed(public.my_shop())
+$$;
+
+-- Tela inicial do Studio: liberado?, saldo, teste, recargas, últimas reconstruções.
+create or replace function public.studio_overview()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_cfg public.studio_config;
+  v_acc public.studio_accounts;
+  v_allowed boolean := public._studio_allowed(v_shop);
+begin
+  if not v_allowed then
+    return jsonb_build_object('allowed', false);
+  end if;
+  perform public._studio_refresh(v_shop);
+  select * into v_cfg from public.studio_config where id = 1;
+  select * into v_acc from public.studio_accounts where shop_id = v_shop;
+  return jsonb_build_object(
+    'allowed', true,
+    'role', public.my_role(),
+    'balance', public._studio_balance(v_shop),
+    'suspended', v_acc.suspended_at is not null,
+    'trial', jsonb_build_object(
+      'available', v_acc.trial_started_at is null and v_cfg.trial_credits > 0,
+      'started_at', v_acc.trial_started_at, 'ends_at', v_acc.trial_ends_at,
+      'active', v_acc.trial_ends_at > now() and exists (
+        select 1 from public.studio_credit_lots where shop_id = v_shop and kind = 'trial' and remaining > 0),
+      'days', v_cfg.trial_days, 'credits', v_cfg.trial_credits),
+    'monthly', jsonb_build_object(
+      'credits', v_cfg.monthly_credits,
+      'eligible', (select s.plan <> all (v_cfg.monthly_excluded_plans) and s.status in ('active', 'past_due')
+                   from public.shops s where s.id = v_shop),
+      'renews_at', (select max(expires_at) from public.studio_credit_lots
+                    where shop_id = v_shop and kind = 'monthly' and expires_at > now())),
+    'packs', v_cfg.packs,
+    'topup_months', v_cfg.topup_months,
+    'running', (select count(*) from public.studio_jobs where shop_id = v_shop and status in ('queued', 'running')),
+    'jobs', coalesce((
+      select jsonb_agg(public._studio_job_json(j, false) order by j.created_at desc)
+      from (select * from public.studio_jobs where shop_id = v_shop order by created_at desc limit 30) j
+    ), '[]'::jsonb)
+  );
+end
+$$;
+
+-- Ativa o teste do Studio (uma vez por gráfica, para sempre).
+create or replace function public.studio_start_trial()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_cfg public.studio_config;
+  v_acc public.studio_accounts;
+  v_lot uuid;
+begin
+  if not public._studio_allowed(v_shop) then
+    raise exception 'studio_unavailable';
+  end if;
+  select * into v_cfg from public.studio_config where id = 1;
+  insert into public.studio_accounts (shop_id) values (v_shop) on conflict (shop_id) do nothing;
+  select * into v_acc from public.studio_accounts where shop_id = v_shop for update;
+  if v_acc.trial_started_at is not null then
+    raise exception 'trial_used';
+  end if;
+  if v_cfg.trial_credits <= 0 then
+    raise exception 'trial_unavailable';
+  end if;
+  update public.studio_accounts
+  set trial_started_at = now(), trial_ends_at = now() + make_interval(days => v_cfg.trial_days)
+  where shop_id = v_shop;
+  insert into public.studio_credit_lots (shop_id, kind, amount, remaining, expires_at, source_ref, note)
+  values (v_shop, 'trial', v_cfg.trial_credits, v_cfg.trial_credits, now() + make_interval(days => v_cfg.trial_days),
+          'trial', 'Teste grátis do Studio')
+  returning id into v_lot;
+  insert into public.studio_credit_moves (shop_id, lot_id, kind, amount, user_id, actor, reason)
+  values (v_shop, v_lot, 'grant', v_cfg.trial_credits, auth.uid(), 'sistema', 'Teste grátis');
+  return public.studio_overview();
+end
+$$;
+
+-- Uma reconstrução, com o documento de camadas.
+create or replace function public.studio_job(p_job uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_job public.studio_jobs;
+begin
+  select * into v_job from public.studio_jobs where id = p_job and shop_id = v_shop;
+  if v_job.id is null then
+    raise exception 'not_found';
+  end if;
+  return public._studio_job_json(v_job, true);
+end
+$$;
+
+-- Salva as camadas editadas. p_rev = revisão que a tela abriu (evita sobrescrever outra aba).
+create or replace function public.studio_save_document(p_job uuid, p_document jsonb, p_rev integer)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_job public.studio_jobs;
+begin
+  if p_document is null or jsonb_typeof(p_document) <> 'object' or jsonb_typeof(p_document -> 'layers') <> 'array' then
+    raise exception 'invalid_document';
+  end if;
+  if octet_length(p_document::text) > 4000000 or jsonb_array_length(p_document -> 'layers') > 400 then
+    raise exception 'document_too_large';
+  end if;
+  select * into v_job from public.studio_jobs where id = p_job and shop_id = v_shop for update;
+  if v_job.id is null then
+    raise exception 'not_found';
+  end if;
+  if v_job.status <> 'done' then
+    raise exception 'not_ready';
+  end if;
+  if coalesce(p_rev, -1) <> v_job.document_rev then
+    raise exception 'stale_document';
+  end if;
+  update public.studio_jobs
+  set document = p_document, document_rev = document_rev + 1, updated_at = now()
+  where id = p_job;
+  return v_job.document_rev + 1;
+end
+$$;
+
+-- Consumo e compras (para a dona): créditos por pessoa, movimentações e recargas.
+create or replace function public.studio_usage()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'not_owner';
+  end if;
+  return jsonb_build_object(
+    'by_user', coalesce((
+      select jsonb_agg(jsonb_build_object('email', coalesce(u.email, 'conta removida'), 'used', x.used, 'last', x.last))
+      from (select user_id, count(*) filter (where credit_state = 'charged') as used, max(created_at) as last
+            from public.studio_jobs where shop_id = v_shop group by user_id) x
+      left join auth.users u on u.id = x.user_id
+    ), '[]'::jsonb),
+    'moves', coalesce((
+      select jsonb_agg(jsonb_build_object('at', m.created_at, 'kind', m.kind, 'amount', m.amount, 'reason', m.reason,
+               'lot', l.kind, 'job', m.job_id) order by m.id desc)
+      from (select * from public.studio_credit_moves where shop_id = v_shop order by id desc limit 100) m
+      left join public.studio_credit_lots l on l.id = m.lot_id
+    ), '[]'::jsonb),
+    'topups', coalesce((
+      select jsonb_agg(jsonb_build_object('id', t.id, 'pack', t.pack, 'credits', t.credits, 'price', t.price,
+               'status', t.status, 'invoice_url', t.invoice_url, 'created_at', t.created_at, 'paid_at', t.paid_at)
+             order by t.created_at desc)
+      from public.studio_topups t where t.shop_id = v_shop
+    ), '[]'::jsonb),
+    'lots', coalesce((
+      select jsonb_agg(jsonb_build_object('kind', kind, 'amount', amount, 'remaining', remaining,
+               'expires_at', expires_at, 'created_at', created_at) order by created_at desc)
+      from public.studio_credit_lots where shop_id = v_shop
+    ), '[]'::jsonb)
+  );
+end
+$$;
+
+-- ---------- Funções do servidor (api/studio.js, chave service_role) ----------
+
+-- Cria a tarefa e reserva 1 crédito. Repetir com o mesmo p_job devolve a mesma tarefa.
+create or replace function public.studio_start_job(
+  p_user uuid, p_job uuid, p_mode text, p_name text, p_input text, p_mime text,
+  p_w integer, p_h integer, p_bytes integer
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member public.shop_members := public._studio_member(p_user);
+  v_shop uuid := v_member.shop_id;
+  v_cfg public.studio_config;
+  v_acc public.studio_accounts;
+  v_job public.studio_jobs;
+  v_lot public.studio_credit_lots;
+  v_spent numeric;
+begin
+  if v_shop is null then
+    raise exception 'no_shop';
+  end if;
+  select * into v_job from public.studio_jobs where id = p_job;
+  if v_job.id is not null then
+    if v_job.shop_id <> v_shop then
+      raise exception 'not_found';
+    end if;
+    return public._studio_job_json(v_job, false);
+  end if;
+  if public._shop_access_level(v_shop) <> 'full' then
+    raise exception 'read_only';
+  end if;
+  if not public._studio_allowed(v_shop) then
+    raise exception 'studio_unavailable';
+  end if;
+  if split_part(coalesce(p_input, ''), '/', 1) <> v_shop::text or split_part(p_input, '/', 2) <> p_job::text then
+    raise exception 'invalid_input';
+  end if;
+  select * into v_cfg from public.studio_config where id = 1;
+  -- Trava a gráfica: duas reconstruções ao mesmo tempo não gastam o mesmo crédito.
+  insert into public.studio_accounts (shop_id) values (v_shop) on conflict (shop_id) do nothing;
+  select * into v_acc from public.studio_accounts where shop_id = v_shop for update;
+  if v_acc.suspended_at is not null then
+    raise exception 'studio_suspended';
+  end if;
+  if (select count(*) from public.studio_jobs where shop_id = v_shop and status in ('queued', 'running')) >= v_cfg.max_running_per_shop then
+    raise exception 'too_many_running';
+  end if;
+  if (select count(*) from public.studio_jobs where shop_id = v_shop and created_at > now() - interval '1 day') >= v_cfg.max_jobs_per_shop_day then
+    raise exception 'daily_limit';
+  end if;
+  select coalesce(sum(case when status in ('queued', 'running') then v_cfg.est_cost_usd else cost_usd end), 0) into v_spent
+  from public.studio_jobs where created_at > now() - interval '1 day';
+  if v_spent + v_cfg.est_cost_usd > v_cfg.daily_budget_usd then
+    raise exception 'budget_exceeded';
+  end if;
+  perform public._studio_refresh(v_shop);
+  select * into v_lot from public.studio_credit_lots
+  where shop_id = v_shop and remaining > 0 and (expires_at is null or expires_at > now())
+  order by expires_at nulls last, created_at
+  limit 1
+  for update;
+  if v_lot.id is null then
+    raise exception 'no_credits';
+  end if;
+  update public.studio_credit_lots set remaining = remaining - 1 where id = v_lot.id;
+  insert into public.studio_jobs (id, shop_id, user_id, mode, name, input_path, input_mime, input_w, input_h, input_bytes, lot_id)
+  values (p_job, v_shop, p_user, case when p_mode = 'photo' then 'photo' else 'art' end,
+          coalesce(nullif(left(btrim(coalesce(p_name, '')), 80), ''), 'Arte'),
+          p_input, p_mime, p_w, p_h, p_bytes, v_lot.id)
+  returning * into v_job;
+  insert into public.studio_credit_moves (shop_id, lot_id, job_id, kind, amount, user_id, actor, reason)
+  values (v_shop, v_lot.id, p_job, 'reserve', -1, p_user, 'sistema', 'Reconstrução iniciada');
+  return public._studio_job_json(v_job, false);
+end
+$$;
+
+-- Pega a tarefa para processar (com prazo). Devolve null se outra execução está com ela,
+-- se já terminou ou se as tentativas acabaram (aí devolve o crédito).
+create or replace function public.studio_claim_job(p_job uuid, p_user uuid, p_seconds integer default 300)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_job public.studio_jobs;
+  v_max integer := (select max_attempts from public.studio_config where id = 1);
+begin
+  select * into v_job from public.studio_jobs where id = p_job for update;
+  if v_job.id is null or (p_user is not null and v_job.shop_id <> (public._studio_member(p_user)).shop_id) then
+    raise exception 'not_found';
+  end if;
+  if v_job.status not in ('queued', 'running') or (v_job.status = 'running' and v_job.lease_until > now()) then
+    return null;
+  end if;
+  if v_job.attempts >= v_max then
+    update public.studio_jobs
+    set status = 'failed', stage = 'falhou', error = coalesce(error, 'A reconstrução não terminou depois de várias tentativas.'),
+        finished_at = now(), updated_at = now(), lease_until = null
+    where id = p_job;
+    perform public._studio_refund(p_job, 'Falhou depois de várias tentativas');
+    return null;
+  end if;
+  update public.studio_jobs
+  set status = 'running', attempts = attempts + 1, lease_until = now() + make_interval(secs => greatest(30, p_seconds)),
+      started_at = coalesce(started_at, now()), stage = 'recebendo', error = null, updated_at = now()
+  where id = p_job
+  returning * into v_job;
+  return to_jsonb(v_job) - 'document';
+end
+$$;
+
+-- Etapa real do processamento (a tela mostra).
+create or replace function public.studio_job_stage(p_job uuid, p_stage text)
+returns void
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  update public.studio_jobs set stage = left(p_stage, 40), updated_at = now()
+  where id = p_job and status = 'running'
+$$;
+
+-- Fim de uma tentativa. Deu certo: confirma o crédito. Erro definitivo (ou tentativas esgotadas):
+-- devolve o crédito. Erro passageiro: volta para a fila (sem cobrar de novo).
+create or replace function public.studio_finish_job(p_job uuid, p_ok boolean, p_result jsonb, p_error text, p_retry boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_job public.studio_jobs;
+  v_max integer := (select max_attempts from public.studio_config where id = 1);
+  v_res jsonb := coalesce(p_result, '{}'::jsonb);
+begin
+  select * into v_job from public.studio_jobs where id = p_job for update;
+  if v_job.id is null then
+    raise exception 'not_found';
+  end if;
+  if v_job.status in ('done', 'failed') then
+    return public._studio_job_json(v_job, false);
+  end if;
+  update public.studio_jobs
+  set cost_usd = cost_usd + coalesce((v_res ->> 'cost_usd')::numeric, 0),
+      usage = usage || coalesce(v_res -> 'usage', '{}'::jsonb),
+      provider = coalesce(v_res ->> 'provider', provider),
+      model = coalesce(v_res ->> 'model', model),
+      duration_ms = coalesce(duration_ms, 0) + coalesce((v_res ->> 'duration_ms')::integer, 0),
+      updated_at = now()
+  where id = p_job;
+  if p_ok then
+    if coalesce(v_res ->> 'svg_path', '') !~ ('^' || v_job.shop_id::text || '/' || p_job::text || '/') then
+      raise exception 'invalid_result';
+    end if;
+    update public.studio_jobs
+    set status = 'done', stage = 'pronto', svg_path = v_res ->> 'svg_path', preview_path = v_res ->> 'preview_path',
+        warnings = coalesce(v_res -> 'warnings', '[]'::jsonb),
+        confidence = nullif(v_res ->> 'confidence', ''),
+        credit_state = case when credit_state = 'reserved' then 'charged' else credit_state end,
+        finished_at = now(), lease_until = null, error = null
+    where id = p_job
+    returning * into v_job;
+    if v_job.credit_state = 'charged' then
+      insert into public.studio_credit_moves (shop_id, lot_id, job_id, kind, amount, user_id, actor, reason)
+      values (v_job.shop_id, v_job.lot_id, p_job, 'charge', 0, v_job.user_id, 'sistema', 'Reconstrução concluída');
+    end if;
+  elsif p_retry and v_job.attempts < v_max then
+    update public.studio_jobs
+    set status = 'queued', stage = 'na fila', lease_until = null, error = left(p_error, 300)
+    where id = p_job
+    returning * into v_job;
+  else
+    update public.studio_jobs
+    set status = 'failed', stage = 'falhou', error = left(coalesce(p_error, 'Falhou.'), 300),
+        finished_at = now(), lease_until = null
+    where id = p_job;
+    perform public._studio_refund(p_job, left(coalesce(p_error, 'Falhou'), 120));
+    select * into v_job from public.studio_jobs where id = p_job;
+  end if;
+  return public._studio_job_json(v_job, false);
+end
+$$;
+
+-- Tarefas presas (a execução caiu): devolve para a fila ou encerra com devolução do crédito.
+-- Chamada pela rotina diária (api/cobranca.js).
+create or replace function public.studio_sweep()
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  r record;
+  n integer := 0;
+begin
+  for r in
+    select id from public.studio_jobs
+    where (status = 'running' and lease_until < now() - interval '2 minutes')
+       or (status = 'queued' and updated_at < now() - interval '30 minutes')
+  loop
+    update public.studio_jobs
+    set status = 'failed', stage = 'falhou', error = 'A reconstrução parou no meio. O crédito foi devolvido.',
+        finished_at = now(), lease_until = null, updated_at = now()
+    where id = r.id;
+    perform public._studio_refund(r.id, 'Reconstrução interrompida');
+    n := n + 1;
+  end loop;
+  return n;
+end
+$$;
+
+-- Recarga: a dona escolhe o pacote. Devolve o que o servidor precisa para cobrar no Asaas.
+create or replace function public.studio_topup_create(p_user uuid, p_pack text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member public.shop_members := public._studio_member(p_user);
+  v_pack jsonb;
+  v_topup public.studio_topups;
+  v_shop public.shops;
+begin
+  if v_member.shop_id is null then
+    raise exception 'no_shop';
+  end if;
+  if v_member.role <> 'owner' then
+    raise exception 'not_owner';
+  end if;
+  if not public._studio_allowed(v_member.shop_id) then
+    raise exception 'studio_unavailable';
+  end if;
+  if public._shop_access_level(v_member.shop_id) = 'none' then
+    raise exception 'subscription_inactive';
+  end if;
+  select p into v_pack from public.studio_config c, jsonb_array_elements(c.packs) p
+  where c.id = 1 and p ->> 'id' = p_pack;
+  if v_pack is null then
+    raise exception 'invalid_pack';
+  end if;
+  -- Recarga em aberto há pouco tempo: reaproveita (clique duplo não gera duas cobranças).
+  select * into v_topup from public.studio_topups
+  where shop_id = v_member.shop_id and pack = p_pack and status = 'pending' and created_at > now() - interval '1 day'
+    and asaas_payment is not null
+  order by created_at desc limit 1;
+  if v_topup.id is null then
+    insert into public.studio_topups (shop_id, user_id, pack, credits, price)
+    values (v_member.shop_id, p_user, p_pack, (v_pack ->> 'credits')::integer, (v_pack ->> 'price')::numeric)
+    returning * into v_topup;
+  end if;
+  select * into v_shop from public.shops where id = v_member.shop_id;
+  return jsonb_build_object('id', v_topup.id, 'credits', v_topup.credits, 'price', v_topup.price,
+    'name', v_pack ->> 'name', 'shop_name', v_shop.name, 'customer', v_shop.asaas_customer,
+    'payment', v_topup.asaas_payment, 'invoice_url', v_topup.invoice_url,
+    'owner_email', (select email from auth.users where id = p_user));
+end
+$$;
+
+-- Guarda a cobrança criada no Asaas.
+create or replace function public.studio_topup_attach(p_topup uuid, p_customer text, p_payment text, p_invoice text)
+returns void
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  update public.studio_topups
+  set asaas_customer = p_customer, asaas_payment = p_payment, invoice_url = p_invoice
+  where id = p_topup and status = 'pending' and asaas_payment is null
+$$;
+
+-- Pagamento da recarga confirmado (webhook). Idempotente: o mesmo pagamento libera uma vez só,
+-- e só se o valor pago cobre o preço.
+create or replace function public.studio_topup_paid(p_topup uuid, p_payment text, p_value numeric)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_topup public.studio_topups;
+  v_lot uuid;
+  v_months integer := (select topup_months from public.studio_config where id = 1);
+begin
+  select * into v_topup from public.studio_topups where id = p_topup for update;
+  if v_topup.id is null then
+    return jsonb_build_object('action', 'unknown');
+  end if;
+  if v_topup.status = 'paid' then
+    return jsonb_build_object('action', 'duplicate');
+  end if;
+  if v_topup.asaas_payment is not null and v_topup.asaas_payment <> p_payment then
+    return jsonb_build_object('action', 'mismatch');
+  end if;
+  if coalesce(p_value, 0) < v_topup.price then
+    return jsonb_build_object('action', 'underpaid');
+  end if;
+  insert into public.studio_credit_lots (shop_id, kind, amount, remaining, expires_at, source_ref, note)
+  values (v_topup.shop_id, 'topup', v_topup.credits, v_topup.credits, now() + make_interval(months => v_months),
+          'topup:' || v_topup.id, 'Recarga ' || v_topup.pack)
+  on conflict (shop_id, source_ref) do nothing
+  returning id into v_lot;
+  update public.studio_topups
+  set status = 'paid', paid_at = now(), asaas_payment = coalesce(asaas_payment, p_payment), lot_id = v_lot
+  where id = p_topup;
+  if v_lot is not null then
+    insert into public.studio_credit_moves (shop_id, lot_id, kind, amount, user_id, actor, reason)
+    values (v_topup.shop_id, v_lot, 'grant', v_topup.credits, v_topup.user_id, 'asaas', 'Recarga paga ' || p_payment);
+  end if;
+  return jsonb_build_object('action', 'credited', 'shop', v_topup.shop_id, 'credits', v_topup.credits,
+    'email', (select email from auth.users where id = v_topup.user_id));
+end
+$$;
+
+-- ---------- Painel dos sócios ----------
+
+create or replace function public.studio_admin_overview()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public._require_admin();
+  return jsonb_build_object(
+    'config', (select to_jsonb(c) from public.studio_config c where id = 1),
+    'today', (select jsonb_build_object(
+        'jobs', count(*), 'done', count(*) filter (where status = 'done'),
+        'failed', count(*) filter (where status = 'failed'), 'cost_usd', coalesce(sum(cost_usd), 0))
+      from public.studio_jobs where created_at > now() - interval '1 day'),
+    'month', (select jsonb_build_object(
+        'jobs', count(*), 'done', count(*) filter (where status = 'done'),
+        'failed', count(*) filter (where status = 'failed'), 'cost_usd', coalesce(sum(cost_usd), 0),
+        'avg_seconds', round(avg(duration_ms) filter (where status = 'done') / 1000.0, 1))
+      from public.studio_jobs where created_at > now() - interval '30 days'),
+    'revenue', (select jsonb_build_object('total', coalesce(sum(price), 0), 'count', count(*),
+        'month', coalesce(sum(price) filter (where paid_at > now() - interval '30 days'), 0))
+      from public.studio_topups where status = 'paid'),
+    'shops', coalesce((
+      select jsonb_agg(x order by x ->> 'last_job' desc nulls last) from (
+        select jsonb_build_object(
+          'id', s.id, 'name', s.name, 'plan', s.plan, 'status', s.status,
+          'beta', exists (select 1 from public.studio_beta b where b.shop_id = s.id),
+          'allowed', public._studio_allowed(s.id),
+          'suspended', a.suspended_at is not null, 'suspended_reason', a.suspended_reason,
+          'trial_started_at', a.trial_started_at,
+          'balance', public._studio_balance(s.id),
+          'jobs', (select count(*) from public.studio_jobs j where j.shop_id = s.id),
+          'failed', (select count(*) from public.studio_jobs j where j.shop_id = s.id and j.status = 'failed'),
+          'cost_usd', (select coalesce(sum(cost_usd), 0) from public.studio_jobs j where j.shop_id = s.id),
+          'paid', (select coalesce(sum(price), 0) from public.studio_topups t where t.shop_id = s.id and t.status = 'paid'),
+          'last_job', (select max(created_at) from public.studio_jobs j where j.shop_id = s.id)
+        ) as x
+        from public.shops s left join public.studio_accounts a on a.shop_id = s.id
+      ) q
+    ), '[]'::jsonb),
+    'recent_jobs', coalesce((
+      select jsonb_agg(jsonb_build_object('id', j.id, 'shop', s.name, 'status', j.status, 'stage', j.stage,
+               'error', j.error, 'cost_usd', j.cost_usd, 'model', j.model, 'mode', j.mode,
+               'seconds', round(coalesce(j.duration_ms, 0) / 1000.0, 1), 'attempts', j.attempts,
+               'credit', j.credit_state, 'size', j.input_w || 'x' || j.input_h, 'usage', j.usage,
+               'high_cost', j.cost_usd >= (select high_cost_usd from public.studio_config where id = 1),
+               'by', (select email from auth.users u where u.id = j.user_id), 'at', j.created_at)
+             order by j.created_at desc)
+      from (select * from public.studio_jobs order by created_at desc limit 60) j
+      join public.shops s on s.id = j.shop_id
+    ), '[]'::jsonb),
+    'topups', coalesce((
+      select jsonb_agg(jsonb_build_object('shop', s.name, 'pack', t.pack, 'credits', t.credits, 'price', t.price,
+               'status', t.status, 'at', t.created_at, 'paid_at', t.paid_at) order by t.created_at desc)
+      from (select * from public.studio_topups order by created_at desc limit 60) t
+      join public.shops s on s.id = t.shop_id
+    ), '[]'::jsonb),
+    'audit', coalesce((
+      select jsonb_agg(jsonb_build_object('at', a.created_at, 'by', a.admin_email, 'action', a.action,
+               'shop', s.name, 'detail', a.detail, 'reason', a.reason) order by a.id desc)
+      from (select * from public.studio_audit order by id desc limit 60) a
+      left join public.shops s on s.id = a.shop_id
+    ), '[]'::jsonb)
+  );
+end
+$$;
+
+-- Dar créditos (promo) ou corrigir saldo (negativo tira dos lotes que vencem primeiro). Justificativa obrigatória.
+create or replace function public.studio_admin_adjust(p_shop uuid, p_amount integer, p_reason text, p_days integer default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin text := public._require_admin();
+  v_lot uuid;
+  v_left integer;
+  r record;
+  v_take integer;
+begin
+  if char_length(btrim(coalesce(p_reason, ''))) < 5 then
+    raise exception 'reason_required';
+  end if;
+  if p_amount = 0 or abs(p_amount) > 1000 then
+    raise exception 'invalid_amount';
+  end if;
+  if not exists (select 1 from public.shops where id = p_shop) then
+    raise exception 'not_found';
+  end if;
+  insert into public.studio_accounts (shop_id) values (p_shop) on conflict (shop_id) do nothing;
+  perform 1 from public.studio_accounts where shop_id = p_shop for update;
+  if p_amount > 0 then
+    insert into public.studio_credit_lots (shop_id, kind, amount, remaining, expires_at, source_ref, note)
+    values (p_shop, 'promo', p_amount, p_amount,
+            case when p_days is null then null else now() + make_interval(days => p_days) end,
+            'promo:' || gen_random_uuid(), left(p_reason, 200))
+    returning id into v_lot;
+    insert into public.studio_credit_moves (shop_id, lot_id, kind, amount, actor, reason)
+    values (p_shop, v_lot, 'adjust', p_amount, v_admin, left(p_reason, 200));
+  else
+    v_left := -p_amount;
+    if (public._studio_balance(p_shop) ->> 'total')::integer < v_left then
+      raise exception 'insufficient_balance';
+    end if;
+    for r in
+      select id, remaining from public.studio_credit_lots
+      where shop_id = p_shop and remaining > 0 and (expires_at is null or expires_at > now())
+      order by expires_at nulls last, created_at
+      for update
+    loop
+      exit when v_left = 0;
+      v_take := least(v_left, r.remaining);
+      update public.studio_credit_lots set remaining = remaining - v_take where id = r.id;
+      insert into public.studio_credit_moves (shop_id, lot_id, kind, amount, actor, reason)
+      values (p_shop, r.id, 'adjust', -v_take, v_admin, left(p_reason, 200));
+      v_left := v_left - v_take;
+    end loop;
+  end if;
+  insert into public.studio_audit (admin_email, action, shop_id, detail, reason)
+  values (v_admin, 'ajuste_saldo', p_shop, jsonb_build_object('amount', p_amount, 'days', p_days), left(p_reason, 300));
+  return public._studio_balance(p_shop);
+end
+$$;
+
+-- Suspender (abuso) ou liberar o uso do Studio por uma gráfica.
+create or replace function public.studio_admin_suspend(p_shop uuid, p_on boolean, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin text := public._require_admin();
+begin
+  if char_length(btrim(coalesce(p_reason, ''))) < 5 then
+    raise exception 'reason_required';
+  end if;
+  insert into public.studio_accounts (shop_id) values (p_shop) on conflict (shop_id) do nothing;
+  update public.studio_accounts
+  set suspended_at = case when p_on then now() end, suspended_reason = case when p_on then left(p_reason, 200) end
+  where shop_id = p_shop;
+  insert into public.studio_audit (admin_email, action, shop_id, reason)
+  values (v_admin, case when p_on then 'suspender' else 'liberar' end, p_shop, left(p_reason, 300));
+end
+$$;
+
+-- Liberar o Studio para uma gráfica antes do lançamento.
+create or replace function public.studio_admin_beta(p_shop uuid, p_on boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin text := public._require_admin();
+begin
+  if p_on then
+    insert into public.studio_beta (shop_id) values (p_shop) on conflict do nothing;
+  else
+    delete from public.studio_beta where shop_id = p_shop;
+  end if;
+  insert into public.studio_audit (admin_email, action, shop_id)
+  values (v_admin, case when p_on then 'beta_liberar' else 'beta_tirar' end, p_shop);
+end
+$$;
+
+-- Mudar números do Studio (créditos, preços, limites, orçamento). Só os campos enviados mudam.
+create or replace function public.studio_admin_config(p_patch jsonb, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin text := public._require_admin();
+  v_before jsonb;
+  v_allowed text[] := array['open_to_all', 'trial_days', 'trial_credits', 'monthly_credits', 'topup_months', 'packs',
+    'max_running_per_shop', 'max_jobs_per_shop_day', 'daily_budget_usd', 'est_cost_usd', 'high_cost_usd', 'max_attempts'];
+  k text;
+  p jsonb;
+begin
+  if p_patch is null or jsonb_typeof(p_patch) <> 'object' then
+    raise exception 'invalid_patch';
+  end if;
+  if char_length(btrim(coalesce(p_reason, ''))) < 5 then
+    raise exception 'reason_required';
+  end if;
+  for k in select jsonb_object_keys(p_patch) loop
+    if not k = any (v_allowed) then
+      raise exception 'invalid_field';
+    end if;
+  end loop;
+  if p_patch ? 'packs' then
+    if jsonb_typeof(p_patch -> 'packs') <> 'array' or jsonb_array_length(p_patch -> 'packs') not between 1 and 6 then
+      raise exception 'invalid_packs';
+    end if;
+    for p in select * from jsonb_array_elements(p_patch -> 'packs') loop
+      if coalesce(p ->> 'id', '') !~ '^[a-z0-9_-]{2,20}$' or coalesce((p ->> 'credits')::integer, 0) not between 1 and 500
+         or coalesce((p ->> 'price')::numeric, 0) not between 1 and 5000 or char_length(coalesce(p ->> 'name', '')) not between 2 and 40 then
+        raise exception 'invalid_packs';
+      end if;
+    end loop;
+  end if;
+  select to_jsonb(c) into v_before from public.studio_config c where id = 1;
+  update public.studio_config c set
+    open_to_all = coalesce((p_patch ->> 'open_to_all')::boolean, c.open_to_all),
+    trial_days = coalesce((p_patch ->> 'trial_days')::integer, c.trial_days),
+    trial_credits = coalesce((p_patch ->> 'trial_credits')::integer, c.trial_credits),
+    monthly_credits = coalesce((p_patch ->> 'monthly_credits')::integer, c.monthly_credits),
+    topup_months = coalesce((p_patch ->> 'topup_months')::integer, c.topup_months),
+    packs = coalesce(p_patch -> 'packs', c.packs),
+    max_running_per_shop = coalesce((p_patch ->> 'max_running_per_shop')::integer, c.max_running_per_shop),
+    max_jobs_per_shop_day = coalesce((p_patch ->> 'max_jobs_per_shop_day')::integer, c.max_jobs_per_shop_day),
+    daily_budget_usd = coalesce((p_patch ->> 'daily_budget_usd')::numeric, c.daily_budget_usd),
+    est_cost_usd = coalesce((p_patch ->> 'est_cost_usd')::numeric, c.est_cost_usd),
+    high_cost_usd = coalesce((p_patch ->> 'high_cost_usd')::numeric, c.high_cost_usd),
+    max_attempts = coalesce((p_patch ->> 'max_attempts')::integer, c.max_attempts),
+    updated_at = now()
+  where id = 1;
+  insert into public.studio_audit (admin_email, action, detail, reason)
+  values (v_admin, 'config', jsonb_build_object('before', v_before, 'patch', p_patch), left(p_reason, 300));
+  return (select to_jsonb(c) from public.studio_config c where id = 1);
+end
+$$;
+
+-- ---------- Armazenamento: bucket PRIVADO "studio" (<gráfica>/<tarefa>/arquivo) ----------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('studio', 'studio', false, 20971520, array['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'])
+on conflict (id) do update
+set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Studio: enviar imagem" on storage.objects;
+create policy "Studio: enviar imagem"
+on storage.objects for insert to authenticated
+with check (bucket_id = 'studio' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "Studio: ver arquivos da grafica" on storage.objects;
+create policy "Studio: ver arquivos da grafica"
+on storage.objects for select to authenticated
+using (bucket_id = 'studio' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+grant execute on function
+  public.studio_allowed(), public.studio_overview(), public.studio_start_trial(), public.studio_job(uuid),
+  public.studio_save_document(uuid, jsonb, integer), public.studio_usage(),
+  public.studio_admin_overview(), public.studio_admin_adjust(uuid, integer, text, integer),
+  public.studio_admin_suspend(uuid, boolean, text), public.studio_admin_beta(uuid, boolean),
+  public.studio_admin_config(jsonb, text)
+  to authenticated;
+grant execute on function
+  public.studio_start_job(uuid, uuid, text, text, text, text, integer, integer, integer),
+  public.studio_claim_job(uuid, uuid, integer), public.studio_job_stage(uuid, text),
+  public.studio_finish_job(uuid, boolean, jsonb, text, boolean), public.studio_sweep(),
+  public.studio_topup_create(uuid, text), public.studio_topup_attach(uuid, text, text, text),
+  public.studio_topup_paid(uuid, text, numeric)
+  to service_role;
+
+-- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)
 -- ============================================================================
 -- Rede de segurança contra esquecimentos em qualquer seção acima:

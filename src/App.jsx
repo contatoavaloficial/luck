@@ -25,7 +25,7 @@ import NotificationsProvider from "./notifications/NotificationsProvider.jsx";
 import { usePresenting, useToast, useViewControls } from "./hooks.js";
 import { COMPANY, DEFAULT_DESIGN, PART_LABELS } from "./config.js";
 import { buildApprovalLink, buildClientLink, buildCloudLink, normalizeMockup, parseClientLink } from "./link.js";
-import { loadRemoteArt } from "./artFiles.js";
+import { loadArtFile, loadRemoteArt } from "./artFiles.js";
 import { cloudReady, fetchMockup, publishMockup } from "./cloud.js";
 import { addVersion, createOrder, fileUrl, getOrder, logLink, modelLabel, newDraft, versionLabel, versionToMockup } from "./orders.js";
 import PageScroll from "./PageScroll.jsx";
@@ -39,6 +39,8 @@ import { track, trackThrottled } from "./track.js";
 
 // CRM dos sócios: carregado só quando alguém abre #/crm (as gráficas nunca baixam este código).
 const CrmPage = lazy(() => import("./crm/CrmPage.jsx"));
+// AI Design Studio: carregado só quando a gráfica abre #/studio.
+const StudioPage = lazy(() => import("./studio/StudioPage.jsx"));
 
 const slug = (text) =>
   (text || "mockup")
@@ -335,6 +337,24 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     };
   }, [loadRequest, setView, showToast]);
 
+  // Arte pronta no AI Design Studio: entra como a arte da parte escolhida.
+  useEffect(() => {
+    const onStudioArt = async (event) => {
+      const { file, part } = event.detail || {};
+      try {
+        const art = await loadArtFile(file);
+        markStep("arte");
+        setArts((current) => ({ ...current, [part]: art }));
+        touch();
+        showToast(`Arte do Studio aplicada em ${PART_LABELS[part] || part}. Ajuste tamanho e posição na aba Artes.`, "success");
+      } catch (error) {
+        showToast(error.message, "error");
+      }
+    };
+    window.addEventListener("aval:studio-arte", onStudioArt);
+    return () => window.removeEventListener("aval:studio-arte", onStudioArt);
+  }, [showToast, touch]);
+
   const actions = {
     rename(value) {
       setName(value);
@@ -560,6 +580,7 @@ function readRoute() {
   if (section === "producao") return { screen: "production", orderId: null };
   if (section === "aprovacoes") return { screen: "orders", orderId: id || null };
   if (section === "configuracoes") return { screen: "settings", section: id || null, orderId: null };
+  if (section === "studio") return { screen: "studio", sub: id || null, orderId: null };
   return { screen: "editor", orderId: null };
 }
 
@@ -729,6 +750,21 @@ function Workspace({ initialShop, onLogout }) {
       {route.screen === "home" && <Dashboard shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "production" && <ProductionBoard shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
+      {route.screen === "studio" && (
+        <Suspense fallback={<main className="login" role="status" aria-label="Carregando"><span className="spinner spinner-lg" aria-hidden="true" /></main>}>
+          <StudioPage
+            shop={shop}
+            sub={route.sub}
+            go={go}
+            onLogout={onLogout}
+            onApply={(file, part) => {
+              // a arte do Studio vai para o editor 3D (que fica montado escondido)
+              window.dispatchEvent(new CustomEvent("aval:studio-arte", { detail: { file, part } }));
+              go("#/");
+            }}
+          />
+        </Suspense>
+      )}
       </div>
       </div>
       {helpOpen && <HelpCenter shop={shop} go={go} onClose={() => setHelpOpen(false)} />}

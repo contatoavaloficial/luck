@@ -142,13 +142,17 @@ export async function startLocalSupabase(port = 54321) {
         return fail(413, "Payload too large", "The object exceeded the maximum allowed size");
       }
       try {
-        await runAs(db, who.user, "insert into storage.objects (bucket_id, name) values ($1, $2)", [bucket, path]);
+        if (who.service) await db.query("insert into storage.objects (bucket_id, name) values ($1, $2) on conflict do nothing", [bucket, path]);
+        else await runAs(db, who.user, "insert into storage.objects (bucket_id, name) values ($1, $2)", [bucket, path]);
       } catch (error) {
         if (/row-level security/.test(error.message)) {
           return fail(403, "Unauthorized", "new row violates row-level security policy");
         }
-        if (/duplicate key/.test(error.message)) return fail(409, "Duplicate", "The resource already exists");
-        return fail(500, "Internal", error.message);
+        if (/duplicate key/.test(error.message)) {
+          if (req.headers["x-upsert"] !== "true") return fail(409, "Duplicate", "The resource already exists");
+        } else {
+          return fail(500, "Internal", error.message);
+        }
       }
       files.set(`${bucket}/${path}`, { body, type });
       return [200, { Key: `${bucket}/${path}` }];
@@ -262,6 +266,18 @@ export async function startLocalSupabase(port = 54321) {
         const file = files.get(`${match[1]}/${match[2]}`);
         if (!file) return send(400, { statusCode: "404", error: "not_found", message: "Object not found" });
         return send(200, file.body, { "content-type": file.type, "cache-control": "max-age=3600" });
+      }
+      // Arquivo de bucket privado: com a sessão (só se a regra deixar ver) ou com a chave de serviço.
+      if ((match = path.match(/^\/storage\/v1\/object\/(?:authenticated\/)?([^/]+)\/(.+)$/)) && req.method === "GET") {
+        const who = caller(req);
+        const file = files.get(`${match[1]}/${match[2]}`);
+        if (who.invalid || (!who.service && !who.user)) return send(400, { statusCode: "403", error: "Unauthorized", message: "no session" });
+        if (!who.service) {
+          const seen = await exclusive(() => runAs(db, who.user, "select 1 from storage.objects where bucket_id = $1 and name = $2", [match[1], match[2]]));
+          if (!seen.rows.length) return send(400, { statusCode: "404", error: "not_found", message: "Object not found" });
+        }
+        if (!file) return send(400, { statusCode: "404", error: "not_found", message: "Object not found" });
+        return send(200, file.body, { "content-type": file.type });
       }
       if ((match = path.match(/^\/storage\/v1\/object\/list\/([^/]+)$/)) && req.method === "POST") {
         return send(...(await listFiles(match[1], parseJson(body), req)));
