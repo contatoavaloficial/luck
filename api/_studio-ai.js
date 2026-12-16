@@ -22,6 +22,7 @@ const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 export function providerName() {
   const chosen = env("STUDIO_PROVIDER").toLowerCase();
   if (chosen === "simulado") return "simulado";
+  if (chosen === "gratis" && env("GEMINI_API_KEY")) return "gratis";
   if (env("GEMINI_API_KEY")) return "gemini";
   return null;
 }
@@ -74,20 +75,26 @@ const PROMPT_PHOTO = [
 export async function reconstruct({ image, mime, width, height, mode }) {
   const provider = providerName();
   if (provider === "simulado") return simulated({ width, height });
+  if (provider === "gratis") return gemini({ image, mime, width, height, mode, free: true });
   if (provider !== "gemini") throw new AiError("A IA ainda não foi configurada.", false);
   return gemini({ image, mime, width, height, mode });
 }
 
-async function gemini({ image, mime, width, height, mode }) {
-  const model = env("GEMINI_MODEL") || "gemini-nano-banana-3";
+// free: modo de teste grátis (nível gratuito da chave). Um modelo de texto "redesenha" a arte
+// escrevendo o SVG; é aproximado, mas os textos saem editáveis. Sem custo.
+async function gemini({ image, mime, width, height, mode, free = false }) {
+  const model = free ? env("GEMINI_FREE_MODEL") || "gemini-3-flash-preview" : env("GEMINI_MODEL") || "gemini-nano-banana-3";
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const freeText = ` Use exactly viewBox="0 0 ${w} ${h}" width="${w}" height="${h}". Draw logos and graphics as vector shapes/paths as close to the original as you can. Output only the SVG code, nothing else.`;
   const body = {
     contents: [
       {
         role: "user",
-        parts: [{ inlineData: { mimeType: mime, data: image.toString("base64") } }, { text: mode === "photo" ? PROMPT_PHOTO : PROMPT_ART }],
+        parts: [{ inlineData: { mimeType: mime, data: image.toString("base64") } }, { text: (mode === "photo" ? PROMPT_PHOTO : PROMPT_ART) + (free ? freeText : "") }],
       },
     ],
-    generationConfig: {
+    generationConfig: free ? { responseModalities: ["TEXT"] } : {
       responseModalities: ["TEXT", "IMAGE"],
       thinkingConfig: { thinkingLevel: env("GEMINI_THINKING") || "MEDIUM" },
       imageConfig: { task: "SVG_LAYERING", aspectRatio: nearestRatio(width, height), imageSize: "2K" },
@@ -135,7 +142,7 @@ async function gemini({ image, mime, width, height, mode }) {
     if (match) svg = match[0];
   }
   const usage = usageOf(data?.usageMetadata);
-  const result = { svg, preview, model, provider: "gemini", usage, cost_usd: costOf(usage) };
+  const result = { svg, preview, model, provider: free ? "gratis" : "gemini", usage, cost_usd: free ? 0 : costOf(usage) };
   if (!svg) {
     const reason = candidate?.finishReason || data?.promptFeedback?.blockReason || "sem SVG";
     const blocked = /SAFETY|BLOCK|PROHIBITED|RECITATION/i.test(String(reason));

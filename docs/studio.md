@@ -48,7 +48,7 @@ Para abrir a todos: painel dos sócios → Regras → "Liberar o Studio para tod
 | `GEMINI_THINKING` | Opcional (`LOW`, `MEDIUM`, `HIGH`; padrão `MEDIUM`). |
 | `GEMINI_PRICE_INPUT`, `GEMINI_PRICE_TEXT`, `GEMINI_PRICE_IMAGE` | Opcional, dólar por milhão de tokens (padrão 1.5, 7.5, 30). |
 | `STUDIO_AI_TIMEOUT_MS` | Opcional (padrão 270000). |
-| `STUDIO_PROVIDER=simulado` | Modo de teste sem IA (arte de exemplo fixa). Apagar quando o Gemini estiver pago. |
+| `STUDIO_PROVIDER` | `gratis`: teste com o nível gratuito da chave (modelo de texto redesenha a arte em SVG, aproximado, `GEMINI_FREE_MODEL`, padrão gemini-3-flash-preview). `simulado`: sem IA (arte de exemplo fixa). Apagar quando o Gemini estiver pago. |
 | `STUDIO_TEST_EMAILS` | Contas (vírgula) que podem usar o modo de teste; as outras recebem "IA não configurada". |
 
 Custo estimado: cerca de US$0,07 a 0,40 por reconstrução (R$0,40 a 2,30). O painel
