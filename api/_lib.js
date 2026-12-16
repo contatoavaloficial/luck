@@ -9,9 +9,11 @@
 //   ASAAS_WEBHOOK_TOKEN        token escolhido ao cadastrar o webhook no Asaas
 //   SITE_URL                   endereço do site, ex.: https://luck.vercel.app
 //   SMTP_USER + SMTP_PASS (Gmail) ou RESEND_API_KEY + EMAIL_FROM: e-mails de aviso (api/_mail.js)
+//   CRM_ALERTS                 "off" desliga os avisos por e-mail aos sócios (lead novo, cobrança, pagamento, resumo)
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { resolveMx } from "node:dns/promises";
+import { whatsappLink, whatsappNumber } from "../src/crm/mensagens.js";
 import { brandedHtml, mailProvider, sendMail } from "./_mail.js";
 
 const env = (name) => (process.env[name] || "").trim();
@@ -133,6 +135,121 @@ export async function linkLead(body, email, trial) {
   } catch (error) {
     console.error("crm: ligar visitante", error.message);
   }
+}
+
+const ALERTS = {
+  lead: ["Novo teste grátis", "Pediu o teste grátis agora. Quem fala nos primeiros minutos tem muito mais chance de virar cliente."],
+  checkout: ["Começou a assinar", "Gerou a cobrança da assinatura. Se não pagar logo, chame: é o lead mais quente que existe."],
+  paid: ["Pagamento confirmado", "Pagou a assinatura. Dê as boas-vindas e ajude no primeiro pedido."],
+};
+const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
+const brPhone = (value) => {
+  const digits = whatsappNumber(value) || "";
+  const m = digits.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : digits;
+};
+function alertWhatsapp(kind, contact) {
+  const hi = firstName(contact.name) ? `Oi, ${firstName(contact.name)}! ` : "Oi! ";
+  const text = {
+    lead: `${hi}Aqui é da Aval. Vi que você pediu o teste grátis agora. O código de acesso chegou no seu e-mail? Se quiser, te mostro em 5 minutos como montar o primeiro mockup.`,
+    checkout: `${hi}Aqui é da Aval. Vi que você começou a assinatura. Ficou alguma dúvida no pagamento (Pix ou cartão)? Te ajudo agora.`,
+    paid: `${hi}Aqui é da Aval. Recebemos o seu pagamento, seja bem-vindo! Quer ajuda para mandar o primeiro pedido para aprovação?`,
+  }[kind];
+  return whatsappLink(contact, text);
+}
+const crmLink = (key) => `${SITE_URL || ""}/#/crm${key ? `?c=${encodeURIComponent(key)}` : ""}`;
+
+/** Texto do aviso aos sócios (separado para os testes). */
+export function adminAlertMail(kind, contact, extra = {}) {
+  const [title, hint] = ALERTS[kind] || ALERTS.lead;
+  const who = contact.name || contact.email;
+  const plan = extra.plan || (kind !== "lead" ? contact.plan : null);
+  const origin = [contact.source || "origem desconhecida", contact.campaign, contact.ad].filter(Boolean).join(" · ");
+  const lines = [
+    `${who}${contact.shop_name ? ` (${contact.shop_name})` : ""}: ${hint}`,
+    [
+      `E-mail: ${contact.email}`,
+      contact.whatsapp ? `WhatsApp: ${brPhone(contact.whatsapp)}` : null,
+      `Origem: ${origin}${contact.device ? ` · ${contact.device === "mobile" ? "celular" : contact.device === "desktop" ? "computador" : contact.device}` : ""}`,
+      plan ? `Plano: ${plan}${extra.value ? ` · R$ ${Number(extra.value).toFixed(2).replace(".", ",")}` : ""}` : null,
+      `Pontuação: ${contact.score ?? 0}`,
+    ].filter(Boolean).join("\n"),
+  ];
+  const wa = alertWhatsapp(kind, contact);
+  if (wa) lines.push(`Chamar no WhatsApp (mensagem pronta): ${wa}`);
+  const link = crmLink(contact.key || contact.email);
+  return { subject: `Aval CRM: ${title.toLowerCase()} · ${who}`, title, text: lines.join("\n\n"), link };
+}
+
+/**
+ * Aviso por e-mail aos sócios (lista public.platform_admins): lead novo, cobrança gerada e pagamento.
+ * Contas internas não avisam. Desliga com CRM_ALERTS=off. Nunca atrapalha a rota que chamou:
+ * falhas vão para o log e a espera é limitada a 4 s.
+ */
+export async function alertAdmins(email, kind, extra = {}) {
+  if (env("CRM_ALERTS") === "off" || !email || !mailProvider()) return false;
+  const work = (async () => {
+    const info = await rpc("crm_alert", { p_email: email });
+    const contact = info?.contact;
+    const admins = Array.isArray(info?.admins) ? info.admins : [];
+    if (!contact || !admins.length) return false;
+    const mail = adminAlertMail(kind, contact, extra);
+    const html = brandedHtml({ title: mail.title, body: mail.text, button: "Abrir no CRM", link: mail.link, eyebrow: "Só para os sócios" });
+    return sendMail({ to: admins, subject: mail.subject, text: `${mail.text}\n\nAbrir no CRM: ${mail.link}`, html,
+      idempotencyKey: extra.id ? `crm-${kind}-${extra.id}`.slice(0, 200) : undefined });
+  })().catch((error) => {
+    console.error("crm: aviso aos sócios", kind, error.message);
+    return false;
+  });
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), 4000);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Texto do resumo diário (separado para os testes). */
+export function digestMail(data) {
+  const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
+  const numbers = [
+    `Cadastros novos: ${data.leads_24h ?? 0}`,
+    `Visitantes no site: ${data.visitors_24h ?? 0}`,
+    `Testes que usaram a plataforma: ${data.entered_24h ?? 0}`,
+    `Em teste agora: ${data.trialing ?? 0} · Clientes pagantes: ${data.paid_total ?? 0}`,
+  ].join("\n");
+  const list = tasks.map((t, i) => {
+    const who = `${t.name || t.email}${t.shop_name ? ` (${t.shop_name})` : ""}`;
+    const wa = whatsappLink(t);
+    return `${i + 1}. ${who}: ${t.reason}${wa ? `\nWhatsApp: ${wa}` : `\nE-mail: ${t.email}`}`;
+  });
+  const text = [
+    "Bom dia! Últimas 24 horas na Aval:",
+    numbers,
+    tasks.length ? `Quem chamar hoje, em ordem de prioridade:\n\n${list.join("\n\n")}` : "Ninguém para chamar hoje.",
+    "Os links acima abrem a conversa direto. Depois de falar, marque \"Feito\" no CRM (ou chame pelo botão de WhatsApp de lá, que já registra) para a pessoa sair da lista por 24 h.",
+  ].join("\n\n");
+  return {
+    subject: `Aval CRM: resumo do dia · ${tasks.length} ${tasks.length === 1 ? "pessoa" : "pessoas"} para chamar`,
+    title: "Resumo do dia",
+    text,
+    link: crmLink(null),
+  };
+}
+
+/**
+ * Resumo diário aos sócios (chamado por api/cobranca.js). Só sai uma vez por dia (crm_digest_claim)
+ * e só quando há algo para contar. Devolve true se mandou.
+ */
+export async function sendDigest() {
+  if (env("CRM_ALERTS") === "off" || !mailProvider()) return false;
+  const data = await rpc("crm_digest", {});
+  const admins = Array.isArray(data?.admins) ? data.admins : [];
+  if (!admins.length || (!data.tasks?.length && !data.leads_24h && !data.visitors_24h)) return false;
+  if ((await rpc("crm_digest_claim", {})) !== true) return false; // já saiu hoje
+  const mail = digestMail(data);
+  const html = brandedHtml({ title: mail.title, body: mail.text, button: "Abrir o CRM", link: mail.link, eyebrow: "Só para os sócios" });
+  return sendMail({ to: admins, subject: mail.subject, text: `${mail.text}\n\nAbrir o CRM: ${mail.link}`, html,
+    idempotencyKey: `crm-digest-${todayBrasilia()}` });
 }
 
 /** Chama a API do Asaas. */

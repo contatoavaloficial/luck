@@ -607,6 +607,122 @@
   font-size: 12px;
 }
 
+/* Hoje: tarefas e registro automático de contato */
+.crm-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--green);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.crm-tasks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crm-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.crm-task.crm-prio-1,
+.crm-task.crm-prio-2 {
+  border-left-color: var(--danger);
+}
+.crm-task.crm-prio-3,
+.crm-task.crm-prio-4 {
+  border-left-color: var(--warn);
+}
+.crm-task.crm-prio-5,
+.crm-task.crm-prio-6 {
+  border-left-color: #5b8def;
+}
+.crm-task.crm-prio-7,
+.crm-task.crm-prio-8 {
+  border-left-color: var(--green);
+}
+.crm-task-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.crm-task-main strong,
+.crm-task-main .muted {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crm-task-reason {
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.crm-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.crm-task-actions,
+.crm-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.crm-row-actions {
+  flex-wrap: nowrap;
+}
+.crm-done-all {
+  color: var(--success, var(--green));
+  font-weight: 600;
+}
+.crm-export {
+  margin-left: auto;
+}
+.crm-note-send {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.crm-notes p i {
+  margin-right: 4px;
+  color: var(--muted);
+}
+.crm-notes li.is-whatsapp p i {
+  color: #25d366;
+}
+.crm-notes li.is-done p i,
+.crm-notes li.is-call p i {
+  color: var(--green);
+}
+
 .crm-gate {
   display: flex;
   flex-direction: column;
@@ -666,5 +782,22 @@
   .crm-timeline li {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+  .crm-task {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .crm-task-actions {
+    justify-content: flex-start;
+  }
+  .crm-export {
+    margin-left: 0;
+  }
+  .crm-hot li {
+    align-items: flex-start;
+  }
+  .crm-hot .crm-link {
+    flex-wrap: wrap;
+    min-width: 0;
   }
 }

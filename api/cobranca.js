@@ -7,13 +7,14 @@
 //   D7  a conta passa a ficar só para consulta;
 //   D15 a conta é bloqueada até o pagamento (dados guardados por 60 dias).
 // Também avisa quando o teste grátis está para acabar e apaga no Asaas as assinaturas de
-// cadastros que nunca pagaram (5 dias), para o Asaas não cobrar quem desistiu.
+// cadastros que nunca pagaram (5 dias), para o Asaas não cobrar quem desistiu. Por último, manda aos
+// sócios o resumo diário do CRM (quem chamar hoje).
 //
 // Pode rodar mais de uma vez por dia sem repetir e-mail: o banco guarda o último aviso de
 // cada gráfica (shops.dunning_stage). Se CRON_SECRET estiver configurada, a Vercel manda
 // "Authorization: Bearer <CRON_SECRET>" e só esse chamado é aceito.
 
-import { SITE_URL, dropSubscriptions, missingConfig, rpc, sameSecret, sendJson, sendNotice } from "./_lib.js";
+import { SITE_URL, dropSubscriptions, missingConfig, rpc, sameSecret, sendDigest, sendJson, sendNotice } from "./_lib.js";
 
 const brTime = (iso) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) : "");
 const brDate = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
@@ -90,5 +91,11 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("cobranca: limpeza de eventos antigos", error.message);
   }
-  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped, purged, oldEvents });
+  let digest = false;
+  try {
+    digest = await sendDigest(); // resumo diário do CRM para os sócios (uma vez por dia)
+  } catch (error) {
+    console.error("cobranca: resumo do CRM", error.message);
+  }
+  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped, purged, oldEvents, digest });
 }

@@ -1,3 +1,4 @@
+/* eslint-env node */
 // Testes do CRM dos administradores e do registro de eventos (seção 11 do setup.sql).
 // Postgres local em memória (PGlite). Não toca no Supabase de verdade.   Uso: npm run test:crm
 
@@ -150,7 +151,11 @@ await admin("update public.shops set created_at = now() - interval '2 days' wher
 check("teste sem uso apagado pela rotina", (await server("public.purge_unverified_trials(24)")) === 1);
 contacts = await rpc(U.socio, "public.crm_contacts()");
 const sumiu = contacts.find((c) => c.key === "sumiu@gmail.com");
-check("lead do teste apagado continua no CRM como 'cadastrou', com WhatsApp", sumiu?.stage === "cadastrou" && sumiu.whatsapp === "5511988887777" && sumiu.name === "Zé", JSON.stringify(sumiu));
+check("lead do teste apagado continua no CRM como 'cadastrou', com WhatsApp e e-mail", sumiu?.stage === "cadastrou" && sumiu.whatsapp === "5511988887777" && sumiu.name === "Zé" && sumiu.email === "sumiu@gmail.com", JSON.stringify(sumiu));
+await admin("update public.crm_contacts set trial_at = now() - interval '3 days', updated_at = now() - interval '3 days' where key = 'sumiu@gmail.com'");
+await rpc(U.socio, "public.crm_save_contact('sumiu@gmail.com', null, null, array['ligar'])");
+const sumiuDepois = (await rpc(U.socio, "public.crm_contacts()")).find((c) => c.key === "sumiu@gmail.com");
+check("editar o contato não muda a data de cadastro (não vira lead novo)", Date.now() - new Date(sumiuDepois?.signed_up).getTime() > 2 * 86400000, sumiuDepois?.signed_up);
 
 /* 4. Quem criou conta pelo "Entrar" sem pedir teste */
 const curioso = contacts.find((c) => c.key === "curioso@exemplo.com");
@@ -194,6 +199,43 @@ check("campanha e anúncio listados", ov.campaigns.some((c) => c.campaign === "A
 check("cliques por rótulo", ov.clicks.some((c) => c.label === "Testar grátis"));
 check("dia a dia preenchido", Array.isArray(ov.daily) && ov.daily.length >= 30);
 check("telas mais vistas", ov.pages.some((p) => p.path === "#/teste"));
+
+/* 7b. Tarefas de hoje, contatos registrados, avisos e resumo diário */
+for (const call of ["public.crm_tasks()"]) {
+  check(`conta comum recebe "forbidden" em ${call}`, forbidden(await rpc(U.curioso, call)));
+}
+for (const call of ["public.crm_log_contact('a@b.com', 'email', 'x')", "public.crm_alert('a@b.com')", "public.crm_digest()", "public._crm_tasks()", "public.crm_digest_claim()"]) {
+  check(`site não chama ${call} (logado)`, denied(await rpc(U.socio, call)));
+  check(`site não chama ${call} (anônimo)`, denied(await rpc(null, call)));
+}
+await admin("update auth.users set created_at = now() - interval '1 day'");
+await admin("update public.trial_claims set created_at = now() - interval '1 day'");
+await admin("update public.crm_contacts set updated_at = now() - interval '1 day'");
+let tasks = await rpc(U.socio, "public.crm_tasks()");
+check("tarefas em ordem de prioridade", Array.isArray(tasks) && tasks[0]?.key === "mariagrafica@gmail.com" && tasks[0].reason === "Tentou pagar e não concluiu", JSON.stringify(tasks?.map((x) => [x.key, x.priority])));
+check("quem criou conta sem teste está nas tarefas", tasks.some((x) => x.key === "curioso@exemplo.com" && x.priority === 6));
+check("contas internas fora das tarefas", !tasks.some((x) => x.key === "contatoavaloficial@gmail.com"));
+const wa = await rpc(U.socio, "public.crm_add_note('mariagrafica@gmail.com', 'Chamou no WhatsApp', 'whatsapp')");
+check("contato pelo WhatsApp registrado", wa?.kind === "whatsapp");
+check("tipo de anotação inválido recusado", /invalid_kind/.test((await rpc(U.socio, "public.crm_add_note('mariagrafica@gmail.com', 'x', 'sms')")).error || ""));
+tasks = await rpc(U.socio, "public.crm_tasks()");
+check("depois do contato sai das tarefas por 24 h", !tasks.some((x) => x.key === "mariagrafica@gmail.com"));
+contacts = await rpc(U.socio, "public.crm_contacts()");
+check("contato mostra último contato e quantidade", Boolean(maria()?.last_contact) && maria()?.contacts === 1, JSON.stringify([maria()?.last_contact, maria()?.contacts]));
+await admin("update public.crm_notes set at = now() - interval '25 hours' where kind = 'whatsapp'");
+check("volta para as tarefas depois de 24 h", (await rpc(U.socio, "public.crm_tasks()")).some((x) => x.key === "mariagrafica@gmail.com"));
+check("automação registra contato pelo servidor", typeof (await server("public.crm_log_contact('Curioso@Exemplo.com', 'email', 'Boas-vindas enviadas')")) === "number");
+check("canal inválido recusado", /invalid_kind/.test((await server("public.crm_log_contact('curioso@exemplo.com', 'sms', 'x')")).error || ""));
+tasks = await rpc(U.socio, "public.crm_tasks()");
+check("contato registrado pela automação também tira das tarefas", !tasks.some((x) => x.key === "curioso@exemplo.com"));
+const ficha2 = await rpc(U.socio, "public.crm_contact('curioso@exemplo.com')");
+check("ficha mostra o contato automático", ficha2.notes.some((n) => n.kind === "email" && n.author === "automático"));
+const alert = await server("public.crm_alert('maria.grafica@gmail.com')");
+check("aviso traz sócios e o lead com origem", alert?.admins?.includes("contatoavaloficial@gmail.com") && alert.contact?.name === "Maria S." && alert.contact.source === "facebook", JSON.stringify(alert));
+check("aviso de conta interna vem vazio", (await server("public.crm_alert('contatoavaloficial@gmail.com')"))?.contact === null);
+const digest = await server("public.crm_digest()");
+check("resumo diário sai uma vez por dia", (await server("public.crm_digest_claim()")) === true && (await server("public.crm_digest_claim()")) === false);
+check("resumo diário com números e tarefas", digest?.admins?.length === 3 && Array.isArray(digest.tasks) && digest.tasks.length >= 1 && typeof digest.leads_24h === "number", JSON.stringify(digest));
 
 /* 8. Uma gráfica não enxerga nada do CRM de outra (nem do próprio) */
 check("gráfica não lê eventos nem pelo CRM", forbidden(await rpc(U.lead, "public.crm_contacts()")));

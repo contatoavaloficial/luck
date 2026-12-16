@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sendMetaEvents } from "./_meta.js";
-import { clientIp, emailDomainOk, linkLead, missingConfig, readBody, rpc, sendAccessEmail, sendJson, userFromRequest } from "./_lib.js";
+import { alertAdmins, clientIp, emailDomainOk, linkLead, missingConfig, readBody, rpc, sendAccessEmail, sendJson, userFromRequest } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos testes a partir desta conexão hoje. Tente amanhã ou fale com a gente pelo WhatsApp."],
@@ -59,7 +59,8 @@ export default async function handler(req, res) {
   // Conversão para os anúncios (mesmo id que o pixel do navegador usa).
   // Correção de e-mail digitado errado não é um cadastro novo: não conta de novo para os anúncios.
   const emailChanged = Boolean(started?.emailChanged);
-  const linked = linkLead(body, email, true); // CRM dos sócios: origem do lead
+  // CRM dos sócios: origem do lead e aviso por e-mail (correção de e-mail não avisa de novo).
+  const linked = linkLead(body, email, true).then(() => (emailChanged ? false : alertAdmins(email, "lead")));
   const eventId = emailChanged ? null : `teste-${randomUUID()}`;
   const conversion = emailChanged ? Promise.resolve() : sendMetaEvents(
     [

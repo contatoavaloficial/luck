@@ -3,6 +3,9 @@
 
 import { useEffect, useState } from "react";
 import { callRpc, hasSession } from "../auth.js";
+import { whatsappLink, whatsappMessage } from "./mensagens.js";
+
+export { whatsappLink, whatsappMessage };
 
 export const STAGES = [
   { id: "sem_teste", label: "Criou conta sem teste", short: "Sem teste", color: "#8a8a8a", hint: "Entrou pelo \"Entrar\" sem pedir o teste e ficou em \"conta não liberada\"." },
@@ -132,38 +135,67 @@ export function scoreLevel(score) {
   return { id: "frio", label: "Frio" };
 }
 
-/** Mensagem pronta de WhatsApp para a etapa do contato. */
-export function whatsappMessage(contact) {
-  const first = (contact.name || "").trim().split(/\s+/)[0];
-  const hi = first ? `Oi, ${first}! ` : "Oi! ";
-  const me = "Aqui é da Aval, a plataforma de mockup 3D e aprovação de camisas. ";
-  switch (contact.stage) {
-    case "sem_teste":
-      return `${hi}${me}Vi que você criou uma conta, mas o teste grátis de 3 dias não chegou a ser ativado. Quer que eu libere agora pra você testar?`;
-    case "cadastrou":
-      return `${hi}${me}Vi que você pediu o teste grátis, mas não conseguiu entrar. O código chegou no seu e-mail (às vezes cai no spam)? Te ajudo a entrar agora.`;
-    case "entrou":
-      return `${hi}${me}Vi que você entrou no teste. Quer que eu te mostre em 5 minutos como montar o primeiro mockup e mandar para o cliente aprovar?`;
-    case "usando":
-      return `${hi}${me}Tô vendo que você já está usando o editor! Ficou alguma dúvida? Posso te ajudar a mandar o primeiro pedido para aprovação.`;
-    case "teste_vencido":
-      return `${hi}${me}Seu teste de 3 dias acabou. O que achou? Se quiser continuar, consigo te ajudar a escolher o plano e tudo que você fez continua lá.`;
-    case "checkout":
-      return `${hi}${me}Vi que você olhou os planos. Ficou alguma dúvida sobre qual escolher ou sobre o pagamento no Pix?`;
-    case "tentou_pagar":
-      return `${hi}${me}Vi que você começou a assinatura, mas o pagamento não foi concluído. Deu algum problema com o Pix ou o cartão? Te ajudo agora.`;
-    case "cliente":
-      return `${hi}${me}Obrigado por assinar! Está tudo certo por aí? Qualquer dúvida é só chamar.`;
-    default:
-      return `${hi}${me}`;
-  }
+/** Assunto e texto prontos de e-mail (mesma conversa do WhatsApp). */
+export function emailLink(contact) {
+  if (!contact?.email || !/@/.test(contact.email)) return null;
+  const subject = contact.stage === "cliente" ? "Tudo certo com a Aval?" : "Seu teste na Aval";
+  const body = `${whatsappMessage(contact)}\n\nAbraço,\nEquipe Aval`;
+  return `mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
-export function whatsappLink(contact) {
-  const digits = String(contact.whatsapp || "").replace(/\D/g, "");
-  if (digits.length < 10) return null;
-  const number = digits.length <= 11 ? `55${digits}` : digits;
-  return `https://wa.me/${number}?text=${encodeURIComponent(whatsappMessage(contact))}`;
+
+/** Tipos de registro na ficha (crm_notes.kind). */
+export const NOTE_KINDS = {
+  note: { label: "Nota", icon: "fa-solid fa-note-sticky" },
+  whatsapp: { label: "WhatsApp", icon: "fa-brands fa-whatsapp" },
+  email: { label: "E-mail", icon: "fa-solid fa-envelope" },
+  call: { label: "Ligação", icon: "fa-solid fa-phone" },
+  done: { label: "Feito", icon: "fa-solid fa-check" },
+};
+
+/** Texto do registro automático quando um sócio abre o WhatsApp/e-mail pelo CRM. */
+export function contactLogText(contact, kind, reason) {
+  const stage = STAGE[contact.stage]?.short || contact.stage || "";
+  const what = kind === "whatsapp" ? "Abriu conversa no WhatsApp" : kind === "email" ? "Abriu e-mail" : "Marcou como feito";
+  return `${what} pelo CRM${reason ? ` · ${reason}` : stage ? ` · etapa ${stage}` : ""}`;
 }
+
+/** Planilha (CSV com ";" e acentos, abre direto no Excel/Google Planilhas em português). */
+export function contactsCsv(contacts) {
+  const cell = (value) => {
+    let text = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`; // não deixa virar fórmula
+    return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const date = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
+  const head = ["Nome", "E-mail", "WhatsApp", "Gráfica", "Etapa", "Pontos", "Origem", "Campanha", "Anúncio", "Aparelho",
+    "Cadastro", "Último acesso", "Último contato", "Ações no editor", "Pedidos", "Visitas", "Pagamento", "Plano", "Situação", "Etiquetas"];
+  const phone = (digits) => {
+    const d = String(digits || "").replace(/\D/g, "");
+    const m = d.match(/^(55)(\d{2})(\d{4,5})(\d{4})$/);
+    return m ? `${m[1]} (${m[2]}) ${m[3]}-${m[4]}` : d; // texto, para a planilha não virar número
+  };
+  const rows = contacts.map((c) => [
+    c.name, c.email, phone(c.whatsapp), c.shop_name, STAGE[c.stage]?.label || c.stage, c.score,
+    c.source, c.campaign, c.ad, c.device, date(c.signed_up), date(c.last_seen), date(c.last_contact),
+    c.editor_actions, c.orders, c.sessions,
+    c.paid ? "pagou" : c.pay_attempts ? `${c.pay_attempts} tentativa(s)` : c.checkout_events ? "viu planos" : "",
+    c.plan, c.status, c.tags || [],
+  ]);
+  return `\ufeff${[head, ...rows].map((row) => row.map(cell).join(";")).join("\r\n")}\r\n`;
+}
+
+export function downloadCsv(contacts) {
+  const blob = new Blob([contactsCsv(contacts)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `aval-contatos-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 
 /** Leituras automáticas do funil: onde os leads estão parando e o que fazer. */
 export function insights(overview, contacts) {

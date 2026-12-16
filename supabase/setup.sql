@@ -2958,6 +2958,11 @@ create table if not exists public.crm_notes (
   at timestamptz not null default now()
 );
 create index if not exists crm_notes_key on public.crm_notes (key, at desc);
+-- Tipo da anotação: nota escrita, contato feito (WhatsApp, e-mail, ligação) ou tarefa marcada como feita.
+alter table public.crm_notes add column if not exists kind text not null default 'note';
+do $$ begin
+  alter table public.crm_notes add constraint crm_notes_kind_check check (kind in ('note', 'whatsapp', 'email', 'call', 'done'));
+exception when duplicate_object then null; end $$;
 
 alter table public.platform_admins enable row level security;
 alter table public.app_visitors enable row level security;
@@ -3165,6 +3170,7 @@ $$;
 --   entrou        digitou o código e entrou na gráfica
 --   cadastrou     pediu o teste e nunca digitou o código
 --   sem_teste     criou conta pelo "Entrar" sem ter pedido o teste (ficou em "conta não liberada")
+drop function if exists public._crm_rows(); -- o formato da tabela mudou (último contato)
 create or replace function public._crm_rows()
 returns table (
   key text, email text, name text, whatsapp text, user_id uuid, shop_id uuid, shop_name text,
@@ -3172,7 +3178,8 @@ returns table (
   member boolean, last_seen timestamptz, sessions integer, events integer, editor_actions integer,
   orders integer, checkout_events integer, pay_attempts integer, invoice_views integer, pay_failures integer,
   paid boolean, source text, medium text, campaign text, ad text, referrer text, device text, landing text,
-  stage_auto text, stage text, score integer, internal boolean, tags text[]
+  stage_auto text, stage text, score integer, internal boolean, tags text[],
+  last_contact timestamptz, contacts integer
 )
 language sql
 stable
@@ -3188,10 +3195,12 @@ as $$
     union all
     select public._email_key(u.email), lower(btrim(u.email)), u.created_at from auth.users u where u.email is not null
     union all
-    select c.key, null, c.updated_at from public.crm_contacts c
+    -- trial_at: quando o teste foi pedido (o pedido some de trial_claims em 24 h se o código não for usado);
+    -- updated_at muda quando um sócio edita o contato, então só vale sem trial_at
+    select c.key, null, coalesce(c.trial_at, c.updated_at) from public.crm_contacts c
   ),
   keys as (
-    select e.key, (array_agg(e.email order by e.at desc) filter (where e.email is not null))[1] as email, min(e.at) as signed_up
+    select e.key, coalesce((array_agg(e.email order by e.at desc) filter (where e.email is not null))[1], e.key) as email, min(e.at) as signed_up
     from emails e where e.key like '%@%' group by e.key
   ),
   base as (
@@ -3219,7 +3228,8 @@ as $$
       al.last_at as al_last, coalesce(o.n, 0) as n_orders,
       coalesce(pay.attempts, 0) as attempts, coalesce(pay.paid, false) as was_paid,
       coalesce(bill.views, 0) as views, coalesce(bill.failures, 0) as failures,
-      (b.key in (select public._email_key(a.email) from public.platform_admins a) or coalesce(sh.plan = 'cortesia', false)) as is_internal
+      (b.key in (select public._email_key(a.email) from public.platform_admins a) or coalesce(sh.plan = 'cortesia', false)) as is_internal,
+      nt.last_contact, coalesce(nt.contacts, 0) as n_contacts
     from base b
     left join lateral (
       select s.* from public.shops s
@@ -3253,6 +3263,11 @@ as $$
       where be.subscription in (select s.asaas_subscription from public.signups s
         where public._email_key(s.email) = b.key and s.asaas_subscription is not null)
     ) bill on true
+    left join lateral (
+      select max(n.at) filter (where n.kind <> 'note') as last_contact,
+        count(*) filter (where n.kind in ('whatsapp', 'email', 'call'))::int as contacts
+      from public.crm_notes n where n.key = b.key
+    ) nt on true
   ),
   staged as (
     select r.*,
@@ -3287,7 +3302,7 @@ as $$
       + (case when s.attempts > 0 or s.views > 0 then 15 else 0 end)
       + (case when s.ev_sessions > 1 then 5 else 0 end)
       + (case when coalesce(s.tc_whatsapp, s.sg_whatsapp, s.c_whatsapp) is not null then 5 else 0 end)) end,
-    s.is_internal, s.ctags
+    s.is_internal, s.ctags, s.last_contact, s.n_contacts
   from staged s
 $$;
 
@@ -3371,7 +3386,7 @@ begin
         'utm_campaign', v.utm_campaign, 'utm_content', v.utm_content, 'utm_term', v.utm_term, 'fbclid', v.fbclid,
         'referrer', v.referrer, 'landing', v.landing, 'device', v.device) order by v.first_seen)
       from public.app_visitors v where v.visitor = any (v_visitors)), '[]'::jsonb),
-    'notes', coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'author', n.author, 'body', n.body, 'at', n.at)
+    'notes', coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'author', n.author, 'body', n.body, 'at', n.at, 'kind', n.kind)
       order by n.at desc) from public.crm_notes n where n.key = p_key), '[]'::jsonb),
     'timeline', v_timeline
   );
@@ -3494,7 +3509,10 @@ begin
 end
 $$;
 
-create or replace function public.crm_add_note(p_key text, p_body text)
+-- Anotação feita por um sócio. p_kind: 'note' (texto livre), 'whatsapp'/'email'/'call' (contato feito,
+-- registrado sozinho quando o sócio clica no botão do CRM) ou 'done' (tarefa do dia marcada como feita).
+drop function if exists public.crm_add_note(text, text);
+create or replace function public.crm_add_note(p_key text, p_body text, p_kind text default 'note')
 returns jsonb
 language plpgsql
 security definer
@@ -3510,8 +3528,12 @@ begin
   if char_length(btrim(coalesce(p_body, ''))) not between 1 and 2000 then
     raise exception 'invalid_note';
   end if;
-  insert into public.crm_notes (key, author, body) values (p_key, v_admin, btrim(p_body)) returning * into v_row;
-  return jsonb_build_object('id', v_row.id, 'author', v_row.author, 'body', v_row.body, 'at', v_row.at);
+  if coalesce(p_kind, 'note') not in ('note', 'whatsapp', 'email', 'call', 'done') then
+    raise exception 'invalid_kind';
+  end if;
+  insert into public.crm_notes (key, author, body, kind) values (p_key, v_admin, btrim(p_body), coalesce(p_kind, 'note'))
+  returning * into v_row;
+  return jsonb_build_object('id', v_row.id, 'author', v_row.author, 'body', v_row.body, 'at', v_row.at, 'kind', v_row.kind);
 end
 $$;
 
@@ -3530,19 +3552,161 @@ begin
 end
 $$;
 
+-- TAREFAS DE HOJE: quem chamar, em ordem de prioridade. Some da lista por 24 h depois de um contato
+-- registrado (botão de WhatsApp/e-mail do CRM, "Feito" ou crm_log_contact). Mesma lista do resumo diário.
+create or replace function public._crm_tasks()
+returns table (key text, email text, name text, whatsapp text, shop_name text, stage text, score integer,
+  priority integer, reason text, last_contact timestamptz, signed_up timestamptz, last_seen timestamptz)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select * from (
+    select r.key, r.email, r.name, r.whatsapp, r.shop_name, r.stage, r.score,
+      case
+        when r.stage = 'tentou_pagar' then 1
+        when r.stage in ('entrou', 'usando') and r.status = 'trialing' and r.period_end between now() and now() + interval '1 day' then 2
+        when r.stage = 'teste_vencido' and r.period_end > now() - interval '7 days' then 3
+        when r.stage = 'checkout' then 4
+        when r.stage = 'cadastrou' and r.signed_up < now() - interval '30 minutes' then 5
+        when r.stage = 'sem_teste' then 6
+        when r.stage = 'entrou' and r.signed_up < now() - interval '2 hours' then 7
+        when r.stage = 'usando' and r.contacts = 0 then 8
+      end as priority,
+      case
+        when r.stage = 'tentou_pagar' then 'Tentou pagar e não concluiu'
+        when r.stage in ('entrou', 'usando') and r.status = 'trialing' and r.period_end between now() and now() + interval '1 day' then 'Teste acaba em menos de 24 h'
+        when r.stage = 'teste_vencido' and r.period_end > now() - interval '7 days' then 'Teste acabou e não pagou'
+        when r.stage = 'checkout' then 'Viu os planos e não assinou'
+        when r.stage = 'cadastrou' and r.signed_up < now() - interval '30 minutes' then 'Pediu o teste e não entrou (código não usado)'
+        when r.stage = 'sem_teste' then 'Criou conta sem pedir o teste'
+        when r.stage = 'entrou' and r.signed_up < now() - interval '2 hours' then 'Entrou e quase não usou'
+        when r.stage = 'usando' and r.contacts = 0 then 'Está usando: ofereça ajuda e o plano'
+      end as reason,
+      r.last_contact, r.signed_up, r.last_seen
+    from public._crm_rows() r
+    where not r.internal
+      and (r.last_contact is null or r.last_contact < now() - interval '24 hours')
+      and coalesce(r.last_seen, r.signed_up) > now() - case when r.stage = 'tentou_pagar' then interval '30 days' else interval '14 days' end
+  ) x
+  where x.priority is not null
+  order by x.priority, x.score desc, coalesce(x.last_seen, x.signed_up) desc
+  limit 50
+$$;
+
+create or replace function public.crm_tasks()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public._require_admin();
+  return coalesce((select jsonb_agg(to_jsonb(t) order by t.priority, t.score desc) from public._crm_tasks() t), '[]'::jsonb);
+end
+$$;
+
+-- Registro de contato feito por uma automação ou por outro sistema (só com a chave secreta do servidor).
+--   select public.crm_log_contact('fulano@gmail.com', 'email', 'Boas-vindas do teste enviadas');
+-- p_channel: 'whatsapp', 'email', 'call' ou 'note'. Aparece na ficha e tira o contato das tarefas por 24 h
+-- (menos 'note', que é só anotação).
+create or replace function public.crm_log_contact(p_email text, p_channel text, p_text text, p_author text default 'automático')
+returns bigint
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_key text := public._email_key(p_email);
+  v_id bigint;
+begin
+  if v_key is null or v_key !~ '^[^@\s]+@[^@\s]+$' or char_length(v_key) > 200 then
+    raise exception 'invalid_key';
+  end if;
+  if coalesce(p_channel, '') not in ('whatsapp', 'email', 'call', 'note') then
+    raise exception 'invalid_kind';
+  end if;
+  if char_length(btrim(coalesce(p_text, ''))) not between 1 and 2000 then
+    raise exception 'invalid_note';
+  end if;
+  insert into public.crm_notes (key, author, body, kind)
+  values (v_key, left(coalesce(nullif(btrim(p_author), ''), 'automático'), 60), btrim(p_text), p_channel)
+  returning id into v_id;
+  return v_id;
+end
+$$;
+
+-- Avisos por e-mail aos sócios (api/teste.js, api/assinar.js, api/asaas-webhook.js): e-mails dos sócios
+-- e o resumo do contato. Contas internas não geram aviso (contact vem vazio).
+create or replace function public.crm_alert(p_email text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'admins', coalesce((select jsonb_agg(a.email order by a.email) from public.platform_admins a), '[]'::jsonb),
+    'contact', (select jsonb_build_object('key', r.key, 'email', r.email, 'name', r.name, 'whatsapp', r.whatsapp,
+        'shop_name', r.shop_name, 'source', r.source, 'campaign', r.campaign, 'ad', r.ad, 'device', r.device,
+        'stage', r.stage, 'score', r.score, 'plan', r.plan)
+      from public._crm_rows() r where r.key = public._email_key(p_email) and not r.internal)
+  )
+$$;
+
+-- Resumo diário para os sócios (api/cobranca.js, todo dia às 9h): números das últimas 24 h e as tarefas.
+create or replace function public.crm_digest()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with r as (select * from public._crm_rows() where not internal)
+  select jsonb_build_object(
+    'admins', coalesce((select jsonb_agg(a.email order by a.email) from public.platform_admins a), '[]'::jsonb),
+    'leads_24h', (select count(*) from r where r.signed_up > now() - interval '24 hours'),
+    'entered_24h', (select count(*) from r where r.member and r.signed_up > now() - interval '7 days'
+      and r.last_seen > now() - interval '24 hours'),
+    'visitors_24h', (select count(distinct e.visitor) from public.app_events e where e.at > now() - interval '24 hours'
+      and (e.user_id is null or e.user_id not in (select public._crm_admin_users()))),
+    'paid_total', (select count(*) from r where r.stage_auto = 'cliente'),
+    'trialing', (select count(*) from r where r.status = 'trialing' and r.member and r.period_end > now()),
+    'tasks', coalesce((select jsonb_agg(to_jsonb(t) order by t.priority, t.score desc) from (select * from public._crm_tasks() limit 15) t), '[]'::jsonb)
+  )
+$$;
+
+-- Trava do resumo diário: só o primeiro pedido de cada dia (horário de Brasília) manda o e-mail,
+-- mesmo que a rotina rode duas vezes.
+create or replace function public.crm_digest_claim()
+returns boolean
+language sql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+  select public._allow('crm:digest:' || to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM-DD'), 1, 86400)
+$$;
+
 revoke execute on function
   public.crm_is_admin(), public.log_events(text, text, jsonb, jsonb), public.crm_link_visitor(text, text, text, text, boolean),
   public.crm_purge_events(integer), public._crm_rows(), public.crm_contacts(), public.crm_contact(text),
-  public.crm_overview(integer), public.crm_save_contact(text, text, text, text[]), public.crm_add_note(text, text),
-  public.crm_delete_note(bigint)
+  public.crm_overview(integer), public.crm_save_contact(text, text, text, text[]), public.crm_add_note(text, text, text),
+  public.crm_delete_note(bigint), public._crm_tasks(), public.crm_tasks(), public.crm_log_contact(text, text, text, text),
+  public.crm_alert(text), public.crm_digest(), public.crm_digest_claim()
   from public, anon, authenticated;
 -- log_events: o único ponto novo aberto ao visitante sem login. Só grava (com limite por conexão).
 grant execute on function public.log_events(text, text, jsonb, jsonb) to anon, authenticated;
 grant execute on function
   public.crm_is_admin(), public.crm_contacts(), public.crm_contact(text), public.crm_overview(integer),
-  public.crm_save_contact(text, text, text, text[]), public.crm_add_note(text, text), public.crm_delete_note(bigint)
+  public.crm_save_contact(text, text, text, text[]), public.crm_add_note(text, text, text), public.crm_delete_note(bigint),
+  public.crm_tasks()
   to authenticated;
-grant execute on function public.crm_link_visitor(text, text, text, text, boolean), public.crm_purge_events(integer) to service_role;
+grant execute on function public.crm_link_visitor(text, text, text, text, boolean), public.crm_purge_events(integer),
+  public.crm_log_contact(text, text, text, text), public.crm_alert(text), public.crm_digest(), public.crm_digest_claim()
+  to service_role;
 
 -- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)

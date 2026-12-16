@@ -1,15 +1,19 @@
 // CRM dos sócios da Aval (#/crm). Só abre para os e-mails de public.platform_admins:
 // o servidor confere em cada chamada, esta tela só mostra o que ele devolve.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import BrandMark from "../Brand.jsx";
 import PageScroll from "../PageScroll.jsx";
 import { callRpc, hasSession } from "../auth.js";
 import {
   STAGE,
+  NOTE_KINDS,
   STAGES,
   ago,
+  contactLogText,
   describe,
+  downloadCsv,
+  emailLink,
   eventName,
   fmtDate,
   fmtDateTime,
@@ -23,11 +27,22 @@ import {
 import "./crm.css";
 
 const TABS = [
+  { id: "hoje", label: "Hoje", icon: "fa-list-check" },
   { id: "visao", label: "Visão geral", icon: "fa-chart-line" },
   { id: "pipeline", label: "Pipeline", icon: "fa-table-columns" },
   { id: "contatos", label: "Contatos", icon: "fa-address-book" },
 ];
 const PERIODS = [7, 14, 30, 90];
+
+// Registro automático: abrir o WhatsApp/e-mail ou marcar "Feito" grava na ficha do contato
+// (crm_add_note) e tira a pessoa das "Tarefas de hoje" por 24 h.
+const Actions = createContext({ log: () => {} });
+
+/** Contato pedido pelo link dos avisos por e-mail: #/crm?c=email */
+function keyFromHash() {
+  const query = window.location.hash.split("?")[1] || "";
+  return new URLSearchParams(query).get("c") || null;
+}
 
 function StageBadge({ id, manual }) {
   const stage = STAGE[id] || { label: id, color: "#555" };
@@ -48,14 +63,111 @@ function Score({ value }) {
   );
 }
 
-function WhatsButton({ contact, small }) {
+function WhatsButton({ contact, small, reason }) {
+  const { log } = useContext(Actions);
   const link = whatsappLink(contact);
   if (!link) return null;
   return (
-    <a className={`btn btn-whatsapp${small ? " btn-small" : ""}`} href={link} target="_blank" rel="noreferrer" data-track="CRM WhatsApp" onClick={(e) => e.stopPropagation()}>
+    <a className={`btn btn-whatsapp${small ? " btn-small" : ""}`} href={link} target="_blank" rel="noreferrer" data-track="CRM WhatsApp"
+      title="Abre o WhatsApp com a mensagem pronta e registra o contato na ficha"
+      onClick={(e) => {
+        e.stopPropagation();
+        log(contact, "whatsapp", reason);
+      }}>
       <i className="fa-brands fa-whatsapp" aria-hidden="true" />
       {!small && " WhatsApp"}
     </a>
+  );
+}
+
+function MailButton({ contact, small, reason }) {
+  const { log } = useContext(Actions);
+  const link = emailLink(contact);
+  if (!link) return null;
+  return (
+    <a className={`btn${small ? " btn-small" : ""}`} href={link} data-track="CRM e-mail" aria-label="E-mail"
+      title="Abre o e-mail com o texto pronto e registra o contato na ficha"
+      onClick={(e) => {
+        e.stopPropagation();
+        log(contact, "email", reason);
+      }}>
+      <i className="fa-solid fa-envelope" aria-hidden="true" />
+      {!small && " E-mail"}
+    </a>
+  );
+}
+
+function DoneButton({ contact, reason }) {
+  const { log } = useContext(Actions);
+  return (
+    <button type="button" className="btn btn-small" data-track="CRM feito" title="Já falei com essa pessoa: registra na ficha e tira da lista por 24 h"
+      onClick={(e) => {
+        e.stopPropagation();
+        log(contact, "done", reason);
+      }}>
+      <i className="fa-solid fa-check" aria-hidden="true" /> Feito
+    </button>
+  );
+}
+
+/* ---------------------------------- Hoje ----------------------------------- */
+
+function TaskList({ tasks, open }) {
+  return (
+    <ol className="crm-tasks">
+      {tasks.map((t) => (
+        <li key={t.key} className={`crm-task crm-prio-${t.priority}`}>
+          <button type="button" className="crm-task-main" onClick={() => open(t.key)} data-track="CRM abrir contato">
+            <span className="crm-task-reason">{t.reason}</span>
+            <strong>{t.name || t.email}</strong>
+            <span className="muted">{[t.shop_name, t.name ? t.email : null].filter(Boolean).join(" · ")}</span>
+            <span className="crm-task-meta">
+              <StageBadge id={t.stage} /> <Score value={t.score} />
+              <span className="muted">acesso {ago(t.last_seen || t.signed_up)}{t.last_contact ? ` · último contato ${ago(t.last_contact)}` : " · nunca contatado"}</span>
+            </span>
+          </button>
+          <div className="crm-task-actions">
+            <WhatsButton contact={t} reason={t.reason} />
+            <MailButton contact={t} reason={t.reason} small />
+            <DoneButton contact={t} reason={t.reason} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Today({ tasks, contacts, open }) {
+  const fresh = contacts
+    .filter((c) => !c.internal && c.signed_up && Date.now() - new Date(c.signed_up).getTime() < 86400000)
+    .sort((a, b) => new Date(b.signed_up) - new Date(a.signed_up));
+  return (
+    <div className="crm-grid">
+      <section className="crm-card crm-span-2">
+        <h2><i className="fa-solid fa-list-check" aria-hidden="true" /> Tarefas de hoje <span className="crm-count">{tasks.length}</span></h2>
+        <p className="muted">
+          Quem chamar, em ordem de prioridade. Abrir o WhatsApp ou o e-mail por aqui já registra o contato na ficha e tira a pessoa
+          da lista por 24 h. Use &quot;Feito&quot; quando falou por outro meio.
+        </p>
+        {tasks.length ? <TaskList tasks={tasks} open={open} /> : <p className="crm-done-all"><i className="fa-solid fa-circle-check" aria-hidden="true" /> Ninguém para chamar agora.</p>}
+      </section>
+      <section className="crm-card crm-span-2">
+        <h2><i className="fa-solid fa-user-plus" aria-hidden="true" /> Chegaram nas últimas 24 h <span className="crm-count">{fresh.length}</span></h2>
+        {fresh.length ? (
+          <ul className="crm-hot">
+            {fresh.map((c) => (
+              <li key={c.key}>
+                <button type="button" className="crm-link" onClick={() => open(c.key)} data-track="CRM abrir contato">
+                  <Score value={c.score} /> <span>{c.name || c.email}</span> <StageBadge id={c.stage} />
+                  <span className="muted">{c.source || "origem desconhecida"} · {ago(c.signed_up)}</span>
+                </button>
+                <WhatsButton contact={c} small />
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted">Nenhum cadastro novo nas últimas 24 h.</p>}
+      </section>
+    </div>
   );
 }
 
@@ -122,13 +234,10 @@ function Table({ head, rows, empty = "Nada no período." }) {
   );
 }
 
-function Overview({ overview, contacts, open }) {
+function Overview({ overview, contacts, tasks, open, showTasks }) {
   const f = overview.funnel;
   const notes = insights(overview, contacts);
-  const hot = contacts
-    .filter((c) => !c.internal && !["cliente", "perdido", "cancelou"].includes(c.stage))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 6);
+  const hot = tasks.slice(0, 6);
   return (
     <div className="crm-grid">
       <section className="crm-card crm-span-2">
@@ -161,13 +270,16 @@ function Overview({ overview, contacts, open }) {
             <ul className="crm-hot">
               {hot.map((c) => (
                 <li key={c.key}>
-                  <button type="button" className="crm-link" onClick={() => open(c.key)} data-track="CRM abrir contato">
+                  <button type="button" className="crm-link" onClick={() => open(c.key)} data-track="CRM abrir contato" title={c.reason}>
                     <Score value={c.score} /> <span>{c.name || c.email}</span> <StageBadge id={c.stage} />
                   </button>
-                  <WhatsButton contact={c} small />
+                  <WhatsButton contact={c} small reason={c.reason} />
                 </li>
               ))}
             </ul>
+            {tasks.length > hot.length && (
+              <button type="button" className="btn btn-ghost btn-small" onClick={showTasks}>Ver as {tasks.length} tarefas de hoje</button>
+            )}
           </>
         )}
       </section>
@@ -244,6 +356,7 @@ function ContactCard({ contact, open }) {
       </header>
       {contact.shop_name && <span className="muted">{contact.shop_name}</span>}
       <span className="muted">{contact.source || "origem desconhecida"} · {ago(contact.last_seen || contact.signed_up)}</span>
+      {contact.last_contact && <span className="muted"><i className="fa-solid fa-comment-dots" aria-hidden="true" /> contato {ago(contact.last_contact)}</span>}
       <footer>
         {contact.stage !== contact.stage_auto && <StageBadge id={contact.stage_auto} />}
         {(contact.tags || []).map((t) => <span key={t} className="crm-tag">{t}</span>)}
@@ -294,12 +407,15 @@ function Contacts({ contacts, open }) {
         </select>
         <label className="crm-check"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Mostrar internos</label>
         <span className="muted">{visible.length} contatos</span>
+        <button type="button" className="btn btn-small crm-export" onClick={() => downloadCsv(visible)} disabled={!visible.length} data-track="CRM exportar planilha">
+          <i className="fa-solid fa-file-arrow-down" aria-hidden="true" /> Exportar planilha
+        </button>
       </div>
       <div className="crm-table-wrap">
         <table className="crm-table crm-contacts">
           <thead>
             <tr>
-              <th>Contato</th><th>Etapa</th><th>Pontos</th><th>Origem</th><th>Cadastro</th><th>Último acesso</th><th>Uso</th><th>Pagamento</th><th />
+              <th>Contato</th><th>Etapa</th><th>Pontos</th><th>Origem</th><th>Cadastro</th><th>Último acesso</th><th>Último contato</th><th>Uso</th><th>Pagamento</th><th />
             </tr>
           </thead>
           <tbody>
@@ -315,9 +431,10 @@ function Contacts({ contacts, open }) {
                 <td>{c.source || "—"}{c.campaign && <span className="muted">{c.campaign}{c.ad ? ` · ${c.ad}` : ""}</span>}</td>
                 <td>{fmtDate(c.signed_up)}</td>
                 <td>{ago(c.last_seen)}</td>
+                <td>{c.last_contact ? ago(c.last_contact) : "nunca"}{c.contacts > 0 && <span className="muted">{c.contacts} contato(s)</span>}</td>
                 <td>{c.editor_actions} ações · {c.orders} pedidos · {c.sessions} visitas</td>
                 <td>{c.paid ? "pagou" : c.pay_attempts ? `${c.pay_attempts} tentativa(s)` : c.checkout_events ? "viu planos" : "—"}{c.pay_failures ? ` · ${c.pay_failures} recusa(s)` : ""}</td>
-                <td><WhatsButton contact={c} small /></td>
+                <td><div className="crm-row-actions"><WhatsButton contact={c} small /><MailButton contact={c} small /></div></td>
               </tr>
             ))}
           </tbody>
@@ -329,9 +446,10 @@ function Contacts({ contacts, open }) {
 
 /* ------------------------------ Ficha do contato ----------------------------- */
 
-function ContactDrawer({ contactKey, onClose, onSaved }) {
+function ContactDrawer({ contactKey, refresh, onClose, onSaved }) {
   const [state, setState] = useState({ status: "loading" });
   const [note, setNote] = useState("");
+  const [noteKind, setNoteKind] = useState("note");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(null);
   const [showClicks, setShowClicks] = useState(true);
@@ -344,7 +462,7 @@ function ContactDrawer({ contactKey, onClose, onSaved }) {
       })
       .catch((error) => setState({ status: "error", message: error.message }));
   }, [contactKey]);
-  useEffect(load, [load]);
+  useEffect(load, [load, refresh]);
 
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
@@ -374,9 +492,11 @@ function ContactDrawer({ contactKey, onClose, onSaved }) {
     if (!note.trim()) return;
     setBusy(true);
     try {
-      await callRpc("crm_add_note", { p_key: contactKey, p_body: note });
+      await callRpc("crm_add_note", { p_key: contactKey, p_body: note, p_kind: noteKind });
       setNote("");
+      setNoteKind("note");
       load();
+      if (noteKind !== "note") onSaved(); // contato registrado: sai das tarefas de hoje
     } finally {
       setBusy(false);
     }
@@ -412,8 +532,10 @@ function ContactDrawer({ contactKey, onClose, onSaved }) {
               </div>
               <div className="btn-row">
                 <WhatsButton contact={c} />
-                <a className="btn" href={`mailto:${c.email}`}><i className="fa-solid fa-envelope" aria-hidden="true" /> E-mail</a>
+                <MailButton contact={c} />
+                <DoneButton contact={c} />
               </div>
+              {c.last_contact && <p className="muted">Último contato {ago(c.last_contact)} ({fmtDateTime(c.last_contact)})</p>}
             </header>
 
             <dl className="crm-facts">
@@ -450,15 +572,20 @@ function ContactDrawer({ contactKey, onClose, onSaved }) {
             </section>
 
             <section>
-              <h3>Notas</h3>
+              <h3>Notas e contatos</h3>
               <form className="crm-note-form" onSubmit={addNote}>
                 <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: liguei, achou caro, pediu para voltar dia 20" rows={2} />
-                <button type="submit" className="btn" disabled={busy || !note.trim()}>Anotar</button>
+                <div className="crm-note-send">
+                  <select value={noteKind} onChange={(e) => setNoteKind(e.target.value)} aria-label="Tipo de registro">
+                    {["note", "call", "whatsapp", "email"].map((k) => <option key={k} value={k}>{NOTE_KINDS[k].label}</option>)}
+                  </select>
+                  <button type="submit" className="btn" disabled={busy || !note.trim()}>Anotar</button>
+                </div>
               </form>
               <ul className="crm-notes">
                 {data.notes.map((n) => (
-                  <li key={n.id}>
-                    <p>{n.body}</p>
+                  <li key={n.id} className={`is-${n.kind || "note"}`}>
+                    <p><i className={NOTE_KINDS[n.kind]?.icon || NOTE_KINDS.note.icon} aria-label={NOTE_KINDS[n.kind]?.label || "Nota"} /> {n.body}</p>
                     <span className="muted">{n.author} · {fmtDateTime(n.at)}</span>
                     <button type="button" className="btn btn-ghost btn-small" onClick={() => removeNote(n.id)} aria-label="Apagar nota">
                       <i className="fa-solid fa-trash" aria-hidden="true" />
@@ -520,17 +647,22 @@ function Gate({ icon, title, text, children }) {
 }
 
 export default function CrmPage() {
-  const [tab, setTab] = useState("visao");
+  const [tab, setTab] = useState("hoje");
   const [days, setDays] = useState(30);
   const [state, setState] = useState({ status: hasSession() ? "loading" : "out" });
-  const [openKey, setOpenKey] = useState(null);
+  const [openKey, setOpenKey] = useState(keyFromHash);
   const [updatedAt, setUpdatedAt] = useState(null);
+  const [logged, setLogged] = useState(0);
 
   const load = useCallback(async () => {
     if (!hasSession()) return setState({ status: "out" });
     try {
-      const [overview, contacts] = await Promise.all([callRpc("crm_overview", { p_days: days }), callRpc("crm_contacts")]);
-      setState({ status: "ready", overview, contacts: contacts || [] });
+      const [overview, contacts, tasks] = await Promise.all([
+        callRpc("crm_overview", { p_days: days }),
+        callRpc("crm_contacts"),
+        callRpc("crm_tasks"),
+      ]);
+      setState({ status: "ready", overview, contacts: contacts || [], tasks: tasks || [] });
       setUpdatedAt(new Date());
     } catch (error) {
       if (/forbidden/.test(error.message)) setState({ status: "forbidden" });
@@ -547,6 +679,25 @@ export default function CrmPage() {
 
   useEffect(() => {
     document.title = "CRM — Aval";
+    const onHash = () => keyFromHash() && setOpenKey(keyFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const log = useCallback(async (contact, kind, reason) => {
+    try {
+      await callRpc("crm_add_note", { p_key: contact.key, p_body: contactLogText(contact, kind, reason), p_kind: kind });
+    } catch (error) {
+      setState((s) => (s.status === "ready" ? { ...s, warning: `Não deu para registrar o contato: ${error.message}` } : s));
+    }
+    setLogged((n) => n + 1);
+    load();
+  }, [load]);
+  const actions = useMemo(() => ({ log }), [log]);
+
+  const closeDrawer = useCallback(() => {
+    setOpenKey(null);
+    if (window.location.hash.includes("?")) window.history.replaceState(null, "", "#/crm");
   }, []);
 
   if (state.status === "out") {
@@ -571,6 +722,7 @@ export default function CrmPage() {
   }
 
   return (
+    <Actions.Provider value={actions}>
     <div className="crm">
       <PageScroll />
       <header className="crm-top">
@@ -580,6 +732,7 @@ export default function CrmPage() {
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "is-active" : ""} onClick={() => setTab(t.id)}>
               <i className={`fa-solid ${t.icon}`} aria-hidden="true" /> {t.label}
+              {t.id === "hoje" && state.tasks.length > 0 && <span className="crm-count">{state.tasks.length}</span>}
             </button>
           ))}
         </nav>
@@ -595,11 +748,13 @@ export default function CrmPage() {
       </header>
       {state.warning && <p className="notice notice-error crm-warning">{state.warning}</p>}
       <main className="crm-main">
-        {tab === "visao" && <Overview overview={state.overview} contacts={state.contacts} open={setOpenKey} />}
+        {tab === "hoje" && <Today tasks={state.tasks} contacts={state.contacts} open={setOpenKey} />}
+        {tab === "visao" && <Overview overview={state.overview} contacts={state.contacts} tasks={state.tasks} open={setOpenKey} showTasks={() => setTab("hoje")} />}
         {tab === "pipeline" && <Pipeline contacts={state.contacts} open={setOpenKey} />}
         {tab === "contatos" && <Contacts contacts={state.contacts} open={setOpenKey} />}
       </main>
-      {openKey && <ContactDrawer contactKey={openKey} onClose={() => setOpenKey(null)} onSaved={load} />}
+      {openKey && <ContactDrawer contactKey={openKey} refresh={logged} onClose={closeDrawer} onSaved={load} />}
     </div>
+    </Actions.Provider>
   );
 }

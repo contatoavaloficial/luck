@@ -5,7 +5,7 @@
 // do Asaas para quem preferir cartão ou boleto. O acesso é liberado quando o pagamento entra
 // (veja asaas-webhook.js).
 
-import { SITE_URL, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia, emailDomainOk, linkLead } from "./_lib.js";
+import { SITE_URL, alertAdmins, asaas, clientIp, dropSubscriptions, missingConfig, paymentToken, pixFor, readBody, rpc, sendJson, todayBrasilia, emailDomainOk, linkLead } from "./_lib.js";
 
 const ERRORS = {
   rate_limited: [429, "Muitos cadastros a partir desta conexão. Tente de novo em uma hora."],
@@ -102,7 +102,11 @@ export default async function handler(req, res) {
     const payments = await asaas(`/subscriptions/${subscription.id}/payments`);
     const first = payments?.data?.[0];
     if (!first?.invoiceUrl) throw new Error("sem cobrança gerada");
-    const pix = await pixFor(first.id);
+    const [pix] = await Promise.all([
+      pixFor(first.id),
+      // aviso aos sócios: cobrança gerada (lead quente)
+      alertAdmins(text(body.email, 200).toLowerCase(), "checkout", { plan: signup.name, value: first.value ?? signup.price, id: first.id }),
+    ]);
     return sendJson(res, 200, {
       ok: true,
       payUrl: first.invoiceUrl,

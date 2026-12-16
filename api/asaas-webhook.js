@@ -5,7 +5,7 @@
 // com o "Token de autenticação" igual a ASAAS_WEBHOOK_TOKEN. Eventos: cobranças e assinaturas.
 
 import { sendMetaEvents } from "./_meta.js";
-import { SITE_URL, missingConfig, readBody, rpc, sameSecret, sendAccessEmail, sendJson, sendNotice } from "./_lib.js";
+import { SITE_URL, alertAdmins, missingConfig, readBody, rpc, sameSecret, sendAccessEmail, sendJson, sendNotice } from "./_lib.js";
 
 const brDate = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 
@@ -89,9 +89,12 @@ export default async function handler(req, res) {
   if ((result.action === "activated" || result.action === "reactivated") && payment?.id) {
     // Conversão de compra para os anúncios (mesmo id que o pixel usa na página de pagamento).
     const value = Number(payment.value) || undefined;
-    await sendMetaEvents([
-      { name: "Purchase", id: payment.id, email: result.email, value, sourceUrl: `${SITE_URL}/#/pagar` },
-      { name: "Subscribe", id: payment.id, email: result.email, value, sourceUrl: `${SITE_URL}/#/pagar` },
+    await Promise.all([
+      sendMetaEvents([
+        { name: "Purchase", id: payment.id, email: result.email, value, sourceUrl: `${SITE_URL}/#/pagar` },
+        { name: "Subscribe", id: payment.id, email: result.email, value, sourceUrl: `${SITE_URL}/#/pagar` },
+      ]),
+      alertAdmins(result.email, "paid", { value, id: payment.id }), // aviso aos sócios
     ]);
   }
   return sendJson(res, 200, { ok: true, action: result.action });
