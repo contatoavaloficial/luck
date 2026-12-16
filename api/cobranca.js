@@ -101,11 +101,17 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("cobranca: limpeza de eventos antigos", error.message);
   }
+  let studio = 0;
+  try {
+    studio = await rpc("studio_sweep", {}); // AI Design Studio: reconstruções presas devolvem o crédito
+  } catch (error) {
+    console.error("cobranca: studio", error.message);
+  }
   let digest = false;
   try {
     digest = await sendDigest(); // resumo diário do CRM para os sócios (uma vez por dia)
   } catch (error) {
     console.error("cobranca: resumo do CRM", error.message);
   }
-  return sendJson(res, 200, { ok: true, due: (due || []).length, journey: (journey.items || []).length, sent, dropped, purged, oldEvents, digest });
+  return sendJson(res, 200, { ok: true, due: (due || []).length, journey: (journey.items || []).length, sent, dropped, purged, oldEvents, studio, digest });
 }

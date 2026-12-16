@@ -33,6 +33,25 @@ export default async function handler(req, res) {
   if (!event) return sendJson(res, 400, { error: "event" });
   const eventId = String(body.id || `${event}:${payment?.id || body.subscription?.id || ""}:${payment?.status || ""}`);
 
+  // Recarga de créditos do AI Design Studio (cobrança avulsa, externalReference "studio:<recarga>").
+  const studioRef = String(payment?.externalReference || "").match(/^studio:([0-9a-f-]{36})$/);
+  if (studioRef && ["PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"].includes(event)) {
+    try {
+      const credited = await rpc("studio_topup_paid", { p_topup: studioRef[1], p_payment: String(payment.id), p_value: Number(payment.value) || 0 });
+      if (credited.action === "credited" && credited.email) {
+        await sendNotice(
+          credited.email,
+          "Aval: créditos do AI Design Studio liberados",
+          `Recebemos o pagamento da recarga. ${credited.credits} créditos já estão no saldo da sua gráfica e podem ser usados por toda a equipe.`,
+          { button: "Abrir o Studio", link: `${SITE_URL}/#/studio` },
+        ).catch((error) => console.error("webhook: e-mail da recarga", error.message));
+      }
+    } catch (error) {
+      console.error("webhook: recarga do studio", error.message);
+      return sendJson(res, 500, { error: "db" }); // o Asaas tenta de novo (crédito é idempotente)
+    }
+  }
+
   let result;
   try {
     result = await rpc("billing_event", {

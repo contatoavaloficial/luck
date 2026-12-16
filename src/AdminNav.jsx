@@ -1,6 +1,7 @@
 import NotificationBell from "./notifications/NotificationBell.jsx";
 import { openHelp, useGuide } from "./onboarding/onboarding.js";
 import { useIsAdmin } from "./crm/crmData.js";
+import { useStudioAllowed } from "./studio/api.js";
 
 const AREAS = [
   { id: "editor", label: "Editor", icon: "fa-shirt", hash: "#/" },
@@ -15,10 +16,13 @@ export default function AdminNav({ current, go }) {
   const helpLabel = pending ? `Ajuda: primeiros passos ${guide.done} de ${guide.total}` : "Ajuda e suporte";
   // Só os sócios da Aval veem o botão (o servidor confere de novo dentro do CRM).
   const admin = useIsAdmin();
+  // AI Design Studio: só aparece para gráficas liberadas (antes do lançamento, beta).
+  const studio = useStudioAllowed();
+  const areas = studio ? [...AREAS.slice(0, 2), { id: "studio", label: "AI Design Studio", icon: "fa-wand-magic-sparkles", hash: "#/studio" }, ...AREAS.slice(2)] : AREAS;
   return (
     <>
       <nav className="admin-nav" aria-label="Áreas da gráfica">
-        {AREAS.map((area) => (
+        {areas.map((area) => (
           <button
             key={area.id}
             type="button"
