@@ -37,14 +37,44 @@
   --accent-line: rgba(0, 216, 121, 0.45);
   --glow: 0 0 0 1px rgba(0, 216, 121, 0.35), 0 6px 22px rgba(0, 216, 121, 0.16);
 
+  /* Futuristic Glass: vidro discreto (grafite translúcido + desfoque de 10 a 14px) */
+  --glass-soft: rgba(17, 24, 20, 0.55);
+  --glass-strong: rgba(12, 17, 14, 0.78);
+  --glass-hi: rgba(255, 255, 255, 0.035); /* reflexo na borda de cima */
+  --blur: 12px;
+  --muted-2: #6f8278;
+
+  /* estados de qualquer elemento selecionável (cards, abas, opções, botões) */
+  --state-rest: rgba(255, 255, 255, 0.025);
+  --state-hover: rgba(255, 255, 255, 0.055);
+  --state-selected: rgba(0, 216, 121, 0.1);
+  --state-press: rgba(255, 255, 255, 0.08);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px rgba(0, 216, 121, 0.85);
+
+  --radius-sm: 8px;
   --radius: 10px;
+  --radius-md: 12px;
   --radius-lg: 14px;
+  --radius-xl: 18px;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --lift: 0 8px 22px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(232, 238, 235, 0.06);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --fast: 140ms;
+  --fast: 150ms;
+  --med: 200ms;
   --slow: 260ms;
   --tap: 40px;
   --rail: 76px;
+  --rail-open: 296px;
   --font-display: "Montserrat Variable", Montserrat, "Inter Variable", Inter, system-ui, sans-serif;
 
   color-scheme: dark;

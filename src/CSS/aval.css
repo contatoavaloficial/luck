@@ -122,12 +122,15 @@ h2,
 /* ---------- Estrutura: barra lateral (computador) + área ---------- */
 
 .shell {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   height: 100dvh;
 }
 
 .shell-main {
+  position: relative;
+  z-index: 1;
   min-width: 0;
   min-height: 0;
 }
@@ -139,6 +142,22 @@ h2,
 @media (min-width: 900px) {
   .shell {
     grid-template-columns: var(--rail) minmax(0, 1fr);
+    transition: grid-template-columns var(--med) var(--ease);
+  }
+
+  /* a área fica sempre na 2ª coluna, mesmo com a barra aberta por cima (fora da grade) */
+  .shell-main {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .shell:has(.is-presenting) .shell-main {
+    grid-column: 1;
+  }
+
+  /* aberta e fixa (tela larga, fora do editor): empurra o conteúdo */
+  .shell:has(.rail.is-open:not(.is-overlay)) {
+    grid-template-columns: var(--rail-open) minmax(0, 1fr);
   }
 
   .rail {
@@ -148,13 +167,32 @@ h2,
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
+    width: 100%;
     min-height: 0;
-    padding: 12px 8px calc(12px + env(safe-area-inset-bottom));
+    padding: 12px 6px calc(12px + env(safe-area-inset-bottom));
     border-right: 1px solid var(--glass-border);
-    background:
-      linear-gradient(180deg, rgba(0, 216, 121, 0.04), transparent 30%),
-      var(--panel);
+    background: var(--glass-strong);
+    backdrop-filter: blur(var(--blur)) saturate(140%);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+    overflow-x: hidden;
     overflow-y: auto;
+    transition:
+      width var(--med) var(--ease),
+      box-shadow var(--med) var(--ease);
+  }
+
+  .rail.is-open {
+    padding-inline: 10px;
+  }
+
+  /* por cima do conteúdo (editor e telas médias): a coluna continua estreita */
+  .rail.is-overlay.is-open {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 70;
+    width: var(--rail-open);
+    box-shadow: var(--shadow-lg);
+    animation: aval-slide-in var(--med) var(--ease);
   }
 
   /* com a barra lateral, a barra de cima não repete a logo nem as áreas */
@@ -173,15 +211,27 @@ h2,
   }
 }
 
+.rail-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+
 .rail-brand {
   display: grid;
   place-items: center;
+  width: 100%;
   height: 44px;
-  margin-bottom: 8px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   cursor: pointer;
+}
+
+.rail.is-open .rail-brand {
+  justify-items: start;
+  padding: 0 12px;
 }
 
 .rail-brand img {
@@ -189,9 +239,34 @@ h2,
   height: auto;
 }
 
+.rail.is-open .rail-brand img {
+  width: 72px;
+}
+
 .rail-items {
   display: grid;
   gap: 4px;
+}
+
+.rail-group {
+  margin: 12px 12px 4px;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rail.is-open .rail-item.is-active::before {
+  left: -11px;
+}
+
+.rail-group:first-child {
+  margin-top: 2px;
+}
+
+.rail:not(.is-open) .rail-group {
+  display: none;
 }
 
 .rail-item.admin-nav-item {
@@ -201,7 +276,8 @@ h2,
   gap: 5px;
   min-height: 58px;
   padding: 9px 4px 8px;
-  border-radius: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -210,11 +286,46 @@ h2,
   white-space: normal;
   transition:
     background var(--fast) var(--ease),
-    color var(--fast) var(--ease);
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+.rail.is-open .rail-item.admin-nav-item {
+  grid-template-columns: 22px minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 12px;
+  font-size: 14px;
+  text-align: left;
+}
+
+.rail-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rail.is-open .rail-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-hint {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rail-item i {
   font-size: 17px;
+  text-align: center;
   transition: transform var(--fast) var(--ease);
 }
 
@@ -223,13 +334,19 @@ h2,
 }
 
 .rail-item:hover {
-  background: var(--surface);
+  border-color: var(--glass-border);
+  background: var(--state-hover);
 }
 
 .rail-item.admin-nav-item.is-active {
-  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  background: var(--state-selected);
   color: #e9fff4;
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.rail-item.is-active i {
+  color: var(--blue);
 }
 
 .rail-item.is-active::before {
@@ -237,15 +354,55 @@ h2,
   position: absolute;
   top: 14px;
   bottom: 14px;
-  left: -8px;
+  left: -7px;
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--blue);
   box-shadow: 0 0 12px rgba(0, 216, 121, 0.7);
 }
 
-.rail-crm {
+.rail-foot {
+  display: grid;
+  gap: 4px;
   margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.rail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.rail.is-open .rail-toggle {
+  justify-content: flex-start;
+  padding: 0 14px;
+}
+
+.rail-toggle:hover {
+  background: var(--state-hover);
+  color: var(--text);
+}
+
+@keyframes aval-slide-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(-12px);
+  }
 }
 
 /* ---------- Painéis do editor ---------- */
@@ -1148,40 +1305,87 @@ button.kpi:hover {
   transform: rotate(180deg);
 }
 
+/* gaveta das áreas (celular e tablet): entra pela esquerda, por cima de tudo */
+.area-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+}
+
+.area-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(3, 6, 4, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  cursor: pointer;
+  animation: aval-fade var(--med) var(--ease);
+}
+
 .area-menu {
   position: absolute;
-  z-index: 80;
-  top: calc(100% + 6px);
-  left: 0;
-  display: grid;
-  gap: 2px;
-  min-width: 220px;
-  padding: 6px;
-  border: 1px solid var(--glass-border);
-  border-radius: 14px;
-  background: rgba(14, 20, 17, 0.96);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  animation: aval-rise var(--fast) var(--ease);
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(86vw, var(--rail-open));
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+  border-right: 1px solid var(--glass-border);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(var(--blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+  overflow-y: auto;
+  animation: aval-slide-in var(--med) var(--ease);
+}
+
+.area-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 4px 0 10px;
+  margin-bottom: 4px;
 }
 
 .area-menu .admin-nav-item {
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  justify-content: stretch;
   gap: 12px;
-  min-height: 44px;
-  padding: 0 12px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   font-size: 14px;
+  text-align: left;
   text-decoration: none;
 }
 
 .area-menu .admin-nav-item i {
-  width: 18px;
+  width: 22px;
   text-align: center;
 }
 
+.area-menu .admin-nav-item.is-active {
+  border-color: var(--accent-line);
+  background: var(--state-selected);
+}
+
+.area-menu .admin-nav-item.is-active i {
+  color: var(--blue);
+}
+
 .area-menu .admin-nav-item span {
-  display: inline;
+  display: grid;
+}
+
+@keyframes aval-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 @media (max-width: 420px) {

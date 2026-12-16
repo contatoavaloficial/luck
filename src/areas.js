@@ -1,13 +1,24 @@
 // Áreas da gráfica, na ordem em que aparecem na navegação (barra lateral no computador,
-// barra de cima no celular). Para criar uma área nova: some aqui e trate a rota em App.jsx (readRoute).
+// gaveta no celular). Para criar uma área nova: some aqui e trate a rota em App.jsx (readRoute).
 // Campo opcional `visible(shop)`: a área só aparece para as gráficas em que ele devolver true.
+// `group` agrupa as áreas na barra lateral aberta; `hint` é a linha explicativa embaixo do nome.
+export const AREA_GROUPS = [
+  { id: "geral", label: "Geral" },
+  { id: "criar", label: "Criação" },
+  { id: "pedidos", label: "Pedidos" },
+  { id: "conta", label: "Conta" },
+];
+
 export const AREAS = [
-  { id: "home", label: "Início", icon: "fa-house", hash: "#/inicio" },
-  { id: "editor", label: "Editor 3D", short: "Editor", icon: "fa-shirt", hash: "#/" },
-  { id: "orders", label: "Aprovações", icon: "fa-clipboard-check", hash: "#/aprovacoes", tour: "aprovacoes" },
-  { id: "production", label: "Produção", icon: "fa-industry", hash: "#/producao" },
-  { id: "settings", label: "Configurações", short: "Ajustes", icon: "fa-gear", hash: "#/configuracoes" },
+  { id: "home", label: "Início", icon: "fa-house", hash: "#/inicio", group: "geral", hint: "Visão geral e indicadores" },
+  { id: "editor", label: "Editor 3D", short: "Editor", icon: "fa-shirt", hash: "#/", group: "criar", hint: "Montar o mockup da camisa" },
+  { id: "orders", label: "Aprovações", icon: "fa-clipboard-check", hash: "#/aprovacoes", tour: "aprovacoes", group: "pedidos", hint: "Links e respostas dos clientes" },
+  { id: "production", label: "Produção", icon: "fa-industry", hash: "#/producao", group: "pedidos", hint: "Da fila até a entrega" },
+  { id: "settings", label: "Configurações", short: "Ajustes", icon: "fa-gear", hash: "#/configuracoes", group: "conta", hint: "Ajustes da gráfica e da equipe" },
 ];
 
 // AI Design Studio (src/studio/): entra logo depois do Editor 3D, só para gráficas liberadas.
-export const STUDIO = { id: "studio", label: "AI Design Studio", short: "Studio", icon: "fa-wand-magic-sparkles", hash: "#/studio" };
+export const STUDIO = {
+  id: "studio", label: "AI Design Studio", short: "Studio", icon: "fa-wand-magic-sparkles", hash: "#/studio",
+  group: "criar", hint: "Arte editável a partir de uma imagem",
+};

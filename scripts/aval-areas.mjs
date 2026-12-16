@@ -295,6 +295,31 @@ try {
   await wait(page, 1000);
   await snap(page, "computador-configuracoes");
 
+  // Barra lateral: recolhe, abre de novo e, no editor, abre por cima do 3D
+  await page.locator(".rail-toggle").click();
+  await wait(page, 400);
+  ok("barra lateral recolhe só nos ícones", !(await page.locator(".rail").evaluate((el) => el.classList.contains("is-open"))) && (await page.locator(".rail").boundingBox()).width < 100);
+  await snap(page, "computador-barra-recolhida");
+  await page.locator(".rail-toggle").click();
+  await wait(page, 400);
+  ok("barra lateral aberta tem ~296px", Math.abs((await page.locator(".rail").boundingBox()).width - 296) < 4);
+  await page.locator(".rail-item", { hasText: "Editor" }).click();
+  await wait(page, 1500);
+  const stageBefore = (await page.locator(".app-editor .stage").boundingBox()).width;
+  await page.locator(".rail-toggle").click();
+  await wait(page, 500);
+  ok("no editor a barra abre por cima sem diminuir o 3D", (await page.locator(".app-editor .stage").boundingBox()).width === stageBefore && (await page.locator(".rail").boundingBox()).width > 280);
+  await snap(page, "computador-editor-barra-aberta");
+  await page.keyboard.press("Escape");
+  await wait(page, 300);
+  ok("Esc fecha a barra no editor", !(await page.locator(".rail").evaluate((el) => el.classList.contains("is-open"))));
+  await page.goto(`${SITE}/#/crm`);
+  await wait(page, 2500);
+  await snap(page, "computador-crm");
+  await page.goto(`${SITE}/#/studio`);
+  await wait(page, 2500);
+  await snap(page, "computador-studio");
+
   // Celular: mesma conta
   const state = await context.storageState();
   const phone = await browser.newContext({ storageState: state, viewport: { width: 390, height: 844 }, deviceScaleFactor: DSF, isMobile: true, hasTouch: true, locale: "pt-BR", timezoneId: "America/Sao_Paulo" });
@@ -307,6 +332,14 @@ try {
     ok(`celular · ${name}: sem barra lateral e sem rolagem lateral`, !(await mobile.locator(".rail").isVisible()) && !(await sideways(mobile)));
     await snap(mobile, `celular-${name}`);
   }
+  await mobile.locator(".area-menu-btn >> visible=true").click();
+  await mobile.waitForSelector(".area-drawer .area-menu");
+  await wait(mobile, 400);
+  ok("celular: áreas abrem numa gaveta lateral", (await mobile.locator(".area-menu").boundingBox()).x === 0);
+  await snap(mobile, "celular-gaveta");
+  await mobile.locator(".area-menu .admin-nav-item", { hasText: "Produção" }).click();
+  await wait(mobile, 1200);
+  ok("celular: gaveta navega e fecha", mobile.url().includes("#/producao") && (await mobile.locator(".area-drawer").count()) === 0);
   await phone.close();
   await context.close();
 } catch (error) {

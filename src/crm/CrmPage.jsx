@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import BrandMark from "../Brand.jsx";
+import AmbientLights from "../AmbientLights.jsx";
 import PageScroll from "../PageScroll.jsx";
 import { callRpc, hasSession } from "../auth.js";
 import {
@@ -754,6 +755,7 @@ export default function CrmPage() {
   return (
     <Actions.Provider value={actions}>
     <div className="crm">
+      <AmbientLights />
       <PageScroll />
       <header className="crm-top">
         <a href="#/" className="crm-brand" aria-label="Voltar para a plataforma"><BrandMark /></a>

@@ -1,0 +1,443 @@
+/* =====================================================================
+   Aval: Futuristic Glass (16/12/2026)
+   Carrega depois de app.css e aval.css. Usa só os tokens de :root (app.css):
+   --glass-*, --blur, --state-*, --radius-*, --shadow-*, --space-*, --fast/--med.
+   Regras: vidro é detalhe (desfoque só em barras, painéis, menus e janelas);
+   cards são translúcidos sem desfoque; verde só em destaque e seleção.
+   ===================================================================== */
+
+/* ---------- Fundo vivo: luzes opacas que se movem devagar ---------- */
+
+body {
+  background: var(--bg);
+}
+
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1; /* atrás de tudo, por cima só do fundo da página */
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.ambient span {
+  position: absolute;
+  width: 62vmax;
+  height: 62vmax;
+  border-radius: 50%;
+  opacity: 0.8;
+  will-change: transform;
+}
+
+.ambient span:nth-child(1) {
+  top: -30vmax;
+  left: -18vmax;
+  background: radial-gradient(closest-side, rgba(0, 216, 121, 0.16), rgba(0, 216, 121, 0.05) 55%, transparent);
+  animation: ambient-a 46s ease-in-out infinite alternate;
+}
+
+.ambient span:nth-child(2) {
+  right: -26vmax;
+  bottom: -34vmax;
+  background: radial-gradient(closest-side, rgba(8, 169, 87, 0.15), rgba(8, 169, 87, 0.04) 55%, transparent);
+  animation: ambient-b 58s ease-in-out infinite alternate;
+}
+
+.ambient span:nth-child(3) {
+  top: 18%;
+  left: 38%;
+  width: 40vmax;
+  height: 40vmax;
+  background: radial-gradient(closest-side, rgba(110, 160, 140, 0.09), transparent 70%);
+  animation: ambient-c 64s ease-in-out infinite alternate;
+}
+
+/* textura fina por cima das luzes: evita faixas no degradê */
+.ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 120%, rgba(0, 0, 0, 0.35), transparent 60%);
+}
+
+@keyframes ambient-a {
+  to {
+    transform: translate3d(22vw, 16vh, 0) scale(1.08);
+  }
+}
+
+@keyframes ambient-b {
+  to {
+    transform: translate3d(-24vw, -14vh, 0) scale(0.94);
+  }
+}
+
+@keyframes ambient-c {
+  0% {
+    transform: translate3d(-12vw, 6vh, 0);
+  }
+  100% {
+    transform: translate3d(14vw, -10vh, 0) scale(1.15);
+  }
+}
+
+/* as telas deixam o fundo aparecer */
+.shell .app,
+.shell .app-studio,
+body .crm {
+  background: transparent;
+}
+
+/* ---------- Superfícies de vidro (com desfoque) ---------- */
+
+.topbar,
+.app-editor .panel-body,
+.app-editor .tabs,
+.modal,
+.notif-panel,
+.crm .crm-top,
+.crm .crm-drawer,
+.settings-nav,
+.view-bar {
+  background-color: var(--glass-strong);
+  backdrop-filter: blur(var(--blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+}
+
+.topbar {
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+}
+
+.modal {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--glass-hi);
+}
+
+/* ---------- Cards e blocos (translúcidos, sem desfoque) ---------- */
+
+.card,
+.home-card,
+.kpi,
+.kanban-col,
+.order-row,
+.stat-card,
+.project-card,
+.crm .crm-card,
+.crm .crm-kcard,
+.app-studio .studio-pack,
+.app-studio .studio-upload,
+.settings-body > section,
+.order-box {
+  border-color: var(--glass-border);
+  background-color: var(--glass-soft);
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-sm);
+}
+
+.kpi,
+.home-card,
+.card,
+.kanban-col,
+.crm .crm-card {
+  border-radius: var(--radius-lg);
+}
+
+/* evita card dentro de card: o que já está num bloco de vidro fica plano */
+.home-card .project-card,
+.kanban-col .prod-card,
+.card .card {
+  box-shadow: none;
+}
+
+/* ---------- Elementos selecionáveis: um só jeito de mostrar estado ---------- */
+
+/* NORMAL: fundo escuro e borda discreta */
+.model-card,
+.preset,
+.ambient-card,
+.plan-card,
+.stage-option,
+.art-card,
+.thumb-btn,
+.project-card,
+.prod-card,
+.order-row,
+.settings-nav-item,
+.chip,
+.segmented button,
+.crm .crm-tabs button,
+.studio-main [role="radio"],
+.studio-main .is-selected {
+  position: relative;
+  border: 1px solid var(--border);
+  background-color: var(--state-rest);
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    box-shadow var(--med) var(--ease),
+    color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+.segmented {
+  border-color: var(--glass-border);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.segmented button,
+.chip {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+/* HOVER: elevação sutil e luz leve */
+:is(.model-card, .preset, .ambient-card, .plan-card, .stage-option, .thumb-btn, .project-card, .prod-card, .order-row):not(:disabled):not(.is-active):not(.is-selected):hover {
+  border-color: var(--border-strong);
+  background-color: var(--state-hover);
+  box-shadow: var(--lift);
+  transform: translateY(-1px);
+}
+
+:is(.chip, .segmented button, .settings-nav-item, .crm .crm-tabs button, .studio-main [role="radio"]):not(:disabled):not(.is-active):hover {
+  background-color: var(--state-hover);
+  color: var(--text);
+}
+
+.art-card:not(.is-selected):hover {
+  border-color: var(--border-strong);
+  background-color: var(--state-hover);
+}
+
+/* CLIQUE: afunda um pouco */
+:is(.model-card, .preset, .ambient-card, .plan-card, .stage-option, .thumb-btn, .chip, .segmented button, .btn, .rail-item, .tab):not(:disabled):active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* SELECIONADO: borda verde, fundo levemente iluminado e indicador */
+.model-card.is-active,
+.preset.is-active,
+.preset-custom.is-active,
+.ambient-card.is-active,
+.plan-card.is-active,
+.stage-option.is-active,
+.thumb-btn.is-active,
+.art-card.is-selected,
+.settings-nav-item.is-active,
+.chip.is-active,
+.segmented button.is-active,
+.crm .crm-tabs button.is-active,
+.studio-main [role="radio"].is-active,
+.studio-main .is-selected,
+.notif-tab.is-active {
+  border-color: var(--accent-line);
+  background-color: var(--state-selected);
+  color: #eafff5;
+  box-shadow: 0 0 0 1px rgba(0, 216, 121, 0.22), 0 6px 20px rgba(0, 216, 121, 0.08);
+}
+
+.chip.is-active,
+.segmented button.is-active {
+  color: var(--green-text);
+  font-weight: 700;
+}
+
+/* indicador de seleção nos cards: selo verde com ✓ no canto */
+:is(.model-card, .ambient-card, .plan-card, .stage-option).is-active::after {
+  content: "\f00c";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--on-accent);
+  font-family: "Font Awesome 6 Free";
+  font-size: 10px;
+  font-weight: 900;
+  box-shadow: 0 0 0 3px rgba(9, 13, 11, 0.7);
+  animation: aval-pop var(--med) var(--ease);
+}
+
+/* nas opções em lista, o indicador é uma barrinha à esquerda */
+:is(.preset, .settings-nav-item).is-active::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -1px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--blue);
+}
+
+@keyframes aval-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* DESABILITADO: menos contraste, ainda legível */
+:is(.btn, .icon-btn, .chip, .segmented button, .model-card, .preset, .stage-option, .rail-item, .tab):disabled,
+:is(.btn, .icon-btn, .chip):is([aria-disabled="true"]) {
+  opacity: 0.45;
+  box-shadow: none;
+  filter: saturate(0.4);
+  cursor: not-allowed;
+}
+
+/* FOCO (teclado): anel verde visível em tudo que é clicável */
+:is(button, a, [role="button"], [role="tab"], [role="radio"], summary, label.icon-btn):focus-visible,
+:is(input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Botões ---------- */
+
+.btn:not(.btn-primary):not(.btn-danger) {
+  border-color: var(--glass-border);
+  background-color: rgba(255, 255, 255, 0.04);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0));
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+}
+
+.btn:not(.btn-primary):not(.btn-danger):not(:disabled):hover {
+  border-color: var(--border-strong);
+  background-color: var(--state-hover);
+  transform: translateY(-1px);
+}
+
+.btn-primary:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.btn.is-active {
+  border-color: var(--accent-line);
+  background-color: var(--state-selected);
+  color: var(--green-text);
+}
+
+.icon-btn:hover {
+  background: var(--state-hover);
+}
+
+.icon-btn.is-active {
+  border-color: var(--accent-line);
+  background: var(--state-selected);
+  color: var(--blue);
+}
+
+/* ---------- Campos ---------- */
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+select,
+textarea {
+  border-color: var(--border);
+  background-color: rgba(0, 0, 0, 0.28);
+  transition:
+    border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):hover,
+select:hover,
+textarea:hover {
+  border-color: var(--border-strong);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent-line);
+  background-color: rgba(0, 0, 0, 0.36);
+}
+
+input[type="range"] {
+  accent-color: var(--blue);
+}
+
+/* ---------- Painéis: hierarquia (título compacto, explicação, divisor discreto) ---------- */
+
+.section {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.section:last-child {
+  border-bottom: 0;
+}
+
+.section-title,
+.section > h2,
+.section > header h2 {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* abertura suave de painéis e conteúdos */
+.panel-body > *,
+.art-adjust,
+.art-preview,
+.text-art,
+.modal,
+.area-menu {
+  animation-duration: var(--med);
+}
+
+/* ---------- Editor: abas de ferramentas como botões de vidro ---------- */
+
+@media (min-width: 900px) and (min-height: 541px) {
+  .app-editor .tabs {
+    border-right: 1px solid var(--glass-border);
+  }
+
+  .app-editor .tab {
+    margin: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+  }
+
+  .app-editor .tab:hover {
+    background: var(--state-hover);
+  }
+
+  .app-editor .tab.is-active {
+    border-color: var(--accent-line);
+    background: var(--state-selected);
+    color: #eafff5;
+  }
+
+  .app-editor .tab.is-active i {
+    color: var(--blue);
+  }
+
+  .app-editor .panel-body {
+    border-left: 1px solid var(--glass-border);
+  }
+}
+
+/* ---------- Movimento reduzido: tudo parado ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient span {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

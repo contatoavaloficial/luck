@@ -4,6 +4,8 @@ import "@fontsource-variable/montserrat";
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import "./CSS/app.css";
 import "./CSS/aval.css";
+import "./CSS/glass.css";
+import AmbientLights from "./AmbientLights.jsx";
 import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
@@ -881,6 +883,7 @@ function Workspace({ initialShop, onLogout }) {
     <ShopContext.Provider value={shopValue}>
       <NotificationsProvider shop={shop} go={go}>
       <div className="shell">
+      <AmbientLights />
       <AppRail current={route.screen} go={go} />
       <div className="shell-main">
       <EditorApp
