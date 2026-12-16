@@ -4,6 +4,8 @@ import BrandMark from "./Brand.jsx";
 import { loadArtFile } from "./artFiles.js";
 import Production from "./production/Production.jsx";
 import AdminNav from "./AdminNav.jsx";
+import Tour, { tourSteps } from "./onboarding/Tour.jsx";
+import { setTourResult, emit, useGuide } from "./onboarding/onboarding.js";
 import { versionLabel } from "./orders.js";
 import { clientMessage, preferencesOf, useShop } from "./shop.js";
 import {
@@ -988,6 +990,8 @@ export default function Editor({
   onPresent,
   onLogout,
   go,
+  shop,
+  active: visible = true,
   linked,
   approvalLink,
   approvalStale,
@@ -1010,6 +1014,58 @@ export default function Editor({
 
   const active = TABS.find((item) => item.id === tab);
   const artCount = Object.keys(arts).length;
+
+  // Guia ao vivo: abre sozinho no primeiro acesso de cada pessoa (com a camisa já carregada)
+  // e de novo quando pedido pela Central de ajuda.
+  const guide = useGuide();
+  const [touring, setTouring] = useState(false);
+  const modelReady = partsInfo.parts.length > 0;
+  const autoTour = visible && Boolean(shop) && guide.owner && guide.tour === null;
+  useEffect(() => {
+    if (!autoTour || touring) return undefined;
+    // espera a camisa aparecer (ou 5 s, em aparelho lento) para o guia apontar para ela
+    const timer = setTimeout(() => {
+      setTouring(true);
+      emit("guia_iniciado", { origem: "primeiro_acesso" });
+    }, modelReady ? 700 : 5000);
+    return () => clearTimeout(timer);
+  }, [autoTour, touring, modelReady]);
+  useEffect(() => {
+    const onTour = () => {
+      setTouring(true);
+      emit("guia_iniciado", { origem: "ajuda" });
+    };
+    const onTab = (event) => {
+      if (!TABS.some((item) => item.id === event.detail)) return;
+      setTab(event.detail);
+      setSheetOpen(true);
+      if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    };
+    window.addEventListener("aval:tour", onTour);
+    window.addEventListener("aval:aba", onTab);
+    return () => {
+      window.removeEventListener("aval:tour", onTour);
+      window.removeEventListener("aval:aba", onTab);
+    };
+  }, []);
+  const steps = useMemo(
+    () => tourSteps({ trial: shop?.billing?.status === "trialing", canApprove: Boolean(actions.openSend) }),
+    [shop?.billing?.status, actions.openSend],
+  );
+  const onTourStep = useMemo(
+    () => (step) => {
+      if (step.tab) {
+        setTab(step.tab);
+        if (bodyRef.current) bodyRef.current.scrollTop = 0;
+      }
+      if (step.sheet !== undefined) setSheetOpen(step.sheet);
+    },
+    [],
+  );
+  const finishTour = (result, at) => {
+    setTouring(false);
+    setTourResult(result, { passo: steps[at]?.id, de: steps.length });
+  };
 
   return (
     <>
@@ -1036,6 +1092,7 @@ export default function Editor({
             <button
               type="button"
               className="btn btn-primary"
+              data-tour="enviar"
               onClick={() => {
                 setTab("enviar");
                 setSheetOpen(true);
@@ -1050,6 +1107,7 @@ export default function Editor({
             <button
               type="button"
               className="btn btn-primary"
+              data-tour="enviar"
               onClick={() => {
                 setTab("enviar");
                 setSheetOpen(true);
@@ -1144,6 +1202,17 @@ export default function Editor({
           </div>
         </aside>
       </main>
+      {touring && visible && (
+        <Tour
+          steps={steps}
+          onStep={onTourStep}
+          onFinish={finishTour}
+          onStart={() => {
+            setTab("artes");
+            setSheetOpen(true);
+          }}
+        />
+      )}
     </>
   );
 }

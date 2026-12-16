@@ -28,6 +28,9 @@ import { loadRemoteArt } from "./artFiles.js";
 import { cloudReady, fetchMockup, publishMockup } from "./cloud.js";
 import { addVersion, createOrder, fileUrl, getOrder, logLink, modelLabel, newDraft, versionLabel, versionToMockup } from "./orders.js";
 import PageScroll from "./PageScroll.jsx";
+import HelpCenter from "./onboarding/HelpCenter.jsx";
+import { markStep, setGuideOwner } from "./onboarding/onboarding.js";
+import { sessionEmail } from "./auth.js";
 
 const slug = (text) =>
   (text || "mockup")
@@ -115,6 +118,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         setShare({ status: "working", done, total }),
       );
       setShare({ status: "done", url: buildCloudLink(id), withArts: true, artCount, at });
+      markStep("enviado");
       showToast("Link pronto para enviar.", "success");
     } catch (error) {
       console.error("Falha ao publicar o mockup:", error);
@@ -185,6 +189,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         revoked: linked ? linked.revoked : false,
       });
       setSentAt(at);
+      markStep("enviado");
       setSending({ status: "idle" });
       setSendOpen(false);
       showToast(
@@ -313,8 +318,11 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     updateDesign(patch) {
       setDesign((current) => ({ ...current, ...patch }));
       touch();
+      if (patch.gender || patch.style) markStep("modelo");
+      if (patch.colors) markStep("cores");
     },
     setArt(part, art) {
+      if (art) markStep("arte");
       setArts((current) => {
         const next = { ...current };
         if (art) next[part] = art;
@@ -420,6 +428,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         onLogout={onLogout}
         go={go}
         shop={shop}
+        active={!hidden}
         linked={linked}
         approvalLink={linked ? buildApprovalLink(linked.token) : ""}
         approvalStale={Boolean(linked) && sentAt !== changes}
@@ -633,6 +642,24 @@ function Workspace({ initialShop, onLogout }) {
 
   const [route, go] = useHashRoute();
   const [loadRequest, setLoadRequest] = useState(null);
+
+  // Guia de primeiros passos de quem está logado (o que já viu e já fez, neste navegador).
+  // Fica ligado antes do primeiro desenho, para o editor já saber se mostra o guia.
+  const guideOwner = `${shop.id}|${sessionEmail()}`;
+  const ownerRef = useRef("");
+  if (ownerRef.current !== guideOwner) {
+    ownerRef.current = guideOwner;
+    setGuideOwner(shop.id, sessionEmail());
+  }
+  useEffect(() => {
+    if (route.screen === "orders") markStep("painel");
+  }, [route.screen]);
+  const [helpOpen, setHelpOpen] = useState(false);
+  useEffect(() => {
+    const onHelp = () => setHelpOpen(true);
+    window.addEventListener("aval:ajuda", onHelp);
+    return () => window.removeEventListener("aval:ajuda", onHelp);
+  }, []);
   const [confirmLoad, setConfirmLoad] = useState(null); // pedido aguardando confirmação para ocupar o editor
   const dirtyRef = useRef(false);
   const handleDirty = useCallback((value) => {
@@ -669,6 +696,7 @@ function Workspace({ initialShop, onLogout }) {
         <OrdersPanel shop={shop} orderId={route.orderId} go={go} onLogout={onLogout} onNewVersion={requestNewVersion} />
       )}
       {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
+      {helpOpen && <HelpCenter shop={shop} go={go} onClose={() => setHelpOpen(false)} />}
       {confirmLoad && (
         <Modal
           title="Substituir o que está no editor?"

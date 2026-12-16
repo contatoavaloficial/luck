@@ -1,4 +1,5 @@
 import NotificationBell from "./notifications/NotificationBell.jsx";
+import { openHelp, useGuide } from "./onboarding/onboarding.js";
 
 const AREAS = [
   { id: "editor", label: "Editor", icon: "fa-shirt", hash: "#/" },
@@ -6,8 +7,11 @@ const AREAS = [
   { id: "settings", label: "Configurações", icon: "fa-gear", hash: "#/configuracoes" },
 ];
 
-/** Navegação entre as áreas da gráfica: editor 3D, Painel de Aprovações, Configurações (+ o sino de notificações). */
+/** Navegação entre as áreas da gráfica: editor 3D, Painel de Aprovações, Configurações (+ o sino de notificações e a ajuda). */
 export default function AdminNav({ current, go }) {
+  const guide = useGuide();
+  const pending = guide.owner && guide.done < guide.total;
+  const helpLabel = pending ? `Ajuda: primeiros passos ${guide.done} de ${guide.total}` : "Ajuda e tutoriais";
   return (
     <>
       <nav className="admin-nav" aria-label="Áreas da gráfica">
@@ -17,6 +21,7 @@ export default function AdminNav({ current, go }) {
             type="button"
             className={`admin-nav-item${current === area.id ? " is-active" : ""}`}
             aria-current={current === area.id ? "page" : undefined}
+            data-tour={area.id === "orders" ? "aprovacoes" : undefined}
             title={area.label}
             onClick={() => go(area.hash)}
           >
@@ -26,6 +31,17 @@ export default function AdminNav({ current, go }) {
         ))}
       </nav>
       <NotificationBell />
+      <button
+        type="button"
+        className={`notif-bell help-btn${pending ? " has-pending" : ""}`}
+        data-tour="ajuda"
+        aria-label={helpLabel}
+        title={helpLabel}
+        onClick={openHelp}
+      >
+        <i className="fa-solid fa-circle-question" aria-hidden="true" />
+        {pending && <span className="help-dot" aria-hidden="true" />}
+      </button>
     </>
   );
 }

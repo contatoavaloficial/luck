@@ -1750,6 +1750,11 @@ button.preset:hover {
   .label-short {
     display: inline;
   }
+
+  /* No celular, "Baixar imagem" fica na aba Visual: o espaço vai para o nome do mockup e a ajuda. */
+  .topbar-actions .btn-ghost {
+    display: none;
+  }
 }
 
 /* Celular deitado: pouca altura, então o painel volta para o lado. */
