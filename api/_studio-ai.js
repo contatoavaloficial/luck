@@ -108,6 +108,11 @@ async function gemini({ image, mime, width, height, mode }) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = data?.error?.message || `HTTP ${response.status}`;
+    // Cota zerada / sem faturamento ou chave inválida: problema da conta, não da imagem.
+    // Não adianta tentar de novo; o crédito volta e os sócios veem o motivo no painel.
+    if ((response.status === 429 && /limit: 0\b/.test(message)) || response.status === 401 || response.status === 403) {
+      throw new AiError("A inteligência artificial do Studio está indisponível no momento. Seu crédito foi devolvido.", false, `${response.status} ${message}`.slice(0, 300));
+    }
     const retry = response.status === 429 || response.status >= 500;
     throw new AiError(retry ? "A IA está ocupada agora." : "A IA recusou esta imagem.", retry, `${response.status} ${message}`.slice(0, 300));
   }

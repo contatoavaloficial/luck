@@ -172,10 +172,16 @@ try {
   // fecha o guia de primeiros passos, se abrir
   if (await page.locator(".tour-card").count()) await page.keyboard.press("Escape");
 
-  await page.goto(`${SITE}/#/studio`);
+  // entra pela navegação (barra lateral no computador), como a dona faria
   await page.reload();
+  await page.waitForSelector(".topbar", { timeout: 30000 });
+  const railStudio = page.locator(".rail-item", { hasText: /Studio/ }).first();
+  await railStudio.waitFor({ timeout: 15000 }).catch(() => {});
+  const navOk = await railStudio.isVisible().catch(() => false);
+  ok("botão do Studio aparece na navegação", navOk);
+  if (navOk) await railStudio.click();
+  else await page.goto(`${SITE}/#/studio`);
   await page.waitForSelector(".studio-hero", { timeout: 20000 });
-  ok("botão do Studio aparece na navegação", (await page.locator(".admin-nav-item", { hasText: "AI Design Studio" }).count()) >= 1);
   ok("título da tela inicial", (await page.locator(".studio-hero h1").innerText()).includes("Transforme qualquer arte em um projeto editável"));
   ok("saldo começa em 0", (await page.locator(".studio-credits strong").innerText()) === "0");
   await snap(page, "studio-inicio");
