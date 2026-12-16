@@ -6,7 +6,7 @@
 //   D3  segundo lembrete;
 //   D7  a conta passa a ficar só para consulta;
 //   D15 a conta é bloqueada até o pagamento (dados guardados por 60 dias).
-// Também avisa quando o teste grátis está para acabar e apaga no Asaas as assinaturas de
+// Também manda os e-mails do teste grátis (api/_jornada.js: dia 1, fim do teste, teste acabado) e apaga no Asaas as assinaturas de
 // cadastros que nunca pagaram (5 dias), para o Asaas não cobrar quem desistiu. Por último, manda aos
 // sócios o resumo diário do CRM (quem chamar hoje).
 //
@@ -15,8 +15,8 @@
 // "Authorization: Bearer <CRON_SECRET>" e só esse chamado é aceito.
 
 import { SITE_URL, dropSubscriptions, missingConfig, rpc, sameSecret, sendDigest, sendJson, sendNotice } from "./_lib.js";
+import { sendTrialMail } from "./_jornada.js";
 
-const brTime = (iso) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) : "");
 const brDate = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 
 function message(item) {
@@ -36,11 +36,6 @@ function message(item) {
       return [
         "Aval: acesso bloqueado",
         `Olá! O acesso da ${item.name} à Aval foi bloqueado por falta de pagamento. Seus pedidos e arquivos ficam guardados por 60 dias, e os links já enviados aos clientes continuam abrindo.\n\nPara voltar a usar, pague aqui: ${pay}`,
-      ];
-    case "trial_end":
-      return [
-        "Aval: seu teste grátis está acabando",
-        `Olá! O teste grátis da ${item.name} na Aval termina em ${brDate(item.trial_end)}, às ${brTime(item.trial_end)}.\n\nPara continuar usando, com tudo o que você já fez, escolha um plano e pague no Pix: ${SITE_URL}/#/assinar`,
       ];
     default:
       return null;
@@ -63,8 +58,23 @@ export default async function handler(req, res) {
     console.error("cobranca: dunning_due", error.message);
     return sendJson(res, 500, { error: "db" });
   }
+  // Jornada do teste grátis (boas-vindas de reserva, dia 1, teste acabado): seção 12 do setup.sql.
+  let journey = { fundador: true, items: [] };
+  try {
+    journey = (await rpc("trial_nurture_due", {})) || journey;
+  } catch (error) {
+    console.error("cobranca: jornada do teste", error.message);
+  }
   let sent = 0;
+  for (const item of journey.items || []) {
+    if (await sendTrialMail(item)) sent += 1;
+  }
   for (const item of due || []) {
+    if (item.kind === "trial_end") {
+      // já acabou (a rotina não rodou a tempo): quem avisa é o e-mail "teste acabado" da jornada
+      if (new Date(item.trial_end) > new Date() && (await sendTrialMail({ ...item, fundador: journey.fundador }))) sent += 1;
+      continue;
+    }
     const mail = message(item);
     if (!mail || !item.email) continue;
     try {
@@ -97,5 +107,5 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("cobranca: resumo do CRM", error.message);
   }
-  return sendJson(res, 200, { ok: true, due: (due || []).length, sent, dropped, purged, oldEvents, digest });
+  return sendJson(res, 200, { ok: true, due: (due || []).length, journey: (journey.items || []).length, sent, dropped, purged, oldEvents, digest });
 }

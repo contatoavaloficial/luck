@@ -6,8 +6,12 @@
 // Mudar de plano: limites mudam na hora; o valor novo vale a partir da próxima cobrança.
 // Cancelar: a assinatura é apagada no Asaas (nada mais é cobrado) e o acesso segue até o fim
 // do período pago.
+//
+// { action: "boas_vindas" }: o site chama na entrada de quem está no teste grátis. Manda o e-mail
+// de boas-vindas uma vez só (o banco confere: só a dona, só no teste, só a 1ª vez).
 
 import { asaas, missingConfig, readBody, rpc, sendJson, userFromRequest } from "./_lib.js";
+import { sendTrialMail } from "./_jornada.js";
 
 const ERRORS = {
   not_owner: [403, "Só a dona da conta pode mudar a assinatura."],
@@ -22,7 +26,7 @@ const ERRORS = {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return sendJson(res, 405, { error: "Método não permitido." });
-  if (missingConfig(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ASAAS_API_KEY"]).length) {
+  if (missingConfig(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]).length) {
     return sendJson(res, 503, { error: "Indisponível agora. Fale com a gente pelo WhatsApp." });
   }
   const user = await userFromRequest(req).catch(() => null);
@@ -32,6 +36,10 @@ export default async function handler(req, res) {
     body = await readBody(req);
   } catch {
     return sendJson(res, 400, { error: "Pedido inválido." });
+  }
+  if (body.action === "boas_vindas") return welcome(res, user);
+  if (missingConfig(["ASAAS_API_KEY"]).length) {
+    return sendJson(res, 503, { error: "Indisponível agora. Fale com a gente pelo WhatsApp." });
   }
   const action = body.action === "cancel" ? "cancel" : body.action === "change" ? "change" : "";
   const args = {
@@ -80,4 +88,16 @@ export default async function handler(req, res) {
     console.error("conta: aplicar", error.message);
     return sendJson(res, 500, { error: "A mudança foi feita no pagamento, mas não apareceu aqui. Fale com a gente." });
   }
+}
+
+/** Boas-vindas do teste grátis (1ª entrada da dona). Responde 200 mesmo sem mandar: o site não insiste. */
+async function welcome(res, user) {
+  let item = null;
+  try {
+    item = await rpc("trial_welcome_claim", { p_user: user.id });
+  } catch (error) {
+    console.error("conta: boas-vindas", error.message);
+  }
+  const sent = item ? await sendTrialMail(item) : false;
+  return sendJson(res, 200, { ok: true, sent });
 }

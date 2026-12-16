@@ -274,6 +274,25 @@ export async function callRpc(name, args = {}) {
 /** Gráfica da conta logada: { id, name, whatsapp, role }, ou null se a conta não foi liberada. */
 export const loadShop = () => callRpc("join_shop");
 
+/**
+ * Pede o e-mail de boas-vindas do teste grátis (api/conta.js). O servidor manda uma vez só; aqui
+ * só evita chamar de novo neste aparelho. Nunca atrapalha a entrada.
+ */
+export async function requestTrialWelcome(shopId) {
+  const key = `luck:boas-vindas:${shopId}`;
+  try {
+    if (!shopId || localStorage.getItem(key)) return;
+    const response = await fetch("/api/conta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` },
+      body: JSON.stringify({ action: "boas_vindas" }),
+    });
+    if (response.ok) localStorage.setItem(key, "1");
+  } catch {
+    // sem rede ou sem servidor (ambiente local): a rotina diária manda depois
+  }
+}
+
 export async function logout() {
   const session = readSession();
   saveSession(null);

@@ -3709,6 +3709,184 @@ grant execute on function public.crm_link_visitor(text, text, text, text, boolea
   to service_role;
 
 -- ============================================================================
+-- 12. JORNADA DO TESTE GRÁTIS (e-mails automáticos e ativação)
+-- ============================================================================
+--
+-- E-mails que a Aval manda sozinha para quem está no teste grátis (textos em api/_jornada.js):
+--   1 boas-vindas  na 1ª entrada da dona (o site chama /api/conta {action:"boas_vindas"});
+--                  se o site não chamar, a rotina diária manda (rede de segurança);
+--   2 dia 1        16 h ou mais depois da 1ª entrada; o texto muda se já mandou link ao cliente;
+--     (o aviso "seu teste está acabando", nas últimas 24 h, continua no dunning_due, seção 9)
+--   3 acabou       até 3 dias depois do fim, se não assinou: tudo fica guardado, assine em 1 minuto.
+-- shops.nurture_stage guarda o último enviado: nada se repete, mesmo rodando várias vezes.
+--
+-- Ativação = a gráfica mandou (ou copiou) o 1º link de aprovação para um cliente até 24 h depois
+-- da 1ª entrada. É o sinal que mais prevê assinatura: activation_report() mostra para os sócios.
+alter table public.shops add column if not exists nurture_stage integer not null default 0;
+
+-- Dados de cada teste: 1ª entrada da dona, pedidos e 1º link enviado/copiado/aberto pelo cliente.
+create or replace function public._trial_facts(p_shop uuid)
+returns table (started_at timestamptz, orders bigint, first_order_at timestamptz, first_link_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    (select min(m.created_at) from public.shop_members m where m.shop_id = p_shop and m.role = 'owner'),
+    (select count(*) from public.orders o where o.shop_id = p_shop),
+    (select min(o.created_at) from public.orders o where o.shop_id = p_shop),
+    (select min(e.created_at) from public.order_events e
+      where e.shop_id = p_shop and e.type in ('link_sent', 'link_copied', 'link_opened'))
+$$;
+
+-- O plano Fundador ainda tem vaga? (os e-mails só oferecem o que existe)
+create or replace function public._fundador_open()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.plans p
+    where p.id = 'fundador' and p.active and (p.available_until is null or p.available_until > now())
+      and (p.max_subscribers is null or (select count(*) from public.shops s where s.plan = p.id) < p.max_subscribers)
+  )
+$$;
+
+-- Boas-vindas na 1ª entrada (api/conta.js). Só a dona, só no teste, só uma vez.
+-- Devolve o que o e-mail precisa ou null (já mandado, não é dona, não está no teste).
+create or replace function public.trial_welcome_claim(p_user uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop public.shops;
+  v_email text;
+begin
+  select s.* into v_shop
+  from public.shops s join public.shop_members m on m.shop_id = s.id
+  where m.user_id = p_user and m.role = 'owner' and s.status = 'trialing'
+    and s.nurture_stage < 1 and s.current_period_end > now()
+  for update of s;
+  if not found then
+    return null;
+  end if;
+  update public.shops set nurture_stage = 1 where id = v_shop.id;
+  select lower(btrim(email)) into v_email from auth.users where id = p_user;
+  return jsonb_build_object('shop', v_shop.id, 'name', v_shop.name, 'kind', 'welcome',
+    'email', coalesce(v_shop.owner_email, v_email), 'trial_end', v_shop.current_period_end,
+    'fundador', public._fundador_open());
+end
+$$;
+
+-- Rotina diária (api/cobranca.js): quem deve receber qual e-mail agora. Marca antes de devolver,
+-- como o dunning_due: se a rotina rodar de novo no mesmo dia, ninguém recebe repetido.
+-- Devolve { fundador: o plano Fundador tem vaga?, items: [...] }.
+create or replace function public.trial_nurture_due()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_out jsonb := '[]'::jsonb;
+  v_fundador boolean := public._fundador_open();
+  r record;
+  v_kind text;
+  v_stage integer;
+begin
+  for r in
+    select s.id, s.name, s.owner_email, s.current_period_end, s.nurture_stage, f.*
+    from public.shops s cross join lateral public._trial_facts(s.id) f
+    where s.status = 'trialing' and s.plan <> 'cortesia' and s.nurture_stage < 3
+      and s.current_period_end is not null and s.owner_email is not null
+    for update of s
+  loop
+    v_kind := null;
+    if r.started_at is null then
+      continue; -- nunca entrou: quem cuida é o resgate de cadastro (CRM)
+    end if;
+    if r.current_period_end > now() then
+      -- nas últimas 24 h só vai o aviso de fim do teste (dunning_due)
+      if r.current_period_end > now() + interval '1 day' then
+        if r.nurture_stage < 1 then
+          v_kind := 'welcome'; v_stage := 1;
+        elsif r.nurture_stage < 2 and now() >= r.started_at + interval '16 hours' then
+          v_kind := 'd1'; v_stage := 2;
+        end if;
+      end if;
+    elsif now() < r.current_period_end + interval '3 days' then
+      v_kind := 'expired'; v_stage := 3;
+    end if;
+    if v_kind is not null then
+      update public.shops set nurture_stage = v_stage where id = r.id;
+      v_out := v_out || jsonb_build_object('shop', r.id, 'name', r.name, 'email', r.owner_email, 'kind', v_kind,
+        'trial_end', r.current_period_end, 'orders', r.orders, 'has_link', r.first_link_at is not null,
+        'fundador', v_fundador);
+    end if;
+  end loop;
+  return jsonb_build_object('fundador', v_fundador, 'items', v_out);
+end
+$$;
+
+-- Ativação dos testes (só sócios da Aval, tela do CRM ou SQL Editor). p_days: testes que começaram
+-- nos últimos N dias. Cada linha: gráfica, quando entrou, 1º pedido, 1º link, horas até o link,
+-- se ativou em 24 h e se virou assinante.
+create or replace function public.activation_report(p_days integer default 30)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_rows jsonb;
+begin
+  -- conta logada: só sócio; chave service_role (servidor) não tem auth.uid() e passa
+  if auth.uid() is not null and not public.crm_is_admin() then
+    raise exception 'forbidden';
+  end if;
+  with t as (
+    select s.id, s.name, s.owner_email, s.status, s.plan, s.trial_days, f.*,
+      (s.trial_days is not null or s.plan = 'gratis' or exists (
+        select 1 from public.trial_claims c where c.shop_id = s.id)) as was_trial
+    from public.shops s cross join lateral public._trial_facts(s.id) f
+    where s.plan <> 'cortesia'
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'shop', t.id, 'name', t.name, 'email', t.owner_email, 'status', t.status, 'plan', t.plan,
+      'started_at', t.started_at, 'orders', t.orders, 'first_order_at', t.first_order_at,
+      'first_link_at', t.first_link_at,
+      'hours_to_link', round((extract(epoch from (t.first_link_at - t.started_at)) / 3600)::numeric, 1),
+      'activated_24h', t.first_link_at is not null and t.first_link_at <= t.started_at + interval '24 hours',
+      'paying', t.status in ('active', 'past_due') and t.plan not in ('gratis', 'cortesia'))
+    order by t.started_at desc), '[]'::jsonb)
+  into v_rows
+  from t
+  where t.was_trial and t.started_at is not null
+    and t.started_at > now() - make_interval(days => greatest(1, least(coalesce(p_days, 30), 365)));
+  return jsonb_build_object(
+    'days', greatest(1, least(coalesce(p_days, 30), 365)),
+    'trials', jsonb_array_length(v_rows),
+    'activated_24h', (select count(*) from jsonb_array_elements(v_rows) x where (x ->> 'activated_24h')::boolean),
+    'with_link', (select count(*) from jsonb_array_elements(v_rows) x where x ->> 'first_link_at' is not null),
+    'paying', (select count(*) from jsonb_array_elements(v_rows) x where (x ->> 'paying')::boolean),
+    'rows', v_rows);
+end
+$$;
+
+revoke execute on function public._trial_facts(uuid), public._fundador_open(), public.trial_welcome_claim(uuid),
+  public.trial_nurture_due(), public.activation_report(integer)
+  from public, anon, authenticated;
+grant execute on function public.trial_welcome_claim(uuid), public.trial_nurture_due(), public.activation_report(integer)
+  to service_role;
+grant execute on function public.activation_report(integer) to authenticated; -- a função confere se é sócio
+
+-- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)
 -- ============================================================================
 -- Rede de segurança contra esquecimentos em qualquer seção acima:

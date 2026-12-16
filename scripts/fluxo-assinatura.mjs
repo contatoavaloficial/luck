@@ -153,6 +153,14 @@ try {
   await page.waitForTimeout(800);
   ok("início mostra 'Testar grátis por 3 dias'", (await cta.innerText()).includes("3 dias"));
   await snap(page, "botao-teste-gratis");
+  ok(
+    "visitante novo vê 'Já sou cliente' no lugar do formulário de login",
+    (await page.locator(".login-card-closed").count()) === 1 && (await page.locator("#login-email").count()) === 0,
+  );
+  await page.getByText("Já sou cliente: entrar").click();
+  await page.waitForSelector("#login-email");
+  ok("'Já sou cliente' abre o formulário com o e-mail em foco", (await page.evaluate(() => document.activeElement?.id)) === "login-email");
+  await snap(page, "ja-sou-cliente-aberto");
 
   // Cadastro do teste
   await cta.click();
@@ -174,6 +182,11 @@ try {
   // Dentro do sistema, em teste
   await page.waitForSelector(".billing-banner.is-trial", { timeout: 20000 });
   await page.waitForTimeout(2500);
+  // O guia de primeiros passos abre sozinho no 1º acesso (testado em guia-primeiros-passos.mjs): aqui, pula.
+  if (await page.locator(".tour").count()) {
+    await page.click(".tour-close");
+    await page.waitForTimeout(500);
+  }
   const banner = await page.locator(".billing-banner.is-trial").innerText();
   ok("faixa mostra 'faltam 3 dias' (ou 2 dias e 23 h)", /faltam (3 dias|2 dias e 23 h)/.test(banner));
   await snap(page, "dentro-do-teste");

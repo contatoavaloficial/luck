@@ -512,6 +512,16 @@
   max-width: 400px;
 }
 
+/* Quem nunca entrou neste aparelho vê só um convite curto; o formulário abre em "Já sou cliente". */
+.lx-panel .login-card-closed h1 {
+  margin-bottom: 4px;
+  font-size: 18px;
+}
+
+.lx-panel .login-card-closed p {
+  margin: 0 0 14px;
+}
+
 /* ---------- Catálogo (vidro, coluna direita) ---------- */
 
 .lx-catalog {
