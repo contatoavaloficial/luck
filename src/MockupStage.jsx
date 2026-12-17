@@ -15,7 +15,7 @@ const NO_ARTS = {};
  * remoteArts  { parte: { url, zoom, ox, oy, rot } }
  * onPresent   alterna a tela cheia; sem ele, o botão não aparece
  */
-export default function MockupStage({ mockup, remoteArts, presenting = false, onPresent }) {
+export default function MockupStage({ mockup, remoteArts, presenting = false, onPresent, onReady }) {
   const controls = useViewControls(mockup.view, mockup.spinning);
   const [arts, setArts] = useState(NO_ARTS);
   const [modelReady, setModelReady] = useState(false);
@@ -52,7 +52,10 @@ export default function MockupStage({ mockup, remoteArts, presenting = false, on
     onInteract();
   }, [setSpinning, onInteract]);
 
-  const handleReady = useCallback(() => setModelReady(true), []);
+  const handleReady = useCallback(() => {
+    setModelReady(true);
+    onReady?.();
+  }, [onReady]);
 
   return (
     <Viewer

@@ -222,6 +222,11 @@ function Catalog({ page, navigate }) {
         ) : (
           <>
             <div className="sv-toolbar">
+              <p className="sv-count" aria-live="polite">
+                {visible.length === 1 ? "1 modelo" : `${visible.length} modelos`}
+                {active ? ` em ${active.name}` : ""}
+                <span className="sv-count-tip"><i className="fa-solid fa-cube" aria-hidden="true" /> Toque em um modelo para ver em 3D</span>
+              </p>
               {items.length > 3 && (
                 <label className="sv-search">
                   <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
@@ -278,12 +283,11 @@ function ModelCard({ item, shop, categories, navigate }) {
     <InternalLink href={modelUrl(shop.slug, item.code)} navigate={navigate} className="sv-card" aria-label={`${item.title}: ver em 3D`}>
       <span className="sv-card-img">
         {img && !failed ? <img src={img} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> : <i className="fa-solid fa-shirt" aria-hidden="true" />}
-        <span className="sv-badge-3d"><i className="fa-solid fa-cube" aria-hidden="true" /> 3D</span>
+        <span className="sv-badge-3d"><i className="fa-solid fa-cube" aria-hidden="true" /> Ver em 3D</span>
       </span>
       <span className="sv-card-body">
-        {category && <small className="sv-card-cat">{category.name}</small>}
         <strong>{item.title}</strong>
-        {item.description && <span className="sv-card-desc">{item.description}</span>}
+        {category && <small className="sv-card-cat">{category.name}</small>}
       </span>
     </InternalLink>
   );
@@ -316,7 +320,16 @@ function ModelPage({ page, code, navigate }) {
   const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState(false);
   const [viewerTry, setViewerTry] = useState(0);
+  const [viewerReady, setViewerReady] = useState(false);
   const shop = page.shop;
+  const markReady = useCallback(() => setViewerReady(true), []);
+
+  // A foto do modelo fica na frente até o 3D aparecer (no máximo 15 s, para não esconder um 3D lento).
+  useEffect(() => {
+    setViewerReady(false);
+    const timer = setTimeout(() => setViewerReady(true), 15000);
+    return () => clearTimeout(timer);
+  }, [code, viewerTry]);
 
   useEffect(() => {
     let active = true;
@@ -345,10 +358,32 @@ function ModelPage({ page, code, navigate }) {
     return versionToMockup({ name: item.title, base: item.base, folder: item.folder, design: item.design, arts: item.arts });
   }, [state.status, item]);
 
+  // Modelo anterior/seguinte e os outros modelos, na ordem da vitrine (só imagens estáticas).
+  const index = page.items.findIndex((i) => i.code === code);
+  const prev = index > 0 ? page.items[index - 1] : null;
+  const next = index >= 0 && index < page.items.length - 1 ? page.items[index + 1] : null;
+  const others = page.items.filter((i) => i.code !== code).slice(0, 12);
+
   const back = (
-    <InternalLink href={showcaseUrl(shop.slug)} navigate={navigate} className="sv-back">
-      <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Todos os modelos
-    </InternalLink>
+    <div className="sv-product-nav">
+      <InternalLink href={showcaseUrl(shop.slug)} navigate={navigate} className="sv-back">
+        <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Todos os modelos
+      </InternalLink>
+      {(prev || next) && (
+        <span className="sv-steps">
+          {prev ? (
+            <InternalLink href={modelUrl(shop.slug, prev.code)} navigate={navigate} className="sv-step" aria-label={`Modelo anterior: ${prev.title}`}>
+              <i className="fa-solid fa-chevron-left" aria-hidden="true" /> <span>Anterior</span>
+            </InternalLink>
+          ) : <span className="sv-step is-off" aria-hidden="true"><i className="fa-solid fa-chevron-left" /> <span>Anterior</span></span>}
+          {next ? (
+            <InternalLink href={modelUrl(shop.slug, next.code)} navigate={navigate} className="sv-step" aria-label={`Próximo modelo: ${next.title}`}>
+              <span>Próximo</span> <i className="fa-solid fa-chevron-right" aria-hidden="true" />
+            </InternalLink>
+          ) : <span className="sv-step is-off" aria-hidden="true"><span>Próximo</span> <i className="fa-solid fa-chevron-right" /></span>}
+        </span>
+      )}
+    </div>
   );
 
   if (state.status === "loading") {
@@ -424,8 +459,14 @@ function ModelPage({ page, code, navigate }) {
         <div className="sv-product-layout">
           <div className="sv-stage" style={poster ? { "--sv-poster": `url("${poster}")` } : undefined}>
             <ViewerBoundary key={viewerTry} fallback={fallback}>
-              <MockupStage mockup={stage.mockup} remoteArts={stage.arts} />
+              <MockupStage mockup={stage.mockup} remoteArts={stage.arts} onReady={markReady} />
             </ViewerBoundary>
+            {poster && (
+              <div className={`sv-stage-poster${viewerReady ? " is-hidden" : ""}`} aria-hidden="true">
+                <img src={poster} alt="" />
+                <span><i className="fa-solid fa-cube" aria-hidden="true" /> Abrindo em 3D…</span>
+              </div>
+            )}
           </div>
           <div className="sv-product-info">
             {category && <small className="sv-card-cat">{category.name}</small>}
@@ -455,8 +496,34 @@ function ModelPage({ page, code, navigate }) {
             </button>
           </div>
         </div>
+        {others.length > 0 && (
+          <section className="sv-others" aria-label="Outros modelos">
+            <h2>Outros modelos da {shop.name}</h2>
+            <ul>
+              {others.map((other) => (
+                <li key={other.code}>
+                  <OtherModel item={other} shop={shop} navigate={navigate} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
     </>
+  );
+}
+
+/** Miniatura estática de outro modelo (sem 3D), embaixo da página do modelo. */
+function OtherModel({ item, shop, navigate }) {
+  const [failed, setFailed] = useState(false);
+  const img = cardImage(item);
+  return (
+    <InternalLink href={modelUrl(shop.slug, item.code)} navigate={navigate} className="sv-other" aria-label={`${item.title}: ver em 3D`}>
+      <span className="sv-card-img">
+        {img && !failed ? <img src={img} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> : <i className="fa-solid fa-shirt" aria-hidden="true" />}
+      </span>
+      <span className="sv-other-name">{item.title}</span>
+    </InternalLink>
   );
 }
 

@@ -75,6 +75,8 @@ const ok = (name, condition, detail = "") => {
 };
 const wait = (page, ms) => page.waitForTimeout(ms);
 const snap = (page, name, full = false) => page.screenshot({ path: join(OUT, `${name}.png`), fullPage: full });
+// espera as miniaturas da grade terminarem de carregar (para a captura não sair vazia)
+const imagesLoaded = (page) => page.waitForFunction(() => [...document.querySelectorAll(".sv-card img, .sv-other img")].every((i) => i.complete), null, { timeout: 15000 }).catch(() => {});
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 const count = async (sql, params = []) => Number((await supa.db.query(sql, params)).rows[0].n);
 
@@ -272,6 +274,11 @@ try {
   ok("B: nenhum 3D carregado na grade", (await v.locator("canvas").count()) === 0);
   ok("categorias dinâmicas (Todos, Futebol, Vôlei)", (await v.locator(".sv-tabs button").allInnerTexts()).join("|") === "Todos os modelos|Futebol|Vôlei");
   ok("H: celular sem rolagem lateral", !(await sideways(v)));
+  ok("celular: grade em 2 colunas", await v.evaluate(() => getComputedStyle(document.querySelector(".sv-grid")).gridTemplateColumns.split(" ").length === 2));
+  ok("nome e categoria embaixo da imagem, com dica de 3D", (await v.locator(".sv-card", { hasText: "Regata Vôlei Praia" }).innerText()).includes("Ver em 3D")
+    && (await v.locator(".sv-card .sv-card-cat").count()) === 2);
+  ok("primeira tela já mostra camisas", await v.evaluate(() => document.querySelector(".sv-card-img").getBoundingClientRect().top < window.innerHeight * 0.6));
+  await imagesLoaded(v);
   await snap(v, "06-celular-vitrine", true);
   await v.locator(".sv-tabs button", { hasText: "Vôlei" }).click();
   ok("filtro por categoria", (await v.locator(".sv-card").count()) === 1 && (await v.locator(".sv-card strong").innerText()) === "Regata Vôlei Praia");
@@ -284,7 +291,13 @@ try {
   ok("C: o 3D carrega na página do modelo", (await v.locator(".sv-stage canvas").count()) >= 1);
   ok("C: endereço próprio do modelo", /\/vitrine\/malharia-exemplo\/[a-z0-9]{8}$/.test(v.url()), v.url());
   await wait(v, 3000);
-  await snap(v, "07-celular-modelo-3d", true);
+  ok("C: a foto do modelo sai da frente quando o 3D abre", (await v.locator(".sv-stage-poster.is-hidden").count()) === 1);
+  ok("outros modelos: só miniaturas estáticas", (await v.locator(".sv-others .sv-other").count()) === 1 && (await v.locator(".sv-others canvas").count()) === 0);
+  ok("anterior/próximo entre os modelos", (await v.locator(".sv-steps a.sv-step").count()) === 1);
+  const bar = await v.locator(".sv-ctas").boundingBox();
+  ok("celular: botões do WhatsApp sempre visíveis embaixo", bar && bar.y + bar.height <= PHONE.height + 1 && bar.y > PHONE.height * 0.7, JSON.stringify(bar));
+  await imagesLoaded(v);
+  await snap(v, "07-celular-modelo-3d");
 
   // D/E. WhatsApp da gráfica, com as duas mensagens
   const interest = await v.locator(".sv-ctas a", { hasText: "Quero uma dessa" }).getAttribute("href");
@@ -321,6 +334,7 @@ try {
   await desk.page.goto(publicUrl);
   await desk.page.waitForSelector(".sv-card", { timeout: 30000 });
   ok("H: computador sem rolagem lateral", !(await sideways(desk.page)));
+  await imagesLoaded(desk.page);
   await snap(desk.page, "10-computador-vitrine");
   await desk.page.locator(".sv-card").first().click();
   await desk.page.waitForSelector(".sv-stage canvas", { timeout: 60000 });

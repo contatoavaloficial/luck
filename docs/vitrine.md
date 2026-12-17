@@ -56,3 +56,15 @@ Preparado para o Aval Flow: os eventos já guardam gráfica, modelo e tipo de co
   entre gráficas, remoção, falhas). Também roda dentro de `npm run test:db`.
 - `node scripts/vitrine-fluxo.mjs [pasta]` (40 verificações no navegador com o banco local, celular,
   tablet e computador, com capturas).
+
+## Refinamento visual (17/12/2026)
+
+Inspirado em galerias de fotógrafos (Fottufy, Zenfolio, Lightfolio e ShootProof, consultadas em 17/12;
+a "Fotvault" não foi encontrada na web). Só visual: nada muda no banco, nos links nem nas regras de publicação.
+
+- Grade: foto grande sem "caixa" em volta, nome e categoria embaixo, selo discreto "Ver em 3D",
+  contagem de modelos; celular em 2 colunas; capa mais baixa no computador (até 210 px).
+- Página do modelo: Anterior/Próximo, faixa "Outros modelos" (miniaturas estáticas, sem 3D),
+  foto do modelo na frente até o 3D aparecer (`onReady` opcional do `MockupStage`), e no
+  celular/tablet os botões "Quero uma dessa" e "Fazer uma encomenda" ficam presos embaixo da tela.
+- Conferido por `scripts/vitrine-fluxo.mjs` (58 verificações).
