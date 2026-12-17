@@ -42,7 +42,10 @@ const folder = () => Array.from({ length: 20 }, () => "abcdefghijkmnpqrstuvwxyz2
 // confira antes que ela não devolve nem altera dados de gráfica nenhuma sem essa prova.
 // list_plans: só a tabela de preços pública. log_events: só GRAVA eventos de uso do site (CRM dos
 // sócios), nunca devolve dados, com limite por conexão (testado em supabase/tests/crm.test.mjs).
-const ANON_ALLOWED = new Set(["client_view", "client_decide", "list_plans", "log_events"]);
+// showcase_*: vitrine pública (só vitrine publicada e modelos publicados, sem dados de cliente;
+// testado em supabase/tests/vitrine.test.mjs). showcase_track só GRAVA eventos, com limite.
+const ANON_ALLOWED = new Set(["client_view", "client_decide", "list_plans", "log_events",
+  "showcase_page", "showcase_model", "showcase_track", "showcase_meta"]);
 
 const tables = await admin(`
   select c.relname as name, c.relrowsecurity as rls

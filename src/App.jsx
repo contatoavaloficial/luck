@@ -42,9 +42,16 @@ import { AppRail } from "./AdminNav.jsx";
 import Dashboard from "./Dashboard.jsx";
 import ProductionBoard from "./ProductionBoard.jsx";
 import { track, trackThrottled } from "./track.js";
+import { loadShowcase, notInstalled as showcaseNotInstalled } from "./vitrine/api.js";
 
 // CRM dos sócios: carregado só quando alguém abre #/crm (as gráficas nunca baixam este código).
 const CrmPage = lazy(() => import("./crm/CrmPage.jsx"));
+// Cliente dos projetos criados pelo botão "Adicionar ao Showcase" (modelos de catálogo).
+const SHOWCASE_CLIENT = "Vitrine";
+// Janela "Adicionar ao Showcase" do editor (só baixa quando é aberta).
+const PublishDialog = lazy(() => import("./vitrine/PublishDialog.jsx"));
+// Minha vitrine (Showcase): carregada só quando a gráfica abre #/vitrine.
+const ShowcaseAdmin = lazy(() => import("./vitrine/ShowcaseAdmin.jsx"));
 // AI Design Studio: carregado só quando a gráfica abre #/studio.
 const StudioPage = lazy(() => import("./studio/StudioPage.jsx"));
 
@@ -298,9 +305,25 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     }
   }
 
-  /** ENVIAR PARA APROVAÇÃO: cria o pedido ou, se já existe, a versão seguinte. */
-  async function send(values) {
-    if (sendingRef.current) return;
+  /** O que vai para o banco sobre o mockup (modelo, cores, fundo, luz, ângulo). */
+  const designPayload = () => ({
+    gender: design.gender,
+    style: design.style,
+    colors: design.colors,
+    bg: design.bg,
+    lighting: design.lighting,
+    scene: design.scene,
+    view: controls.view,
+    spinning: openSpinning,
+  });
+
+  /**
+   * ENVIAR PARA APROVAÇÃO: cria o pedido ou, se já existe, a versão seguinte.
+   * quiet: sem os avisos de "enviado para aprovação" (usado pelo "Adicionar ao Showcase").
+   * Devolve o resultado do servidor ({ id, version, ... }) ou null se falhou.
+   */
+  async function send(values, { quiet = false } = {}) {
+    if (sendingRef.current) return null;
     sendingRef.current = true;
     const at = changes;
     const target = linked?.id || null;
@@ -315,16 +338,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     setSending({ status: "working", done: 0, total: artCount * 2 + 2 });
     try {
       const preview = await capturePreview();
-      const payload = {
-        gender: design.gender,
-        style: design.style,
-        colors: design.colors,
-        bg: design.bg,
-        lighting: design.lighting,
-        scene: design.scene,
-        view: controls.view,
-        spinning: openSpinning,
-      };
+      const payload = designPayload();
       const progress = (done, total) => setSending({ status: "working", done, total });
       const sentArts = usedArts;
       const result = linked
@@ -366,7 +380,9 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       setSending({ status: "idle" });
       track("order.sent", { version: result.version, arts: artCount });
       setSendOpen(false);
-      if (internalStage) {
+      if (quiet) {
+        // quem chamou avisa
+      } else if (internalStage) {
         showToast(internalStage === "review" ? "Projeto enviado para revisão interna." : "Projeto guardado como rascunho.", "success");
       } else if (linked || !values.stage) {
         showToast(
@@ -374,13 +390,88 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
           "success",
         );
       }
+      return result;
     } catch (error) {
       console.error("Falha ao enviar para aprovação:", error);
       track("order.send_error", { message: error.message });
       setSending({ status: "error", message: error.message });
+      if (quiet) showToast(error.message, "error");
+      return null;
     } finally {
       sendingRef.current = false;
     }
+  }
+
+  /* ---------- Adicionar ao Showcase (vitrine) ---------- */
+  // A vitrine guarda uma REFERÊNCIA a uma versão salva de um projeto. Se o mockup da tela
+  // ainda não está salvo, ele vira um projeto (cliente "Vitrine", em rascunho quando os papéis
+  // existem) ou a versão seguinte de um projeto da vitrine. Projeto de cliente nunca ganha
+  // versão nova por causa da vitrine: nesse caso nasce um projeto separado.
+  const [showcase, setShowcase] = useState(null); // { orderId, version } com a janela aberta
+  const [showcaseSaving, setShowcaseSaving] = useState(false);
+  async function addToShowcase() {
+    if (!partsInfo.parts.length) return showToast("Aguarde o modelo carregar.", "error");
+    if (showcaseSaving) return undefined;
+    const clean = linked && !linked.cancelled && sentAt === changes;
+    if (clean) {
+      setShowcase({ orderId: linked.id, version: linked.version });
+      return undefined;
+    }
+    setShowcaseSaving(true);
+    try {
+      // sem a seção 17 no banco, nada é salvo (não cria projeto à toa)
+      try {
+        await loadShowcase();
+      } catch (error) {
+        if (showcaseNotInstalled(error)) {
+          showToast("A vitrine ainda não está ativa: falta a atualização do banco de dados.", "error");
+          return undefined;
+        }
+      }
+      let result = null;
+      if (!linked || (linked.client === SHOWCASE_CLIENT && !linked.cancelled)) {
+        result = await send(
+          linked
+            ? { note: "Atualização para a vitrine" }
+            : {
+                project: name.trim() || "Modelo da vitrine",
+                client: SHOWCASE_CLIENT,
+                description: "",
+                notes: "Projeto criado pelo botão Adicionar ao Showcase.",
+                stage: permissions.installed && permissions.edit ? "draft" : undefined,
+              },
+          { quiet: true },
+        );
+      } else {
+        // editor ligado a um pedido de cliente com alterações: projeto separado para a vitrine
+        const preview = await capturePreview();
+        const arts = Object.fromEntries(
+          Object.entries(usedArts).map(([part, art]) => {
+            const copy = { ...art };
+            delete copy.remote; // os arquivos vão para a pasta do projeto novo
+            return [part, copy];
+          }),
+        );
+        result = await createOrder({
+          draft: newDraft(),
+          shopId: shop.id,
+          info: { project: name.trim() || "Modelo da vitrine", client: SHOWCASE_CLIENT, notes: `Criado a partir de “${linked.project}” para a vitrine.` },
+          design: designPayload(),
+          arts,
+          preview,
+        });
+        if (permissions.installed && permissions.edit) await setInternalStage(result.id, "draft").catch(() => {});
+      }
+      if (result) {
+        track("showcase.saved_project");
+        setShowcase({ orderId: result.id, version: result.version });
+      }
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setShowcaseSaving(false);
+    }
+    return undefined;
   }
 
   // Ao voltar do painel, o pedido ligado ao editor pode ter mudado por lá (link novo, nome,
@@ -585,6 +676,8 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       touch();
     },
     publish,
+    addToShowcase: canApprove ? addToShowcase : null,
+    showcaseSaving,
     openSend: canApprove
       ? () => {
           if (!partsInfo.parts.length) return showToast("Aguarde o modelo carregar.", "error");
@@ -707,6 +800,25 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
           />
         </Viewer>
       </Editor>
+      {showcase && (
+        <Suspense fallback={null}>
+          <PublishDialog
+            shop={shop}
+            preset={showcase}
+            onClose={() => setShowcase(null)}
+            onSaved={(_, info) => {
+              setShowcase(null);
+              track("showcase.published", { published: info.published });
+              showToast(
+                info.hasShowcase
+                  ? info.published ? "Modelo publicado na vitrine." : "Modelo salvo oculto na vitrine."
+                  : "Modelo guardado. Crie a sua vitrine em Minha vitrine para publicar o link.",
+                "success",
+              );
+            }}
+          />
+        </Suspense>
+      )}
       {sendOpen && (
         <SendDialog
           linked={linked}
@@ -781,6 +893,7 @@ function readRoute() {
   if (section === "aprovacoes") return { screen: "orders", orderId: id || null };
   if (section === "configuracoes") return { screen: "settings", section: id || null, orderId: null };
   if (section === "studio") return { screen: "studio", sub: id || null, orderId: null };
+  if (section === "vitrine") return { screen: "vitrine", sub: id || null, orderId: null };
   return { screen: "editor", orderId: null };
 }
 
@@ -891,6 +1004,7 @@ function Workspace({ initialShop, onLogout }) {
 
   const [route, go] = useHashRoute();
   const [loadRequest, setLoadRequest] = useState(null);
+  const permissions = usePermissions(shop?.role);
 
   // Guia de primeiros passos de quem está logado (o que já viu e já fez, neste navegador).
   // Fica ligado antes do primeiro desenho, para o editor já saber se mostra o guia.
@@ -953,6 +1067,11 @@ function Workspace({ initialShop, onLogout }) {
       {route.screen === "production" && <ProductionBoard shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "library" && <Library shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
+      {route.screen === "vitrine" && (
+        <Suspense fallback={<main className="login" role="status" aria-label="Carregando"><span className="spinner spinner-lg" aria-hidden="true" /></main>}>
+          <ShowcaseAdmin shop={shop} sub={route.sub} go={go} onLogout={onLogout} canEdit={!permissions.installed || permissions.edit} />
+        </Suspense>
+      )}
       {route.screen === "studio" && (
         <Suspense fallback={<main className="login" role="status" aria-label="Carregando"><span className="spinner spinner-lg" aria-hidden="true" /></main>}>
           <StudioPage

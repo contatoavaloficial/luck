@@ -5517,6 +5517,810 @@ grant execute on function
   to authenticated;
 
 -- ============================================================================
+-- 17. SHOWCASE (vitrine pública de cada gráfica, com os modelos do editor 3D)
+-- ============================================================================
+--
+-- Cada gráfica tem UMA vitrine com endereço próprio (/vitrine/<slug>). Os modelos da vitrine
+-- são REFERÊNCIAS a uma versão de um projeto (orders + order_versions): nenhuma arte ou
+-- arquivo 3D é copiado. A foto do card é a imagem do mockup que a versão já guarda.
+-- Tirar um modelo da vitrine apaga só a referência; o projeto continua salvo.
+-- Projeto cancelado ou excluído: o modelo some da vitrine pública sem quebrar a página.
+-- O visitante só vê vitrine publicada, de gráfica com acesso ativo, e só os modelos publicados.
+
+create table if not exists public.showcase_settings (
+  shop_id uuid primary key references public.shops (id) on delete cascade,
+  slug text not null unique check (slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$' and slug !~ '--'),
+  display_name text not null check (char_length(btrim(display_name)) between 1 and 80),
+  description text not null default '' check (char_length(description) <= 600),
+  cover text check (cover is null or cover ~ '^[a-z0-9._-]{1,100}$'), -- vitrine/<gráfica>/<arquivo>
+  primary_color text not null default '#00d879' check (primary_color ~ '^#[0-9a-f]{6}$'),
+  secondary_color text not null default '#0b1210' check (secondary_color ~ '^#[0-9a-f]{6}$'),
+  theme text not null default 'escuro' check (theme in ('escuro', 'claro')),
+  -- WhatsApp comercial da vitrine: só dígitos, com DDI (ex.: 5585981584808). Nunca o da Aval.
+  whatsapp text check (whatsapp is null or whatsapp ~ '^[1-9][0-9]{9,14}$'),
+  instagram text not null default '' check (instagram ~ '^[A-Za-z0-9._]{0,30}$'),
+  facebook text not null default '' check (facebook ~ '^[A-Za-z0-9.]{0,50}$'),
+  site text not null default '' check (site = '' or (site ~ '^https://[^\s<>"'']{4,200}$')),
+  city text not null default '' check (char_length(city) <= 80),
+  hours text not null default '' check (char_length(hours) <= 120),
+  is_published boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.showcase_categories (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 40),
+  slug text not null check (slug ~ '^[a-z0-9-]{1,48}$'),
+  sort integer not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (shop_id, slug)
+);
+create index if not exists showcase_categories_shop on public.showcase_categories (shop_id, sort);
+
+create table if not exists public.showcase_items (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  -- código curto do endereço do modelo: /vitrine/<slug>/<code>
+  code text not null unique check (code ~ '^[a-z0-9]{8}$'),
+  order_id uuid not null,
+  version_number integer not null,
+  -- a versão referenciada; se o projeto for excluído, a referência sai junto (o resto da vitrine segue)
+  foreign key (order_id, version_number) references public.order_versions (order_id, number) on delete cascade,
+  category_id uuid references public.showcase_categories (id) on delete set null,
+  title text not null check (char_length(btrim(title)) between 1 and 80),
+  description text not null default '' check (char_length(description) <= 600),
+  cover text check (cover is null or cover ~ '^[a-z0-9._-]{1,100}$'), -- capa própria (opcional)
+  sort integer not null default 0,
+  is_published boolean not null default true,
+  published_at timestamptz,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (shop_id, order_id, version_number)
+);
+create index if not exists showcase_items_shop on public.showcase_items (shop_id, sort);
+create index if not exists showcase_items_order on public.showcase_items (order_id, version_number);
+
+-- Eventos da vitrine (estatísticas). Sem IP, sem nome, sem telefone do visitante.
+create table if not exists public.showcase_events (
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  item_id uuid references public.showcase_items (id) on delete set null,
+  type text not null check (type in ('page_view', 'product_view', 'whatsapp_interest', 'whatsapp_order', 'share')),
+  meta jsonb not null default '{}'::jsonb check (jsonb_typeof(meta) = 'object'),
+  occurred_at timestamptz not null default now()
+);
+create index if not exists showcase_events_shop on public.showcase_events (shop_id, occurred_at desc);
+
+alter table public.showcase_settings enable row level security;
+alter table public.showcase_categories enable row level security;
+alter table public.showcase_items enable row level security;
+alter table public.showcase_events enable row level security;
+revoke all on public.showcase_settings, public.showcase_categories, public.showcase_items, public.showcase_events
+  from anon, authenticated;
+
+-- Endereços que não podem virar vitrine (páginas do site e palavras confusas).
+create or replace function public._showcase_slug_ok(p_slug text)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select p_slug is not null
+    and p_slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$' and p_slug !~ '--'
+    and p_slug <> all (array['admin', 'api', 'app', 'aval', 'avalgroup', 'assets', 'login', 'entrar',
+      'assinar', 'teste', 'pagar', 'crm', 'studio', 'vitrine', 'showcase', 'suporte', 'ajuda', 'www',
+      'static', 'public', 'novo', 'nova', 'configuracoes', 'conta'])
+$$;
+
+-- Texto curto sem quebras e sem caracteres de controle.
+create or replace function public._showcase_text(p_text text, p_max integer)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select left(btrim(regexp_replace(regexp_replace(coalesce(p_text, ''), '[[:cntrl:]]+', '', 'g'), '\s+', ' ', 'g')), p_max)
+$$;
+
+-- Texto longo: mantém as quebras de linha, tira os outros caracteres de controle.
+create or replace function public._showcase_long_text(p_text text, p_max integer)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select left(btrim(regexp_replace(coalesce(p_text, ''), '[\x01-\x09\x0b-\x1f\x7f]+', ' ', 'g')), p_max)
+$$;
+
+create or replace function public._showcase_slugify(p_text text)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select left(btrim(regexp_replace(lower(translate(coalesce(p_text, ''),
+    'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ',
+    'aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn')), '[^a-z0-9]+', '-', 'g'), '-'), 48)
+$$;
+
+-- O modelo pode aparecer para o visitante? (projeto existe, não cancelado, versão existe)
+create or replace function public._showcase_item_available(p_item public.showcase_items)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.orders o
+    join public.order_versions v on v.order_id = o.id and v.number = p_item.version_number
+    where o.id = p_item.order_id and o.shop_id = p_item.shop_id and o.status <> 'cancelled'
+  )
+$$;
+
+-- Card do modelo (o que a grade mostra). Nada de nome de cliente, notas ou arquivos de impressão.
+create or replace function public._showcase_card(p_item public.showcase_items)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'code', p_item.code,
+    'title', p_item.title,
+    'description', p_item.description,
+    'category', p_item.category_id,
+    'cover', case when p_item.cover is not null then p_item.shop_id::text || '/' || p_item.cover end,
+    'base', p_item.shop_id::text || '/' || p_item.order_id::text,
+    'folder', v.folder,
+    'preview', v.preview,
+    'model', jsonb_build_object('gender', v.design ->> 'gender', 'style', v.design ->> 'style')
+  )
+  from public.order_versions v
+  where v.order_id = p_item.order_id and v.number = p_item.version_number
+$$;
+
+/* ------------------------------ painel da gráfica ------------------------------ */
+
+-- Tudo do painel "Minha vitrine": configurações, categorias, modelos e situação de cada um.
+create or replace function public.showcase_admin()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_settings jsonb;
+  v_shop_row public.shops;
+begin
+  select * into v_shop_row from public.shops where id = v_shop;
+  select to_jsonb(s) - 'shop_id' into v_settings from public.showcase_settings s where s.shop_id = v_shop;
+  return jsonb_build_object(
+    'settings', v_settings,
+    'shop', jsonb_build_object('name', v_shop_row.name, 'whatsapp', v_shop_row.whatsapp,
+      'logo', case when v_shop_row.logo is not null then v_shop::text || '/' || v_shop_row.logo end),
+    'suggested_slug', public._showcase_slugify(v_shop_row.name),
+    'categories', coalesce((
+      select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'slug', c.slug, 'sort', c.sort,
+        'is_active', c.is_active,
+        'items', (select count(*) from public.showcase_items i where i.category_id = c.id))
+        order by c.sort, c.created_at)
+      from public.showcase_categories c where c.shop_id = v_shop), '[]'::jsonb),
+    'items', coalesce((
+      select jsonb_agg(public._showcase_card(i) || jsonb_build_object(
+          'id', i.id, 'order_id', i.order_id, 'version', i.version_number, 'sort', i.sort,
+          'is_published', i.is_published, 'published_at', i.published_at, 'updated_at', i.updated_at,
+          'project', o.project_name, 'client', o.client_name, 'order_status', o.status,
+          'current_version', o.current_version,
+          'available', public._showcase_item_available(i))
+        order by i.sort, i.created_at)
+      from public.showcase_items i
+      join public.orders o on o.id = i.order_id
+      where i.shop_id = v_shop), '[]'::jsonb)
+  );
+end
+$$;
+
+-- Projetos que podem ir para a vitrine (com as versões), para a tela de publicação.
+create or replace function public.showcase_projects()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', o.id, 'project', o.project_name, 'client', o.client_name, 'status', o.status,
+    'current_version', o.current_version, 'updated_at', o.updated_at,
+    'base', o.shop_id::text || '/' || o.id::text,
+    'versions', (select jsonb_agg(jsonb_build_object('number', v.number, 'folder', v.folder,
+        'preview', v.preview, 'decision', v.decision, 'created_at', v.created_at,
+        'model', jsonb_build_object('gender', v.design ->> 'gender', 'style', v.design ->> 'style'))
+        order by v.number desc)
+      from public.order_versions v where v.order_id = o.id),
+    'in_showcase', (select coalesce(jsonb_agg(i.version_number), '[]'::jsonb)
+      from public.showcase_items i where i.order_id = o.id)
+  ) order by o.updated_at desc), '[]'::jsonb)
+  from public.orders o
+  where o.shop_id = public._require_shop() and o.status <> 'cancelled'
+$$;
+
+-- O endereço está livre? (true também quando já é desta gráfica)
+create or replace function public.showcase_slug_free(p_slug text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select public._showcase_slug_ok(lower(btrim(p_slug))) and not exists (
+    select 1 from public.showcase_settings
+    where slug = lower(btrim(p_slug)) and shop_id <> public._require_shop()
+  )
+$$;
+
+-- Cria ou altera a vitrine. Campos ausentes no JSON ficam como estão.
+create or replace function public.showcase_save(p jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_cur public.showcase_settings;
+  v_new public.showcase_settings;
+  v_slug text;
+  v_cover text;
+begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
+  if p is null or jsonb_typeof(p) <> 'object' then
+    raise exception 'invalid_input';
+  end if;
+  select * into v_cur from public.showcase_settings where shop_id = v_shop for update;
+
+  v_slug := lower(btrim(coalesce(p ->> 'slug', v_cur.slug, '')));
+  if not public._showcase_slug_ok(v_slug) then
+    raise exception 'invalid_slug';
+  end if;
+  if exists (select 1 from public.showcase_settings where slug = v_slug and shop_id <> v_shop) then
+    raise exception 'slug_taken';
+  end if;
+
+  v_cover := case when p ? 'cover' then nullif(p ->> 'cover', '') else v_cur.cover end;
+  if v_cover is not null and (v_cover !~ '^[a-z0-9._-]{1,100}$' or not exists (
+    select 1 from storage.objects where bucket_id = 'vitrine' and name = v_shop::text || '/' || v_cover
+  )) then
+    raise exception 'missing_file';
+  end if;
+
+  v_new.shop_id := v_shop;
+  v_new.slug := v_slug;
+  v_new.display_name := public._showcase_text(coalesce(p ->> 'display_name', v_cur.display_name,
+    (select name from public.shops where id = v_shop)), 80);
+  v_new.description := public._showcase_long_text(coalesce(p ->> 'description', v_cur.description, ''), 600);
+  v_new.cover := v_cover;
+  v_new.primary_color := lower(coalesce(p ->> 'primary_color', v_cur.primary_color, '#00d879'));
+  v_new.secondary_color := lower(coalesce(p ->> 'secondary_color', v_cur.secondary_color, '#0b1210'));
+  v_new.theme := coalesce(p ->> 'theme', v_cur.theme, 'escuro');
+  v_new.whatsapp := case when p ? 'whatsapp' then nullif(regexp_replace(coalesce(p ->> 'whatsapp', ''), '\D', '', 'g'), '')
+    else v_cur.whatsapp end;
+  -- Brasil: com DDI 55, celular/fixo tem 12 ou 13 dígitos
+  if v_new.whatsapp is not null and v_new.whatsapp like '55%' and char_length(v_new.whatsapp) not in (12, 13) then
+    raise exception 'invalid_whatsapp';
+  end if;
+  v_new.instagram := regexp_replace(btrim(coalesce(p ->> 'instagram', v_cur.instagram, '')), '^@', '');
+  v_new.facebook := btrim(coalesce(p ->> 'facebook', v_cur.facebook, ''));
+  v_new.site := btrim(coalesce(p ->> 'site', v_cur.site, ''));
+  v_new.city := public._showcase_text(coalesce(p ->> 'city', v_cur.city, ''), 80);
+  v_new.hours := public._showcase_text(coalesce(p ->> 'hours', v_cur.hours, ''), 120);
+  v_new.is_published := coalesce((p ->> 'is_published')::boolean, v_cur.is_published, false);
+  if v_new.is_published and v_new.whatsapp is null then
+    raise exception 'whatsapp_required'; -- sem WhatsApp, os botões da vitrine não teriam destino
+  end if;
+
+  insert into public.showcase_settings as s (shop_id, slug, display_name, description, cover, primary_color,
+    secondary_color, theme, whatsapp, instagram, facebook, site, city, hours, is_published)
+  values (v_shop, v_new.slug, v_new.display_name, v_new.description, v_new.cover, v_new.primary_color,
+    v_new.secondary_color, v_new.theme, v_new.whatsapp, v_new.instagram, v_new.facebook, v_new.site,
+    v_new.city, v_new.hours, v_new.is_published)
+  on conflict (shop_id) do update set
+    slug = excluded.slug, display_name = excluded.display_name, description = excluded.description,
+    cover = excluded.cover, primary_color = excluded.primary_color, secondary_color = excluded.secondary_color,
+    theme = excluded.theme, whatsapp = excluded.whatsapp, instagram = excluded.instagram,
+    facebook = excluded.facebook, site = excluded.site, city = excluded.city, hours = excluded.hours,
+    is_published = excluded.is_published, updated_at = now();
+
+  select to_jsonb(s) - 'shop_id' into p from public.showcase_settings s where s.shop_id = v_shop;
+  return p;
+exception
+  when invalid_text_representation then raise exception 'invalid_input';
+  when check_violation then raise exception 'invalid_input';
+  when unique_violation then raise exception 'slug_taken';
+end
+$$;
+
+-- Cria (p_id vazio) ou altera uma categoria.
+create or replace function public.showcase_save_category(p_id uuid, p_name text, p_active boolean default true)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_name text := public._showcase_text(p_name, 40);
+  v_slug text := public._showcase_slugify(p_name);
+  v_id uuid;
+begin
+  perform public._require_role(array['owner', 'staff']);
+  if v_name = '' or v_slug = '' then
+    raise exception 'invalid_name';
+  end if;
+  if exists (select 1 from public.showcase_categories where shop_id = v_shop and slug = v_slug
+             and id is distinct from p_id) then
+    raise exception 'category_exists';
+  end if;
+  if p_id is null then
+    if (select count(*) from public.showcase_categories where shop_id = v_shop) >= 30 then
+      raise exception 'too_many_categories';
+    end if;
+    insert into public.showcase_categories (shop_id, name, slug, sort, is_active)
+    values (v_shop, v_name, v_slug,
+      coalesce((select max(sort) + 1 from public.showcase_categories where shop_id = v_shop), 0),
+      coalesce(p_active, true))
+    returning id into v_id;
+  else
+    update public.showcase_categories set name = v_name, slug = v_slug, is_active = coalesce(p_active, true)
+    where id = p_id and shop_id = v_shop
+    returning id into v_id;
+    if v_id is null then
+      raise exception 'not_found';
+    end if;
+  end if;
+  return jsonb_build_object('id', v_id, 'name', v_name, 'slug', v_slug);
+end
+$$;
+
+-- Apaga a categoria; os modelos dela continuam na vitrine, sem categoria.
+create or replace function public.showcase_delete_category(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+begin
+  perform public._require_role(array['owner', 'staff']);
+  delete from public.showcase_categories where id = p_id and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- Publica (p_id vazio) ou altera um modelo da vitrine. Confere que projeto, versão, categoria
+-- e capa são desta gráfica. Não copia arquivo nenhum.
+create or replace function public.showcase_save_item(
+  p_id uuid, p_order uuid, p_version integer, p_title text, p_description text,
+  p_category uuid, p_cover text, p_published boolean
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_item public.showcase_items;
+  v_title text := public._showcase_text(p_title, 80);
+  v_code text;
+begin
+  perform public._require_role(array['owner', 'staff']);
+  if v_title = '' then
+    raise exception 'invalid_title';
+  end if;
+  if not exists (
+    select 1 from public.orders o join public.order_versions v on v.order_id = o.id
+    where o.id = p_order and o.shop_id = v_shop and v.number = p_version and o.status <> 'cancelled'
+  ) then
+    raise exception 'project_not_found';
+  end if;
+  if p_category is not null and not exists (
+    select 1 from public.showcase_categories where id = p_category and shop_id = v_shop
+  ) then
+    raise exception 'category_not_found';
+  end if;
+  if nullif(p_cover, '') is not null and (p_cover !~ '^[a-z0-9._-]{1,100}$' or not exists (
+    select 1 from storage.objects where bucket_id = 'vitrine' and name = v_shop::text || '/' || p_cover
+  )) then
+    raise exception 'missing_file';
+  end if;
+
+  if p_id is null then
+    if exists (select 1 from public.showcase_items where shop_id = v_shop and order_id = p_order
+               and version_number = p_version) then
+      raise exception 'already_in_showcase';
+    end if;
+    if (select count(*) from public.showcase_items where shop_id = v_shop) >= 500 then
+      raise exception 'showcase_full';
+    end if;
+    loop
+      v_code := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+      exit when not exists (select 1 from public.showcase_items where code = v_code);
+    end loop;
+    insert into public.showcase_items (shop_id, code, order_id, version_number, category_id, title, description,
+      cover, sort, is_published, published_at, created_by)
+    values (v_shop, v_code, p_order, p_version, p_category, v_title,
+      public._showcase_long_text(p_description, 600), nullif(p_cover, ''),
+      coalesce((select min(sort) - 1 from public.showcase_items where shop_id = v_shop), 0),
+      coalesce(p_published, true), case when coalesce(p_published, true) then now() end, auth.uid())
+    returning * into v_item;
+  else
+    update public.showcase_items set
+      order_id = p_order, version_number = p_version, category_id = p_category, title = v_title,
+      description = public._showcase_long_text(p_description, 600), cover = nullif(p_cover, ''),
+      is_published = coalesce(p_published, is_published),
+      published_at = case when coalesce(p_published, is_published) and published_at is null then now() else published_at end,
+      updated_at = now()
+    where id = p_id and shop_id = v_shop
+    returning * into v_item;
+    if v_item.id is null then
+      raise exception 'not_found';
+    end if;
+  end if;
+  return jsonb_build_object('id', v_item.id, 'code', v_item.code);
+exception
+  when unique_violation then raise exception 'already_in_showcase';
+end
+$$;
+
+-- Mostrar ou ocultar temporariamente.
+create or replace function public.showcase_set_published(p_id uuid, p_published boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+begin
+  perform public._require_role(array['owner', 'staff']);
+  update public.showcase_items
+  set is_published = coalesce(p_published, false),
+      published_at = case when p_published and published_at is null then now() else published_at end,
+      updated_at = now()
+  where id = p_id and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- Tira da vitrine. Só a referência sai: o projeto e as versões continuam intactos.
+create or replace function public.showcase_remove_item(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+begin
+  perform public._require_role(array['owner', 'staff']);
+  delete from public.showcase_items where id = p_id and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- Nova ordem dos modelos (ou das categorias): a lista completa de ids, na ordem desejada.
+create or replace function public.showcase_reorder(p_kind text, p_ids uuid[])
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+begin
+  perform public._require_role(array['owner', 'staff']);
+  if p_kind = 'items' then
+    update public.showcase_items i set sort = x.pos, updated_at = now()
+    from unnest(p_ids) with ordinality as x(id, pos)
+    where i.id = x.id and i.shop_id = v_shop;
+  elsif p_kind = 'categories' then
+    update public.showcase_categories c set sort = x.pos
+    from unnest(p_ids) with ordinality as x(id, pos)
+    where c.id = x.id and c.shop_id = v_shop;
+  else
+    raise exception 'invalid_kind';
+  end if;
+end
+$$;
+
+-- Estatísticas reais da vitrine nos últimos p_days dias (sem números inventados).
+create or replace function public.showcase_stats(p_days integer default 30)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with e as (
+    select * from public.showcase_events
+    where shop_id = public._require_shop()
+      and occurred_at > now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 365))
+  )
+  select jsonb_build_object(
+    'days', least(greatest(coalesce(p_days, 30), 1), 365),
+    'page_views', (select count(*) from e where type = 'page_view'),
+    'product_views', (select count(*) from e where type = 'product_view'),
+    'whatsapp_interest', (select count(*) from e where type = 'whatsapp_interest'),
+    'whatsapp_order', (select count(*) from e where type = 'whatsapp_order'),
+    'shares', (select count(*) from e where type = 'share'),
+    'top', coalesce((
+      select jsonb_agg(t order by t.views desc, t.clicks desc) from (
+        select i.code, i.title,
+          count(*) filter (where e.type = 'product_view') as views,
+          count(*) filter (where e.type in ('whatsapp_interest', 'whatsapp_order')) as clicks
+        from e join public.showcase_items i on i.id = e.item_id
+        group by i.code, i.title
+        order by 3 desc, 4 desc
+        limit 10
+      ) t), '[]'::jsonb)
+  )
+$$;
+
+/* ------------------------------ visitante (sem login) ------------------------------ */
+
+-- Vitrine pública: dados da gráfica, categorias com modelos e os cards publicados.
+-- A equipe da própria gráfica (logada) vê a vitrine antes de publicar (staff_preview).
+create or replace function public.showcase_page(p_slug text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_set public.showcase_settings;
+  v_shop public.shops;
+  v_member boolean;
+begin
+  if not public._showcase_slug_ok(lower(btrim(coalesce(p_slug, '')))) then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  select * into v_set from public.showcase_settings where slug = lower(btrim(p_slug));
+  if not found then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  select * into v_shop from public.shops where id = v_set.shop_id;
+  v_member := auth.uid() is not null and exists (
+    select 1 from public.shop_members where user_id = auth.uid() and shop_id = v_set.shop_id
+  );
+  if not v_member and (not v_set.is_published or public._shop_access_level(v_set.shop_id) = 'none') then
+    return jsonb_build_object('error', 'not_published', 'name', v_set.display_name);
+  end if;
+  return jsonb_build_object(
+    'shop', jsonb_build_object(
+      'slug', v_set.slug, 'name', v_set.display_name, 'description', v_set.description,
+      'logo', case when v_shop.logo is not null then v_shop.id::text || '/' || v_shop.logo end,
+      'cover', case when v_set.cover is not null then v_shop.id::text || '/' || v_set.cover end,
+      'primary_color', v_set.primary_color, 'secondary_color', v_set.secondary_color, 'theme', v_set.theme,
+      'whatsapp', v_set.whatsapp, 'instagram', v_set.instagram, 'facebook', v_set.facebook,
+      'site', v_set.site, 'city', v_set.city, 'hours', v_set.hours),
+    'categories', coalesce((
+      select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'slug', c.slug) order by c.sort, c.created_at)
+      from public.showcase_categories c
+      where c.shop_id = v_set.shop_id and c.is_active and exists (
+        select 1 from public.showcase_items i where i.category_id = c.id and i.is_published
+          and public._showcase_item_available(i))), '[]'::jsonb),
+    'items', coalesce((
+      select jsonb_agg(public._showcase_card(i) order by i.sort, i.created_at)
+      from public.showcase_items i
+      where i.shop_id = v_set.shop_id and i.is_published and public._showcase_item_available(i)
+        and (i.category_id is null or exists (
+          select 1 from public.showcase_categories c where c.id = i.category_id and c.is_active))
+      ), '[]'::jsonb),
+    'published', v_set.is_published,
+    'staff_preview', v_member
+  );
+end
+$$;
+
+-- Um modelo da vitrine com o que o 3D precisa (como o link do cliente, sem dados do cliente).
+create or replace function public.showcase_model(p_slug text, p_code text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_page jsonb := public.showcase_page(p_slug);
+  v_item public.showcase_items;
+  v_version public.order_versions;
+  v_arts jsonb;
+  v_member boolean;
+begin
+  if v_page ? 'error' then
+    return v_page;
+  end if;
+  v_member := coalesce((v_page ->> 'staff_preview')::boolean, false);
+  if p_code is null or p_code !~ '^[a-z0-9]{8}$' then
+    return jsonb_build_object('error', 'model_not_found', 'shop', v_page -> 'shop');
+  end if;
+  select i.* into v_item from public.showcase_items i
+  join public.showcase_settings s on s.shop_id = i.shop_id
+  where i.code = p_code and s.slug = lower(btrim(p_slug));
+  if not found or not public._showcase_item_available(v_item) or (not v_item.is_published and not v_member) then
+    return jsonb_build_object('error', 'model_not_found', 'shop', v_page -> 'shop');
+  end if;
+  select * into v_version from public.order_versions
+  where order_id = v_item.order_id and number = v_item.version_number;
+  -- só o que o 3D precisa: sem o nome original do arquivo e sem o arquivo de impressão
+  select coalesce(jsonb_object_agg(key, value - 'original' - 'name'), '{}'::jsonb)
+  into v_arts from jsonb_each(v_version.arts);
+  return jsonb_build_object(
+    'shop', v_page -> 'shop',
+    'categories', v_page -> 'categories',
+    'item', public._showcase_card(v_item) || jsonb_build_object(
+      'design', v_version.design, 'arts', v_arts, 'is_published', v_item.is_published),
+    'staff_preview', v_member
+  );
+end
+$$;
+
+-- Registra um evento da vitrine (visita, modelo aberto, clique no WhatsApp).
+-- Não devolve dado nenhum. Visitas da própria gráfica não contam. Limite por conexão.
+create or replace function public.showcase_track(p_slug text, p_code text, p_type text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_set public.showcase_settings;
+  v_item uuid;
+begin
+  if p_type is null or p_type not in ('page_view', 'product_view', 'whatsapp_interest', 'whatsapp_order', 'share') then
+    return;
+  end if;
+  if not public._allow('vitrine:' || public._client_ip(), 120, 60) then
+    return;
+  end if;
+  select * into v_set from public.showcase_settings where slug = lower(btrim(coalesce(p_slug, '')));
+  if not found or not v_set.is_published then
+    return;
+  end if;
+  if auth.uid() is not null and exists (
+    select 1 from public.shop_members where user_id = auth.uid() and shop_id = v_set.shop_id
+  ) then
+    return;
+  end if;
+  if p_code is not null then
+    select id into v_item from public.showcase_items where code = p_code and shop_id = v_set.shop_id;
+  end if;
+  if p_type <> 'page_view' and p_type <> 'share' and v_item is null then
+    return;
+  end if;
+  insert into public.showcase_events (shop_id, item_id, type) values (v_set.shop_id, v_item, p_type);
+end
+$$;
+
+-- Título, descrição e imagem para a prévia do link (WhatsApp, Instagram, Facebook).
+-- Usada pela rota /api/vitrine na Vercel. Só devolve o que a própria vitrine pública mostra.
+create or replace function public.showcase_meta(p_slug text, p_code text default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_set public.showcase_settings;
+  v_shop public.shops;
+  v_item public.showcase_items;
+  v_card jsonb;
+begin
+  select * into v_set from public.showcase_settings where slug = lower(btrim(coalesce(p_slug, '')));
+  if not found or not v_set.is_published or public._shop_access_level(v_set.shop_id) = 'none' then
+    return null;
+  end if;
+  select * into v_shop from public.shops where id = v_set.shop_id;
+  if p_code is not null then
+    select * into v_item from public.showcase_items
+    where code = p_code and shop_id = v_set.shop_id and is_published;
+    if found and public._showcase_item_available(v_item) then
+      v_card := public._showcase_card(v_item);
+    end if;
+  end if;
+  return jsonb_build_object(
+    'name', v_set.display_name, 'description', v_set.description,
+    'logo', case when v_shop.logo is not null then v_shop.id::text || '/' || v_shop.logo end,
+    'cover', case when v_set.cover is not null then v_shop.id::text || '/' || v_set.cover end,
+    'color', v_set.primary_color,
+    'first', (select public._showcase_card(i) from public.showcase_items i
+      where i.shop_id = v_set.shop_id and i.is_published and public._showcase_item_available(i)
+      order by i.sort, i.created_at limit 1),
+    'item', v_card
+  );
+end
+$$;
+
+-- O arquivo da vitrine pode ser apagado? Só os da própria gráfica que não estão em uso.
+create or replace function public.showcase_file_free(p_shop text, p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select p_shop = public.my_shop()::text
+    and not exists (select 1 from public.showcase_settings
+      where shop_id::text = p_shop and shop_id::text || '/' || cover = p_name)
+    and not exists (select 1 from public.showcase_items
+      where shop_id::text = p_shop and shop_id::text || '/' || cover = p_name)
+$$;
+
+grant execute on function
+  public.showcase_admin(),
+  public.showcase_projects(),
+  public.showcase_slug_free(text),
+  public.showcase_save(jsonb),
+  public.showcase_save_category(uuid, text, boolean),
+  public.showcase_delete_category(uuid),
+  public.showcase_save_item(uuid, uuid, integer, text, text, uuid, text, boolean),
+  public.showcase_set_published(uuid, boolean),
+  public.showcase_remove_item(uuid),
+  public.showcase_reorder(text, uuid[]),
+  public.showcase_stats(integer),
+  public.showcase_file_free(text, text)
+  to authenticated;
+
+-- Funções do visitante: cada uma confere sozinha o que pode mostrar (vitrine publicada,
+-- modelo publicado, projeto ativo) e nunca devolve dado de cliente, nota ou arquivo de impressão.
+grant execute on function
+  public.showcase_page(text),
+  public.showcase_model(text, text),
+  public.showcase_track(text, text, text),
+  public.showcase_meta(text, text)
+  to anon, authenticated;
+
+-- "vitrine": capas da vitrine e dos modelos, em <gráfica>/<arquivo> com nome aleatório.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('vitrine', 'vitrine', true, 5242880, array['image/webp', 'image/png', 'image/jpeg'])
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Aval: enviar para a vitrine" on storage.objects;
+create policy "Aval: enviar para a vitrine"
+on storage.objects for insert to authenticated
+with check (bucket_id = 'vitrine' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "Aval: ver arquivos da vitrine" on storage.objects;
+create policy "Aval: ver arquivos da vitrine"
+on storage.objects for select to authenticated
+using (bucket_id = 'vitrine' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "Aval: apagar da vitrine" on storage.objects;
+create policy "Aval: apagar da vitrine"
+on storage.objects for delete to authenticated
+using (bucket_id = 'vitrine' and public.showcase_file_free((storage.foldername(name))[1], name));
+
+-- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)
 -- ============================================================================
 -- Rede de segurança contra esquecimentos em qualquer seção acima:

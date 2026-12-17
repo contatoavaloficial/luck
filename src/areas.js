@@ -5,6 +5,7 @@
 export const AREA_GROUPS = [
   { id: "geral", label: "Geral" },
   { id: "criar", label: "Criação" },
+  { id: "vitrine", label: "Vitrine" },
   { id: "pedidos", label: "Pedidos" },
   { id: "conta", label: "Conta" },
 ];
@@ -13,6 +14,7 @@ export const AREAS = [
   { id: "home", label: "Início", icon: "fa-house", hash: "#/inicio", group: "geral", hint: "Visão geral e indicadores" },
   { id: "editor", label: "Editor 3D", short: "Editor", icon: "fa-shirt", hash: "#/", group: "criar", hint: "Montar o mockup da camisa" },
   { id: "library", label: "Biblioteca", icon: "fa-photo-film", hash: "#/biblioteca", group: "criar", hint: "Logos, patrocinadores e fontes" },
+  { id: "vitrine", label: "Minha vitrine", short: "Vitrine", icon: "fa-store", hash: "#/vitrine", group: "vitrine", hint: "Showcase: catálogo com link e WhatsApp" },
   { id: "orders", label: "Aprovações", icon: "fa-clipboard-check", hash: "#/aprovacoes", tour: "aprovacoes", group: "pedidos", hint: "Links e respostas dos clientes" },
   { id: "production", label: "Produção", icon: "fa-industry", hash: "#/producao", group: "pedidos", hint: "Da fila até a entrega" },
   { id: "settings", label: "Configurações", short: "Ajustes", icon: "fa-gear", hash: "#/configuracoes", group: "conta", hint: "Ajustes da gráfica e da equipe" },

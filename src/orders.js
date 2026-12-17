@@ -399,7 +399,7 @@ export function versionToMockup({ name, base, folder, design, arts }) {
 
 /* ----------------------------- Página do cliente ----------------------------- */
 
-async function publicRpc(name, args) {
+export async function publicRpc(name, args) {
   if (!SUPABASE_URL) throw new Error("not-configured");
   const call = (bearer) =>
     fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {

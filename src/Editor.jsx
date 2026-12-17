@@ -1283,6 +1283,15 @@ function SendSection({
         </Section>
       )}
 
+      {actions.addToShowcase && (
+        <Section title="Vitrine (Showcase)" hint="Coloque este modelo no catálogo público da gráfica, com botão de WhatsApp.">
+          <button type="button" className="btn btn-block" onClick={actions.addToShowcase} disabled={actions.showcaseSaving}>
+            {actions.showcaseSaving ? <span className="spinner" aria-hidden="true" /> : <i className="fa-solid fa-store" aria-hidden="true" />} Adicionar ao Showcase
+          </button>
+          <p className="field-hint">A vitrine usa o projeto salvo, sem copiar arquivos. Se o mockup ainda não está salvo, ele é salvo antes.</p>
+        </Section>
+      )}
+
       <Section
         title={actions.openSend ? "Link de apresentação" : "Link para o cliente"}
         hint={
@@ -1551,6 +1560,12 @@ export default function Editor({
             <i className="fa-solid fa-expand" aria-hidden="true" />
             <span>Pré-visualizar</span>
           </button>
+          {actions.addToShowcase && (
+            <button type="button" className="btn btn-ghost topbar-showcase" onClick={actions.addToShowcase} disabled={actions.showcaseSaving} title="Adicionar ao Showcase (vitrine da gráfica)">
+              {actions.showcaseSaving ? <span className="spinner" aria-hidden="true" /> : <i className="fa-solid fa-store" aria-hidden="true" />}
+              <span>Showcase</span>
+            </button>
+          )}
           <button type="button" className="btn btn-ghost" onClick={actions.download} title="Baixar imagem">
             <i className="fa-solid fa-download" aria-hidden="true" />
             <span>Baixar</span>

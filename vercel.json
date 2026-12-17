@@ -53,5 +53,20 @@
       "path": "/api/cobranca",
       "schedule": "0 12 * * *"
     }
-  ]
+  ],
+  "rewrites": [
+    {
+      "source": "/vitrine/:slug/:code",
+      "destination": "/api/vitrine?slug=:slug&code=:code"
+    },
+    {
+      "source": "/vitrine/:slug",
+      "destination": "/api/vitrine?slug=:slug"
+    }
+  ],
+  "functions": {
+    "api/vitrine.js": {
+      "includeFiles": "dist/index.html"
+    }
+  }
 }
