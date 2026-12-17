@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BrandMark, { BrandTagline } from "../Brand.jsx";
 import { DEFAULT_SHOWCASE_ID, SHOWCASE_MODELS, findShowcaseModel } from "./catalog.js";
+import LandingSections, { scrollToSection, usePublicPlans } from "./LandingSections.jsx";
 import "./showcase.css";
 
 /*
@@ -189,6 +190,13 @@ export default function LoginExperience({ children }) {
   const [formOffscreen, setFormOffscreen] = useState(false);
   const startedRef = useRef(false);
   const selected = findShowcaseModel(selectedId);
+  const plans = usePublicPlans();
+  const minPrice = useMemo(() => {
+    const prices = (plans || []).map((plan) => Number(plan.price)).filter((price) => price > 0);
+    return prices.length
+      ? Math.min(...prices).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 })
+      : null;
+  }, [plans]);
 
   const finishIntro = useCallback(() => {
     setStage("ready");
@@ -246,6 +254,23 @@ export default function LoginExperience({ children }) {
     if (!form || typeof IntersectionObserver === "undefined") return undefined;
     const observer = new IntersectionObserver(([entry]) => setFormOffscreen(!entry.isIntersecting), { threshold: 0.25 });
     observer.observe(form);
+    return () => observer.disconnect();
+  }, []);
+
+  // Rolou para a parte comercial: a camisa fica coberta, então para de girar (economiza bateria).
+  const spinningRef = useRef(spinning);
+  spinningRef.current = spinning;
+  useEffect(() => {
+    const sections = document.getElementById("conheca");
+    if (!sections || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const covered = entry.intersectionRatio > 0 && entry.boundingClientRect.top < window.innerHeight * 0.35;
+        sceneRef.current?.setAuto(covered ? false : spinningRef.current);
+      },
+      { threshold: [0, 0.2, 0.5, 1] },
+    );
+    observer.observe(sections);
     return () => observer.disconnect();
   }, []);
 
@@ -461,15 +486,26 @@ export default function LoginExperience({ children }) {
         {/* Tocar no formulário durante a apresentação já mostra a tela de login. */}
         <section ref={panelRef} className="lx-panel" onFocusCapture={skip} onPointerDownCapture={skip}>
           <div className="lx-intro-copy">
-            <h2 className="lx-headline">Experimente a Aval antes de começar.</h2>
+            <h2 className="lx-headline">Seu cliente aprova a arte no celular. Sem confusão no WhatsApp.</h2>
             <p className="lx-lead">
-              Gire a camisa, troque o modelo e a cor. É assim que seu cliente vai ver a arte dele, antes de aprovar.
+              Crie uniformes em 3D, apresente modelos profissionais, compartilhe sua vitrine e organize as aprovações dos seus
+              clientes em um só lugar.
             </p>
             <Benefits animate={stage === "ready" && !reduced} />
-            <a className="lx-cta" href="#/teste">
-              Testar grátis por 3 dias <i className="fa-solid fa-arrow-right" aria-hidden="true" />
-            </a>
-            <p className="lx-cta-note">Sem cartão. Depois, planos a partir de R$ 99/mês no Pix.</p>
+            <div className="lx-cta-row">
+              <a className="lx-cta" href="#/teste">
+                Testar grátis por 3 dias <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+              </a>
+              <button type="button" className="lx-cta-secondary" onClick={() => scrollToSection("planos")}>
+                Conhecer os planos
+              </button>
+            </div>
+            <p className="lx-cta-note">
+              Sem cartão.{minPrice ? ` Depois, planos a partir de ${minPrice}/mês no Pix.` : " Depois, pague no Pix."}
+            </p>
+            <button type="button" className="lx-more" onClick={() => scrollToSection("como-funciona")}>
+              Veja como funciona <i className="fa-solid fa-arrow-down" aria-hidden="true" />
+            </button>
           </div>
           {children}
         </section>
@@ -503,6 +539,9 @@ export default function LoginExperience({ children }) {
 
         </aside>
       </div>
+
+      {/* Parte comercial: o que é, como funciona, Showcase, planos e perguntas (fundo sólido por cima da camisa). */}
+      <LandingSections plans={plans} onLogin={goToForm} />
 
       {/* Quem nunca entrou neste aparelho (ex.: veio de um anúncio) vê o teste grátis; quem já usa, o login. */}
       {stage === "ready" && formOffscreen && (returning ? (

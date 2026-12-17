@@ -1,0 +1,713 @@
+/* =====================================================================
+   Parte comercial da página inicial (abaixo da demonstração 3D).
+   Fundo sólido por cima da camisa fixa. Classes com prefixo .ld-.
+   ===================================================================== */
+
+.ld {
+  --ld-bg: #090d0b;
+  --ld-band: #0f1512;
+  --ld-surface: #151c18;
+  --ld-line: rgba(232, 238, 235, 0.1);
+  --ld-ink: #e8eeeb;
+  --ld-muted: #a3b0aa;
+  --ld-accent: #00d879;
+  position: relative;
+  z-index: 3;
+  background: var(--ld-bg);
+  color: var(--ld-ink);
+  font-size: 16px;
+  line-height: 1.55;
+  text-transform: none;
+}
+
+.ld *,
+.ld *::before,
+.ld *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.ld-wrap {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 0 clamp(16px, 4vw, 40px);
+}
+
+.ld-section {
+  padding: clamp(56px, 8vw, 104px) 0;
+  border-top: 1px solid var(--ld-line);
+}
+
+.ld-section:nth-of-type(even) {
+  background: var(--ld-band);
+}
+
+.ld-title {
+  margin: 0 0 14px;
+  max-width: 22ch;
+  font-size: clamp(30px, 4.4vw, 48px);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  color: var(--ld-ink);
+}
+
+.ld-lead {
+  margin: 0 0 40px;
+  max-width: 62ch;
+  font-size: clamp(16px, 1.6vw, 18px);
+  color: var(--ld-muted);
+}
+
+.ld h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ld-ink);
+}
+
+.ld-muted {
+  color: var(--ld-muted);
+}
+
+.ld-muted a,
+.ld-link {
+  color: var(--ld-accent);
+}
+
+.ld-center {
+  margin-top: 36px;
+  text-align: center;
+}
+
+.ld-note {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--ld-muted);
+}
+
+/* ---------- Botões ---------- */
+
+.ld-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid rgba(232, 238, 235, 0.22);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ld-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.ld-btn:hover {
+  border-color: rgba(232, 238, 235, 0.45);
+  background: rgba(232, 238, 235, 0.06);
+}
+
+.ld-btn-main {
+  border-color: var(--ld-accent);
+  background: var(--ld-accent);
+  color: #04140b;
+}
+
+.ld-btn-main:hover {
+  border-color: #3ee699;
+  background: #3ee699;
+}
+
+.ld-btn:focus-visible,
+.ld button:focus-visible,
+.ld summary:focus-visible,
+.ld a:focus-visible {
+  outline: 3px solid var(--ld-accent);
+  outline-offset: 3px;
+}
+
+.ld-link {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- Jornada (4 passos) ---------- */
+
+.ld-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(20px, 3vw, 40px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-steps li {
+  position: relative;
+  padding-top: 18px;
+  border-top: 2px solid var(--ld-line);
+}
+
+.ld-steps li:first-child {
+  border-top-color: var(--ld-accent);
+}
+
+.ld-steps .fa-solid {
+  display: block;
+  margin: 14px 0 12px;
+  font-size: 26px;
+  color: var(--ld-accent);
+}
+
+.ld-steps p,
+.ld-benefits p {
+  color: var(--ld-muted);
+  font-size: 15px;
+}
+
+.ld-step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ld-surface);
+  color: var(--ld-accent);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* ---------- Simulação do cliente ---------- */
+
+.ld-sim {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: clamp(28px, 5vw, 72px);
+  align-items: center;
+}
+
+.ld-phone {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--ld-line);
+  border-radius: 28px;
+  background: #050806;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+
+.ld-phone-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ld-tag {
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgba(242, 194, 48, 0.16);
+  color: #f2c230;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ld-phone img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 18px;
+  background: #0d0d0d;
+}
+
+.ld-phone-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ld-phone-models button,
+.ld-cycle button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ld-line);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--ld-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ld-phone-models button.is-on,
+.ld-cycle button.is-on {
+  border-color: var(--ld-accent);
+  color: var(--ld-ink);
+  background: rgba(0, 216, 121, 0.12);
+}
+
+.ld-phone-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ld-phone-actions .ld-btn {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.ld-answer {
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.ld-answer.ok {
+  background: rgba(0, 216, 121, 0.14);
+}
+
+.ld-answer.change {
+  background: rgba(242, 194, 48, 0.14);
+}
+
+.ld-sim-text {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.ld-sim-text p {
+  color: var(--ld-muted);
+  max-width: 54ch;
+}
+
+.ld-sim-text h3:not(:first-child) {
+  margin-top: 18px;
+}
+
+/* ---------- Showcase ---------- */
+
+.ld-showcase-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(28px, 5vw, 72px);
+  align-items: center;
+}
+
+.ld-flow {
+  display: grid;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-flow li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 700;
+}
+
+.ld-flow .ld-step-n {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: 16px;
+  background: var(--ld-accent);
+  color: #04140b;
+}
+
+.ld-vitrine {
+  margin: 0;
+  padding: clamp(16px, 2.4vw, 26px);
+  border-radius: 24px;
+  background: #f4f6f5;
+  color: #101512;
+}
+
+.ld-vitrine-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ld-vitrine-head strong,
+.ld-vitrine-head small {
+  display: block;
+}
+
+.ld-vitrine-head small {
+  color: #5b6661;
+}
+
+.ld-vitrine-logo {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #101512;
+  color: var(--ld-accent);
+}
+
+.ld-vitrine-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0;
+}
+
+.ld-vitrine-tabs span {
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: #e3e8e5;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ld-vitrine-tabs .is-on {
+  background: #101512;
+  color: #fff;
+}
+
+.ld-vitrine-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-vitrine-grid li {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ld-vitrine-grid img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 14px;
+  background: #0d0d0d;
+}
+
+.ld-vitrine-cta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ld-vitrine-cta span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: #101512;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ld-vitrine-cta span:first-child {
+  background: #19c06d;
+  color: #04140b;
+}
+
+.ld-vitrine .ld-note {
+  color: #5b6661;
+}
+
+/* ---------- Benefícios ---------- */
+
+.ld-benefits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 34px clamp(20px, 3vw, 40px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-benefits .fa-solid {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 24px;
+  color: var(--ld-accent);
+}
+
+/* ---------- Planos ---------- */
+
+.ld-cycle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -12px 0 28px;
+}
+
+.ld-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  border: 1px solid var(--ld-line);
+  border-radius: 20px;
+  background: var(--ld-surface);
+}
+
+.ld-plan.is-founder {
+  border-color: rgba(0, 216, 121, 0.55);
+}
+
+.ld-plan-desc {
+  color: var(--ld-muted);
+  font-size: 15px;
+}
+
+.ld-price strong {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.ld-price span {
+  margin-left: 2px;
+  color: var(--ld-muted);
+}
+
+.ld-price small {
+  display: block;
+  color: var(--ld-muted);
+  font-size: 14px;
+}
+
+.ld-founder {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 216, 121, 0.1);
+  font-size: 14px;
+}
+
+.ld-features {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+
+.ld-features .fa-check {
+  margin-right: 6px;
+  color: var(--ld-accent);
+}
+
+.ld-plan .ld-btn {
+  margin-top: auto;
+}
+
+/* ---------- Perguntas ---------- */
+
+.ld-faq {
+  max-width: 820px;
+}
+
+.ld-faq details {
+  border-bottom: 1px solid var(--ld-line);
+}
+
+.ld-faq summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ld-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.ld-faq summary::after {
+  content: "+";
+  flex: none;
+  color: var(--ld-accent);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.ld-faq details[open] summary::after {
+  content: "–";
+}
+
+.ld-faq details p {
+  padding: 0 0 20px;
+  color: var(--ld-muted);
+  max-width: 68ch;
+}
+
+/* ---------- Fechamento ---------- */
+
+.ld-final {
+  padding: clamp(64px, 9vw, 120px) 0 0;
+  border-top: 1px solid var(--ld-line);
+  background: radial-gradient(ellipse 60% 70% at 50% 0%, rgba(0, 216, 121, 0.12), transparent 70%), var(--ld-bg);
+  text-align: center;
+}
+
+.ld-final .ld-title,
+.ld-final .ld-lead {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.ld-final-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.ld-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: clamp(56px, 8vw, 96px);
+  padding: 24px 16px 32px;
+  border-top: 1px solid var(--ld-line);
+  color: var(--ld-muted);
+  font-size: 14px;
+}
+
+/* ---------- Telas menores ---------- */
+
+@media (max-width: 980px) {
+  .ld-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ld-sim,
+  .ld-showcase-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ld-phone {
+    max-width: 380px;
+  }
+}
+
+@media (max-width: 560px) {
+  .ld-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ld-final-actions .ld-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-btn {
+    transition: none;
+  }
+}
+
+/* ---------- Primeira tela: botões do hero ---------- */
+
+.lx-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.lx-cta-row .lx-cta {
+  margin-top: 0;
+}
+
+.lx-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lx-cta-secondary:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.lx-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lx-more:hover {
+  color: #fff;
+}
+
+/* Celular: o botão flutuante "Testar grátis" não cobre o rodapé. */
+@media (max-width: 900px) {
+  .ld-footer {
+    padding-bottom: 96px;
+  }
+}

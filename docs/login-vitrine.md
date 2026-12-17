@@ -224,3 +224,11 @@ Regras de autenticação, cadastro, recuperação de senha, permissões, banco, 
 - Preta na polo, regata e manga longa feminina: visíveis.
 - Celular (iPhone 13): preta e branca.
 - Fluxos (43/43) e página do cliente (4 capturas, 0 pixels diferentes) repetidos sem falhas.
+
+## Parte comercial (17/12/2026)
+
+Abaixo da primeira tela fica `src/showcase/LandingSections.jsx` (+ `landing.css`): como funciona,
+simulação do cliente (marcada como simulação, nada é salvo), seção do Showcase com miniaturas reais,
+benefícios, planos lidos de `list_plans` (mensal/anual com equivalente mensal; regras do Fundador
+vêm do banco: `available_until` e `spots_left`) e perguntas frequentes. "Conhecer os planos" rola até
+`#planos` sem mudar o endereço (o `#` é das rotas). Ao rolar para essa parte, a camisa para de girar.
