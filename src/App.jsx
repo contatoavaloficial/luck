@@ -8,6 +8,7 @@ import "./CSS/glass.css";
 import AmbientLights from "./AmbientLights.jsx";
 import GlobalSearch from "./GlobalSearch.jsx";
 import Library from "./Library.jsx";
+import { setInternalStage, usePermissions } from "./roles.js";
 import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
@@ -77,6 +78,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   const controls = useViewControls();
   const [presenting, togglePresenting] = usePresenting();
   const [toast, showToast] = useToast();
+  const permissions = usePermissions(shop?.role);
 
   const [name, setName] = useState("");
   // Modelo inicial: o que a gráfica escolheu em Configurações > Preferências.
@@ -330,6 +332,16 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         : await createOrder({ draft, shopId: shop.id, info: values, design: payload, arts: sentArts, preview }, progress);
 
       draftRef.current = null;
+      // Revisão interna ou rascunho: o pedido existe, mas o link do cliente fica bloqueado
+      let internalStage = null;
+      if (!linked && values.stage) {
+        try {
+          await setInternalStage(result.id, values.stage);
+          internalStage = values.stage;
+        } catch (error) {
+          showToast(`Pedido criado, mas não foi possível ${values.stage === "draft" ? "guardar como rascunho" : "mandar para revisão"}: ${error.message}`, "error");
+        }
+      }
       // As artes enviadas já estão no servidor: a próxima versão não precisa enviá-las de novo.
       setArts((current) => {
         const next = { ...current };
@@ -347,16 +359,21 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         project: linked ? linked.project : values.project,
         client: linked ? linked.client : values.client,
         revoked: linked ? linked.revoked : false,
+        internalStage: linked ? linked.internalStage : internalStage,
       });
       setSentAt(at);
       markStep("enviado");
       setSending({ status: "idle" });
       track("order.sent", { version: result.version, arts: artCount });
       setSendOpen(false);
-      showToast(
-        result.version === 1 ? "Pedido enviado para aprovação." : `${versionLabel(result.version)} enviada para aprovação.`,
-        "success",
-      );
+      if (internalStage) {
+        showToast(internalStage === "review" ? "Projeto enviado para revisão interna." : "Projeto guardado como rascunho.", "success");
+      } else if (linked || !values.stage) {
+        showToast(
+          result.version === 1 ? "Pedido enviado para aprovação." : `${versionLabel(result.version)} enviada para aprovação.`,
+          "success",
+        );
+      }
     } catch (error) {
       console.error("Falha ao enviar para aprovação:", error);
       track("order.send_error", { message: error.message });
@@ -381,7 +398,9 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
                 ...current,
                 token: order.token,
                 revoked: Boolean(order.token_revoked_at),
+      internalStage: order.internal_stage || null,
                 cancelled: order.status === "cancelled",
+                internalStage: order.internal_stage || null,
                 project: order.project_name,
                 client: order.client_name,
                 version: order.current_version,
@@ -672,6 +691,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
           defaultProject={name.trim()}
           summary={summary}
           sending={sending}
+          stageOptions={permissions.installed && permissions.edit}
           onSubmit={send}
           onClose={() => setSendOpen(false)}
         />

@@ -9,7 +9,14 @@ import { versionLabel } from "./orders.js";
  *
  * sending  { status: "idle" | "working" | "error", done, total, message }
  */
-export default function SendDialog({ linked, defaultProject, summary, sending, onSubmit, onClose }) {
+const STAGES = [
+  { id: "", label: "Liberar ao cliente", hint: "O link abre na hora." },
+  { id: "review", label: "Revisão interna", hint: "Um revisor libera antes do cliente ver." },
+  { id: "draft", label: "Rascunho", hint: "Fica guardado; o link só abre quando você liberar." },
+];
+
+export default function SendDialog({ linked, defaultProject, summary, sending, stageOptions = false, onSubmit, onClose }) {
+  const [stage, setStage] = useState("");
   const [client, setClient] = useState("");
   const [project, setProject] = useState(defaultProject || "");
   const [description, setDescription] = useState("");
@@ -37,7 +44,7 @@ export default function SendDialog({ linked, defaultProject, summary, sending, o
       footer={footer}
       onClose={onClose}
       onSubmit={() =>
-        onSubmit(linked ? { note: note.trim() } : { client: client.trim(), project: project.trim(), description: description.trim(), notes: notes.trim() })
+        onSubmit(linked ? { note: note.trim() } : { client: client.trim(), project: project.trim(), description: description.trim(), notes: notes.trim(), stage })
       }
     >
       {linked ? (
@@ -111,6 +118,27 @@ export default function SendDialog({ linked, defaultProject, summary, sending, o
             />
           </div>
         </>
+      )}
+
+      {!linked && stageOptions && (
+        <div className="field">
+          <span className="field-label" id="send-stage-label">Depois de enviar</span>
+          <div className="segmented send-stage" role="radiogroup" aria-labelledby="send-stage-label">
+            {STAGES.map((item) => (
+              <button
+                key={item.id || "cliente"}
+                type="button"
+                role="radio"
+                aria-checked={stage === item.id}
+                className={stage === item.id ? "is-active" : ""}
+                onClick={() => setStage(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted">{STAGES.find((item) => item.id === stage).hint}</p>
+        </div>
       )}
 
       <p className="notice">

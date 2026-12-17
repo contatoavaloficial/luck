@@ -453,6 +453,50 @@ check("limpeza concluída sai da fila", !(await rpc(U.luck, "public.pending_clea
   check("biblioteca: depois o arquivo pode ser apagado", (await as(U.luck, "delete from storage.objects where bucket_id = 'biblioteca' and name = $1 returning name", [`${luck.id}/logo-time-a1.png`])).length === 1);
 }
 
+/* ------------------------ papéis e revisão interna ------------------------ */
+{
+  const role = (r) => rpc(U.luck, "public.set_member_role($1, $2)", [U.equipe, r]);
+  check("papéis: dona vê permissões de administradora", (await rpc(U.luck, "public.my_permissions()"))?.manage_team === true);
+  check("papéis: designer edita mas não revisa", (await rpc(U.equipe, "public.my_permissions()"))?.edit === true
+    && (await rpc(U.equipe, "public.my_permissions()"))?.review === false);
+  check("papéis: equipe não muda papéis", (await rpc(U.equipe, "public.set_member_role($1, 'reviewer')", [U.luck])).error?.includes("forbidden"));
+  check("papéis: dona não muda o próprio papel", (await rpc(U.luck, "public.set_member_role($1, 'staff')", [U.luck])).error?.includes("cannot_change_self"));
+  check("papéis: papel inválido", (await role("owner")).error?.includes("invalid_role"));
+  check("papéis: outra gráfica não muda papel da equipe do LUCK", (await rpc(U.outra, "public.set_member_role($1, 'reviewer')", [U.equipe])).error?.includes("not_found"));
+
+  await admin("update public.orders set status = 'pending', internal_stage = null where id = (select id from public.orders where shop_id = $1 and status = 'pending' order by created_at limit 1)", [luck.id]);
+  const order = (await admin("select id, token from public.orders where shop_id = $1 and status = 'pending' and token_revoked_at is null order by created_at limit 1", [luck.id]))[0];
+  check("revisão: há pedido pendente para testar", Boolean(order));
+  if (order) {
+    await resetLimits();
+    check("revisão: designer manda para revisão", (await rpc(U.equipe, "public.set_internal_stage($1, 'review')", [order.id]))?.stage === "review");
+    check("revisão: link do cliente fica bloqueado", (await rpc(null, "public.client_view($1)", [order.token]))?.error === "not_ready");
+    check("revisão: equipe ainda vê o próprio link", !(await rpc(U.equipe, "public.client_view($1)", [order.token]))?.error);
+    check("revisão: cliente não decide", (await rpc(null, "public.client_decide($1, 1, 'approve', 'Cliente', '')", [order.token]))?.result === "not_ready");
+    check("revisão: designer não libera o que está em revisão", (await rpc(U.equipe, "public.set_internal_stage($1, '')", [order.id])).error?.includes("forbidden_role"));
+    await role("reviewer");
+    check("papéis: revisor não cria pedido", (await rpc(U.equipe, "public.create_order(gen_random_uuid(), 'X', 'Y', '', '', 'abcdefghijklmnopqrst', '{}'::jsonb, '{}'::jsonb, 'mockup.webp')")).error?.includes("forbidden_role"));
+    check("papéis: revisor não envia para a biblioteca", (await rpc(U.equipe, "public.add_library_item('logo', 'X', 'x.png')")).error?.includes("forbidden_role"));
+    check("revisão: devolver exige observação", (await rpc(U.equipe, "public.set_internal_stage($1, 'draft', '')", [order.id])).error?.includes("note_required"));
+    check("revisão: revisor devolve com observação", (await rpc(U.equipe, "public.set_internal_stage($1, 'draft', 'Trocar a cor da gola')", [order.id]))?.stage === "draft"
+      && (await rpc(U.luck, "public.get_order($1)", [order.id])).review_note === "Trocar a cor da gola");
+    check("revisão: revisor não mexe em rascunho", (await rpc(U.equipe, "public.set_internal_stage($1, 'review')", [order.id])).error?.includes("forbidden_role"));
+    await role("production");
+    check("papéis: produção comenta", !(await rpc(U.equipe, "public.add_order_comment($1, 'Tecido chega sexta')", [order.id])).error);
+    check("papéis: comentário vazio é recusado", (await rpc(U.equipe, "public.add_order_comment($1, '  ')", [order.id])).error?.includes("empty_comment"));
+    check("papéis: produção não cancela pedido", (await rpc(U.equipe, "public.cancel_order($1, 'x')", [order.id])).error?.includes("forbidden_role"));
+    check("papéis: produção vê os pedidos", Array.isArray(await rpc(U.equipe, "public.list_orders()")));
+    await role("staff");
+    check("revisão: designer libera o rascunho", (await rpc(U.equipe, "public.set_internal_stage($1, '')", [order.id]))?.stage === null);
+    await resetLimits();
+    check("revisão: link volta a abrir para o cliente", !(await rpc(null, "public.client_view($1)", [order.token]))?.error);
+    const events = (await rpc(U.luck, "public.get_order($1)", [order.id])).events;
+    check("revisão: histórico registra etapas e comentário", events.filter((e) => e.type === "review").length === 3
+      && events.some((e) => e.type === "comment" && e.note === "Tecido chega sexta"));
+    check("revisão: lista mostra a etapa interna", "internal_stage" in (await rpc(U.luck, "public.list_orders()"))[0]);
+  }
+}
+
 /* -------------------------------- resultado -------------------------------- */
 
 console.log(`\n${passed} verificações passaram, ${failures.length} falharam.`);

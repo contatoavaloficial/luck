@@ -239,7 +239,7 @@ function OrderList({ shopOrders, filters, setFilters, state, updatedAt, refresh,
                   <span className="order-cell">{formatDate(order.created_at)}</span>
                   <span className="order-cell">{formatDateTime(order.updated_at)}</span>
                   <span className="order-cell">{versionLabel(order.current_version)}</span>
-                  <StatusBadge status={order.status} />
+                  <StatusBadge status={order.internal_stage || order.status} />
                 </button>
               </li>
             );

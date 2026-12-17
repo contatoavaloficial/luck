@@ -20,6 +20,12 @@ const PROBLEMS = {
     title: "Este link foi desativado",
     text: "A gráfica desativou este link. Peça um link novo para ver o projeto.",
   },
+  not_ready: {
+    icon: "fa-hourglass-half",
+    title: "Este projeto ainda está sendo preparado",
+    text: "A gráfica ainda está revisando o projeto. Tente de novo mais tarde ou fale com ela.",
+    retry: true,
+  },
   cancelled: {
     icon: "fa-ban",
     title: "Este pedido foi cancelado",

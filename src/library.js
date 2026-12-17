@@ -20,6 +20,7 @@ const IMAGE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", w
 const FONT_TYPES = { woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf" };
 
 const MESSAGES = {
+  forbidden_role: "O seu papel na equipe não permite esta ação. Fale com o administrador da conta.",
   missing_file: "O arquivo não chegou ao servidor. Tente enviar de novo.",
   invalid_kind: "Escolha o tipo do item.",
   library_full: "A biblioteca chegou ao limite de 2.000 itens. Apague os que não usa mais.",

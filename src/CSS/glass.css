@@ -960,3 +960,102 @@ kbd {
 .lib-save {
   justify-self: start;
 }
+
+/* ---------- Revisão interna, comentários e papéis ---------- */
+
+.badge-draft {
+  border-color: rgba(154, 171, 162, 0.35);
+  background: rgba(154, 171, 162, 0.12);
+  color: #c9d5cf;
+}
+
+.badge-review {
+  border-color: rgba(120, 170, 255, 0.4);
+  background: rgba(120, 170, 255, 0.12);
+  color: #a9c8ff;
+}
+
+.review-card.is-review {
+  border-color: rgba(120, 170, 255, 0.35);
+}
+
+.review-card h2 i,
+.card h2 > i {
+  margin-right: 6px;
+  color: var(--blue);
+}
+
+.review-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warn);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: rgba(245, 176, 65, 0.08);
+  font-size: 13px;
+}
+
+.btn.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+  filter: saturate(0.4);
+}
+
+.comment-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-list li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--state-rest);
+}
+
+.comment-list time {
+  justify-self: end;
+  color: var(--muted-2);
+  font-size: 12px;
+}
+
+.comment-list p {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.comment-form {
+  display: grid;
+  gap: 8px;
+}
+
+.comment-form .btn {
+  justify-self: end;
+}
+
+.send-stage {
+  grid-auto-columns: 1fr;
+}
+
+.team-role select {
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.role-legend {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  list-style: none;
+  font-size: 13px;
+}

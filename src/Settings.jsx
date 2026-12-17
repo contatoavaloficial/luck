@@ -6,6 +6,7 @@ import Modal from "./Modal.jsx";
 import { useToast } from "./hooks.js";
 import { COMPANY, GENDERS, STYLES } from "./config.js";
 import { formatDate } from "./orders.js";
+import { ROLES, roleLabel, setMemberRole, usePermissions } from "./roles.js";
 import { MeasureStatus } from "./production/Production.jsx";
 import { MAIN_PIECES, MODEL_KEYS, SIZES } from "./production/measurements.js";
 import {
@@ -196,6 +197,8 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
+  const [changing, setChanging] = useState("");
+  const permissions = usePermissions(shop.role);
   const team = shop.team || [];
   const invites = shop.invites || [];
   const seatLimit = Number(shop.seat_limit ?? shop.billing?.seat_limit) || null;
@@ -225,6 +228,19 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
       showToast(error.message, "error");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function changeRole(member, role) {
+    setChanging(member.user_id);
+    try {
+      await setMemberRole(member.user_id, role);
+      await refresh();
+      showToast(`${member.email} agora é ${roleLabel(role)}.`, "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setChanging("");
     }
   }
 
@@ -274,6 +290,15 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
           Cada pessoa entra com o próprio e-mail e senha. Não compartilhe a sua senha: convide a pessoa aqui e,
           se ela sair da gráfica, remova o acesso.
         </p>
+        {permissions.installed && (
+          <ul className="role-legend">
+            {Object.entries(ROLES).map(([id, role]) => (
+              <li key={id}>
+                <strong>{role.label}</strong> <span className="muted">{role.hint}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <ul className="team-list">
           {team.map((member) => (
             <li key={member.user_id}>
@@ -283,11 +308,27 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
               <span className="team-info">
                 <strong>{member.email || "Conta sem e-mail"}</strong>
                 <span>
-                  {member.role === "owner" ? "Dona da conta" : "Equipe"}
+                  {permissions.installed ? roleLabel(member.role) : member.role === "owner" ? "Dona da conta" : "Equipe"}
                   {member.me ? " · você" : ""}
                   {member.since ? ` · desde ${formatDate(member.since)}` : ""}
                 </span>
               </span>
+              {permissions.installed && !member.me && member.role !== "owner" && (
+                <label className="team-role">
+                  <span className="visually-hidden">Papel de {member.email}</span>
+                  <select
+                    value={member.role}
+                    disabled={changing === member.user_id}
+                    onChange={(event) => changeRole(member, event.target.value)}
+                  >
+                    {["staff", "reviewer", "production"].map((role) => (
+                      <option key={role} value={role}>
+                        {ROLES[role].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {!member.me && member.role !== "owner" && (
                 <button
                   type="button"

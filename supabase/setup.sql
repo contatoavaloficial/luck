@@ -91,6 +91,10 @@ alter table public.orders add column if not exists production_stage text;
 alter table public.orders add column if not exists production_due date;
 alter table public.orders add column if not exists production_owner text not null default '';
 alter table public.orders add column if not exists production_updated_at timestamptz;
+-- Revisão interna (seção 16): 'draft' = rascunho, 'review' = em revisão. Vazio = liberado ao cliente.
+-- Enquanto houver etapa interna, o link do cliente não abre.
+alter table public.orders add column if not exists internal_stage text;
+alter table public.orders add column if not exists review_note text not null default '';
 
 -- Versões de cada pedido. Uma versão nunca é alterada depois de criada:
 -- mudou a arte, cria-se a versão seguinte.
@@ -589,6 +593,7 @@ as $$
            o.created_at, o.updated_at, (o.token_revoked_at is not null) as link_revoked,
            v.design, v.preview, v.decided_at, v.client_identity,
            o.production_stage, o.production_due, o.production_owner, o.production_updated_at,
+           o.internal_stage, o.review_note,
            (select u.email from auth.users u where u.id = o.created_by) as created_by_email,
            (select count(*) from public.order_versions x where x.order_id = o.id) as versions,
            o.shop_id::text || '/' || o.id::text as base, v.folder
@@ -623,7 +628,7 @@ begin
     'events', (
       select coalesce(jsonb_agg(jsonb_build_object(
         'id', e.id, 'type', e.type, 'version', e.version_number, 'actor', e.actor,
-        'who', e.client_identity, 'note', e.note, 'meta', case when e.type = 'production' then e.meta end, 'at', e.created_at) order by e.id desc), '[]'::jsonb)
+        'who', e.client_identity, 'note', e.note, 'meta', case when e.type in ('production', 'review', 'comment') then e.meta end, 'at', e.created_at) order by e.id desc), '[]'::jsonb)
       from public.order_events e where e.order_id = p_order
     ),
     'notifications', (
@@ -653,6 +658,7 @@ declare
   v_order public.orders;
   v_token text := replace(gen_random_uuid()::text, '-', '');
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   perform public._check_order_limit(v_shop);
   if p_id is null then
     raise exception 'invalid_id';
@@ -696,6 +702,7 @@ declare
   v_order public.orders;
   v_number integer;
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
   if not found then
     raise exception 'not_found';
@@ -735,6 +742,7 @@ as $$
 declare
   v_shop uuid := public._require_writable_shop();
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   update public.orders
   set project_name = btrim(p_project), client_name = btrim(p_client),
       description = coalesce(btrim(p_description), ''), internal_notes = coalesce(btrim(p_notes), ''),
@@ -759,6 +767,7 @@ declare
   v_shop uuid := public._require_shop();
   v_order public.orders;
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
   if not found then
     raise exception 'not_found';
@@ -783,6 +792,7 @@ declare
   v_order public.orders;
   v_decision text;
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   perform public._check_order_limit(v_shop);
   select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
   if not found then
@@ -810,6 +820,7 @@ as $$
 declare
   v_shop uuid := public._require_shop();
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   update public.orders set token_revoked_at = now(), updated_at = now()
   where id = p_order and shop_id = v_shop and token_revoked_at is null;
   if found then
@@ -831,6 +842,7 @@ declare
   v_shop uuid := public._require_writable_shop();
   v_token text := replace(gen_random_uuid()::text, '-', '');
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   update public.orders set token = v_token, token_revoked_at = null, updated_at = now()
   where id = p_order and shop_id = v_shop;
   if not found then
@@ -879,6 +891,7 @@ declare
   v_shop uuid := public._require_writable_shop();
   v_version public.order_versions;
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   select * into v_version from public.order_versions
   where order_id = p_order and number = p_number and shop_id = v_shop for update;
   if not found then
@@ -925,6 +938,7 @@ declare
   v_order public.orders;
   v_versions integer;
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
   if not found then
     raise exception 'not_found';
@@ -1046,6 +1060,10 @@ begin
   v_member := auth.uid() is not null and exists (
     select 1 from public.shop_members where user_id = auth.uid() and shop_id = v_order.shop_id
   );
+  -- rascunho ou em revisão interna: só a equipe da gráfica vê
+  if v_order.internal_stage is not null and not v_member then
+    return jsonb_build_object('error', 'not_ready');
+  end if;
   if not v_member and not exists (
     select 1 from public.order_events
     where order_id = v_order.id and version_number = v_version.number and type = 'link_opened'
@@ -1116,6 +1134,9 @@ begin
   end if;
   if v_order.token_revoked_at is not null then
     return jsonb_build_object('result', 'revoked');
+  end if;
+  if v_order.internal_stage is not null then
+    return jsonb_build_object('result', 'not_ready');
   end if;
   if v_order.status = 'cancelled' then
     return jsonb_build_object('result', 'cancelled');
@@ -3920,7 +3941,7 @@ alter table public.order_events drop constraint if exists order_events_type_chec
 alter table public.order_events add constraint order_events_type_check check (type in (
   'version_created', 'link_sent', 'link_copied', 'link_opened', 'link_revoked', 'link_renewed',
   'approved', 'changes_requested', 'info_edited', 'cancelled', 'reopened',
-  'files_added', 'notification_sent', 'notification_failed', 'production'
+  'files_added', 'notification_sent', 'notification_failed', 'production', 'review', 'comment'
 ));
 
 create index if not exists orders_shop_production on public.orders (shop_id, production_stage) where status = 'approved';
@@ -3939,6 +3960,7 @@ declare
   v_stage text := nullif(btrim(coalesce(p_stage, '')), '');
   v_owner text := left(btrim(coalesce(p_owner, '')), 80);
 begin
+  perform public._require_role(array['owner', 'staff', 'production']); -- papéis: seção 16
   if v_stage is not null and v_stage not in ('preparacao', 'producao', 'finalizado') then
     raise exception 'invalid_stage';
   end if;
@@ -5120,6 +5142,7 @@ declare
   v_id uuid;
   v_tags text[];
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   if p_kind is null or p_kind not in ('logo', 'patrocinador', 'textura', 'arte', 'fonte') then
     raise exception 'invalid_kind';
   end if;
@@ -5154,6 +5177,7 @@ declare
   v_shop uuid := public._require_writable_shop();
   v_tags text[];
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   if p_kind not in ('logo', 'patrocinador', 'textura', 'arte', 'fonte') then
     raise exception 'invalid_kind';
   end if;
@@ -5199,6 +5223,7 @@ declare
   v_shop uuid := public._require_writable_shop();
   v_file text;
 begin
+  perform public._require_role(array['owner', 'staff']); -- papéis: seção 16
   delete from public.library_items
   where id = p_id and shop_id = v_shop
     and (created_by = auth.uid() or public.my_role() = 'owner')
@@ -5260,6 +5285,198 @@ drop policy if exists "Aval: apagar da biblioteca" on storage.objects;
 create policy "Aval: apagar da biblioteca"
 on storage.objects for delete to authenticated
 using (bucket_id = 'biblioteca' and public.library_file_free((storage.foldername(name))[1], name));
+
+-- ============================================================================
+-- 16. PAPÉIS DA EQUIPE E REVISÃO INTERNA
+-- ============================================================================
+--
+-- Papéis (shop_members.role):
+--   owner      Administrador: tudo, inclusive equipe, plano e papéis.
+--   staff      Designer: cria e envia projetos, versões, links e biblioteca (era o papel "equipe").
+--   reviewer   Revisor: vê tudo, comenta e libera (ou devolve) projetos em revisão interna.
+--   production Produção: vê tudo, comenta e move os pedidos aprovados na produção.
+-- O cliente final não tem conta: ele usa o link do pedido.
+--
+-- Revisão interna (orders.internal_stage): 'draft' (rascunho) ou 'review' (em revisão).
+-- Enquanto houver etapa interna, o link do cliente responde "not_ready".
+
+alter table public.shop_members drop constraint if exists shop_members_role_check;
+alter table public.shop_members add constraint shop_members_role_check
+  check (role in ('owner', 'staff', 'reviewer', 'production'));
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'orders_internal_stage_check') then
+    alter table public.orders add constraint orders_internal_stage_check
+      check (internal_stage is null or internal_stage in ('draft', 'review'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'orders_review_note_check') then
+    alter table public.orders add constraint orders_review_note_check check (char_length(review_note) <= 1000);
+  end if;
+end
+$$;
+
+-- o histórico do pedido ganha 'review' (mudança de etapa interna) e 'comment' (comentário da equipe)
+alter table public.order_events drop constraint if exists order_events_type_check;
+alter table public.order_events add constraint order_events_type_check check (type in (
+  'version_created', 'link_sent', 'link_copied', 'link_opened', 'link_revoked', 'link_renewed',
+  'approved', 'changes_requested', 'info_edited', 'cancelled', 'reopened',
+  'files_added', 'notification_sent', 'notification_failed', 'production', 'review', 'comment'
+));
+
+-- Interrompe se o papel de quem chama não está na lista.
+create or replace function public._require_role(p_roles text[])
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.my_role() is null or not (public.my_role() = any (p_roles)) then
+    raise exception 'forbidden_role';
+  end if;
+end
+$$;
+
+-- O que a conta logada pode fazer (o site usa para mostrar só os botões que funcionam;
+-- o servidor confere de novo em cada função).
+create or replace function public.my_permissions()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'role', r.role,
+    'edit', r.role in ('owner', 'staff'),
+    'review', r.role in ('owner', 'reviewer'),
+    'production', r.role in ('owner', 'staff', 'production'),
+    'comment', r.role is not null,
+    'manage_team', r.role = 'owner'
+  )
+  from (select public.my_role() as role) r
+$$;
+
+-- A dona muda o papel de alguém da equipe (não o próprio: sempre fica um administrador).
+create or replace function public.set_member_role(p_user uuid, p_role text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if p_role is null or p_role not in ('staff', 'reviewer', 'production') then
+    raise exception 'invalid_role';
+  end if;
+  if p_user is null or p_user = auth.uid() then
+    raise exception 'cannot_change_self';
+  end if;
+  update public.shop_members set role = p_role
+  where user_id = p_user and shop_id = v_shop and role <> 'owner';
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- Muda a etapa interna do pedido.
+--   p_stage 'draft' | 'review' | '' (liberar ao cliente)
+--   Designer/Administrador: põe em rascunho, manda para revisão e libera um rascunho.
+--   Revisor/Administrador: libera ou devolve (para rascunho, com observação) o que está em revisão.
+create or replace function public.set_internal_stage(p_order uuid, p_stage text, p_note text default '')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_role text := public.my_role();
+  v_order public.orders;
+  v_to text := nullif(btrim(coalesce(p_stage, '')), '');
+  v_note text := left(btrim(coalesce(p_note, '')), 1000);
+begin
+  if v_to is not null and v_to not in ('draft', 'review') then
+    raise exception 'invalid_stage';
+  end if;
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if v_order.status <> 'pending' and v_to is not null then
+    -- aprovado, com alteração pedida ou cancelado não volta para a etapa interna
+    raise exception 'not_pending';
+  end if;
+  if v_order.internal_stage is not distinct from v_to then
+    return jsonb_build_object('changed', false, 'stage', v_to);
+  end if;
+
+  if v_order.internal_stage = 'review' then
+    -- só quem revisa decide o que está em revisão
+    if v_role not in ('owner', 'reviewer') then
+      raise exception 'forbidden_role';
+    end if;
+    if v_to = 'draft' and v_note = '' then
+      raise exception 'note_required';
+    end if;
+  elsif v_role not in ('owner', 'staff') then
+    raise exception 'forbidden_role';
+  end if;
+
+  update public.orders
+  set internal_stage = v_to,
+      review_note = case when v_to = 'draft' and v_order.internal_stage = 'review' then v_note
+                         when v_to is null then '' else review_note end,
+      updated_at = now()
+  where id = p_order;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note, meta)
+  values (p_order, v_shop, v_order.current_version, 'review', 'shop', auth.uid(), v_note,
+          jsonb_build_object('from', v_order.internal_stage, 'to', v_to));
+  return jsonb_build_object('changed', true, 'stage', v_to);
+end
+$$;
+
+-- Comentário interno da equipe num pedido (o cliente não vê). Qualquer papel comenta.
+create or replace function public.add_order_comment(p_order uuid, p_text text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+  v_order public.orders;
+  v_text text := left(btrim(coalesce(p_text, '')), 2000);
+begin
+  if v_text = '' then
+    raise exception 'empty_comment';
+  end if;
+  if not public._allow('comentar:' || auth.uid()::text, 60, 600) then
+    raise exception 'rate_limited';
+  end if;
+  select * into v_order from public.orders where id = p_order and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  insert into public.order_events (order_id, shop_id, version_number, type, actor, actor_user, note, meta)
+  values (p_order, v_shop, v_order.current_version, 'comment', 'shop', auth.uid(), v_text,
+          jsonb_build_object('by', (select email from auth.users where id = auth.uid())));
+end
+$$;
+
+grant execute on function
+  public.my_permissions(),
+  public.set_member_role(uuid, text),
+  public.set_internal_stage(uuid, text, text),
+  public.add_order_comment(uuid, text)
+  to authenticated;
 
 -- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)

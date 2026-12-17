@@ -20,7 +20,9 @@ import {
   versionLabel,
   versionToMockup,
   PRODUCTION_STAGES,
+  STATUS,
 } from "./orders.js";
+import { addOrderComment, roleLabel, setInternalStage, usePermissions } from "./roles.js";
 
 const REFRESH_MS = 30000;
 
@@ -40,6 +42,17 @@ const EVENTS = {
   files_added: { icon: "fa-file-arrow-up", text: () => "Arquivo técnico anexado" },
   notification_sent: { icon: "fa-bell", text: () => "Aviso enviado ao WhatsApp da gráfica" },
   notification_failed: { icon: "fa-bell-slash", text: () => "Falha ao enviar o aviso pelo WhatsApp" },
+  review: {
+    icon: "fa-user-check",
+    text: (e) => {
+      const from = e.meta?.from;
+      const to = e.meta?.to;
+      if (!to) return from === "review" ? "Revisão aprovada: liberado para o cliente" : "Liberado para o cliente";
+      if (to === "review") return "Enviado para revisão interna";
+      return from === "review" ? "Revisão devolveu para ajustes" : "Voltou para rascunho";
+    },
+  },
+  comment: { icon: "fa-comment", text: (e) => `Comentário${e.meta?.by ? ` de ${e.meta.by.split("@")[0]}` : ""}` },
   production: {
     icon: "fa-industry",
     text: (e) => {
@@ -217,7 +230,7 @@ function EditDialog({ order, busy, error, onSave, onClose }) {
 }
 
 /** Confirmação de uma ação que afeta o cliente (revogar o link, cancelar ou excluir o pedido). */
-function ConfirmDialog({ title, text, warning, confirmLabel, withReason, busy, error, onConfirm, onClose }) {
+function ConfirmDialog({ title, text, warning, confirmLabel, withReason, reasonLabel, reasonRequired, confirmClass = "btn-danger", busy, error, onConfirm, onClose }) {
   const [reason, setReason] = useState("");
   return (
     <Modal
@@ -230,7 +243,7 @@ function ConfirmDialog({ title, text, warning, confirmLabel, withReason, busy, e
           <button type="button" className="btn" disabled={busy} data-autofocus={withReason ? undefined : true} onClick={onClose}>
             Voltar
           </button>
-          <button type="submit" className="btn btn-danger" disabled={busy}>
+          <button type="submit" className={`btn ${confirmClass}`} disabled={busy || (reasonRequired && !reason.trim())}>
             {confirmLabel}
           </button>
         </>
@@ -245,7 +258,7 @@ function ConfirmDialog({ title, text, warning, confirmLabel, withReason, busy, e
       )}
       {withReason && (
         <div className="field">
-          <label htmlFor="confirm-reason">Motivo (opcional, só a gráfica vê)</label>
+          <label htmlFor="confirm-reason">{reasonLabel || "Motivo (opcional, só a gráfica vê)"}</label>
           <textarea id="confirm-reason" rows={2} maxLength={2000} value={reason} data-autofocus onChange={(event) => setReason(event.target.value)} />
         </div>
       )}
@@ -266,6 +279,9 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
   const [dialog, setDialog] = useState(null); // "edit" | "revoke" | "cancel"
   const [action, setAction] = useState({ busy: false, error: "" });
   const [preview, setPreview] = useState(null); // { title, stage }
+  const [comment, setComment] = useState("");
+  const [sendingComment, setSendingComment] = useState(false);
+  const permissions = usePermissions(shopCtx?.shop?.role);
   const busyRef = useRef(false); // trava imediata contra clique duplo
 
   const load = useCallback(
@@ -388,6 +404,26 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
     }),
   );
 
+  const internal = order.internal_stage || null;
+  const reviewInstalled = permissions.installed && "internal_stage" in order;
+  const comments = order.events.filter((event) => event.type === "comment");
+
+  async function sendComment(event) {
+    event.preventDefault();
+    const text = comment.trim();
+    if (!text || sendingComment) return;
+    setSendingComment(true);
+    try {
+      await addOrderComment(order.id, text);
+      setComment("");
+      await load(true);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setSendingComment(false);
+    }
+  }
+
   const showPreview = (version) =>
     setPreview({
       title: `${order.project_name} · ${versionLabel(version.number)}`,
@@ -418,7 +454,7 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
             {order.client_name} · {modelLabel(current.design)} · enviado em {formatDateTime(order.created_at)}
           </p>
         </div>
-        <StatusBadge status={order.status} />
+        <StatusBadge status={order.internal_stage || order.status} />
       </header>
 
       <div className="detail-grid">
@@ -507,6 +543,97 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
         </div>
 
         <div className="detail-col">
+          {reviewInstalled && order.status === "pending" && (
+            <section className={`card review-card${internal ? ` is-${internal}` : ""}`}>
+              <h2>
+                <i className="fa-solid fa-user-check" aria-hidden="true" /> Revisão interna
+              </h2>
+              {internal === "review" && (
+                <>
+                  <p className="notice notice-warn">
+                    <i className={`fa-solid ${STATUS.review.icon}`} aria-hidden="true" />
+                    <span>Em revisão: o cliente ainda não consegue abrir o link.</span>
+                  </p>
+                  {permissions.review ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        disabled={action.busy}
+                        onClick={() => run(() => setInternalStage(order.id, ""), "Revisão aprovada. O link já abre para o cliente.")}
+                      >
+                        <i className="fa-solid fa-check" aria-hidden="true" /> Aprovar e liberar ao cliente
+                      </button>
+                      <button type="button" className="btn btn-block" onClick={() => openDialog("return")}>
+                        <i className="fa-solid fa-rotate-left" aria-hidden="true" /> Devolver para ajustes
+                      </button>
+                    </>
+                  ) : (
+                    <p className="muted">Quem libera é um Revisor ou o Administrador da conta.</p>
+                  )}
+                </>
+              )}
+              {internal === "draft" && (
+                <>
+                  <p className="notice notice-warn">
+                    <i className={`fa-solid ${STATUS.draft.icon}`} aria-hidden="true" />
+                    <span>Rascunho: o cliente ainda não consegue abrir o link.</span>
+                  </p>
+                  {order.review_note && (
+                    <blockquote className="review-note">
+                      <strong>Ajuste pedido na revisão:</strong> {order.review_note}
+                    </blockquote>
+                  )}
+                  {permissions.edit && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        disabled={action.busy}
+                        onClick={() => run(() => setInternalStage(order.id, "review"), "Enviado para revisão interna.")}
+                      >
+                        <i className="fa-solid fa-user-check" aria-hidden="true" /> Mandar para revisão
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-block"
+                        disabled={action.busy}
+                        onClick={() => run(() => setInternalStage(order.id, ""), "Liberado. O link já abre para o cliente.")}
+                      >
+                        <i className="fa-solid fa-paper-plane" aria-hidden="true" /> Liberar ao cliente sem revisão
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+              {!internal && (
+                <>
+                  <p className="muted">Liberado: o cliente vê o projeto pelo link.</p>
+                  {permissions.edit && (
+                    <div className="btn-row">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={action.busy}
+                        onClick={() => run(() => setInternalStage(order.id, "review"), "Enviado para revisão interna. O link fica bloqueado até liberar.")}
+                      >
+                        <i className="fa-solid fa-user-check" aria-hidden="true" /> Mandar para revisão
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={action.busy}
+                        onClick={() => run(() => setInternalStage(order.id, "draft"), "Voltou para rascunho. O link fica bloqueado até liberar.")}
+                      >
+                        <i className="fa-solid fa-file-pen" aria-hidden="true" /> Voltar para rascunho
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
           <section className="card">
             <h2>Link de aprovação</h2>
             {revoked ? (
@@ -527,8 +654,13 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
             ) : (
               <>
                 <input type="text" readOnly value={link} aria-label="Link de aprovação" onFocus={(event) => event.target.select()} />
+                {internal && (
+                  <p className="muted">O link só abre para o cliente depois de liberado na revisão interna.</p>
+                )}
                 <a
-                  className="btn btn-whatsapp btn-block"
+                  className={`btn btn-whatsapp btn-block${internal ? " is-disabled" : ""}`}
+                  aria-disabled={internal ? "true" : undefined}
+                  tabIndex={internal ? -1 : undefined}
                   href={`https://wa.me/?text=${whatsappText}`}
                   target="_blank"
                   rel="noreferrer"
@@ -576,6 +708,44 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
               <button type="button" className="btn btn-block" onClick={() => go("#/producao")}>
                 <i className="fa-solid fa-industry" aria-hidden="true" /> Abrir na produção
               </button>
+            </section>
+          )}
+
+          {reviewInstalled && (
+            <section className="card">
+              <h2>
+                <i className="fa-solid fa-comments" aria-hidden="true" /> Comentários da equipe
+              </h2>
+              {comments.length === 0 ? (
+                <p className="muted">Só a equipe vê. Use para combinar ajustes, revisão e produção.</p>
+              ) : (
+                <ul className="comment-list">
+                  {comments.slice(0, 20).map((item) => (
+                    <li key={item.id}>
+                      <strong>{item.meta?.by ? item.meta.by.split("@")[0] : "Equipe"}</strong>
+                      <time dateTime={item.at}>{formatDateTime(item.at)}</time>
+                      <p>{item.note}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form className="comment-form" onSubmit={sendComment}>
+                <label htmlFor="order-comment" className="visually-hidden">
+                  Comentário
+                </label>
+                <textarea
+                  id="order-comment"
+                  rows={2}
+                  maxLength={2000}
+                  placeholder="Escreva um comentário para a equipe"
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                />
+                <button type="submit" className="btn btn-small" disabled={sendingComment || !comment.trim()}>
+                  {sendingComment ? <span className="spinner" aria-hidden="true" /> : <i className="fa-solid fa-paper-plane" aria-hidden="true" />} Comentar
+                </button>
+              </form>
+              <p className="muted">Seu papel: {roleLabel(permissions.role)}</p>
             </section>
           )}
 
@@ -647,6 +817,21 @@ export default function OrderDetail({ orderId, go, onNewVersion, onChanged, show
           error={action.error}
           onClose={() => setDialog(null)}
           onSave={(info) => run(() => updateOrder(order.id, info), "Informações salvas.")}
+        />
+      )}
+      {dialog === "return" && (
+        <ConfirmDialog
+          title="Devolver para ajustes?"
+          text="O projeto volta para rascunho e quem enviou vê o que precisa mudar. O link continua bloqueado para o cliente."
+          confirmLabel="Devolver"
+          confirmClass="btn-primary"
+          withReason
+          reasonRequired
+          reasonLabel="O que precisa ser ajustado?"
+          busy={action.busy}
+          error={action.error}
+          onClose={() => setDialog(null)}
+          onConfirm={(reason) => run(() => setInternalStage(order.id, "draft", reason), "Devolvido para ajustes.")}
         />
       )}
       {dialog === "revoke" && (

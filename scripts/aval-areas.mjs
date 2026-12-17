@@ -271,18 +271,41 @@ try {
   await page.waitForSelector("#send-client");
   await page.fill("#send-client", "Time Azul FC");
   await page.fill("#send-project", "Camisa com texto");
+  // revisão interna: o link só abre depois que alguém com papel de revisão liberar
+  await page.locator(".send-stage button", { hasText: "Revisão interna" }).click();
   await page.locator(".modal button[type=submit]").click();
   await page.waitForSelector(".order-box", { timeout: 60000 });
   page.off("request", listen);
   ok("giro salvo na versão enviada", sentBodies.some((body) => /"rot":90\b/.test(body)));
+  ok("editor avisa que o projeto está em revisão", (await page.locator(".order-box").innerText()).includes("Em revisão interna"));
   const textLink = await page.locator("input[aria-label='Link de aprovação']").inputValue();
+  const blocked = await newPage(PHONE);
+  await blocked.page.goto(textLink);
+  await blocked.page.waitForSelector("text=ainda está sendo preparado", { timeout: 30000 });
+  ok("cliente não abre projeto em revisão", true);
+  await blocked.context.close();
+  await page.keyboard.press("Escape");
+  await page.locator(".rail-item", { hasText: "Aprovações" }).click();
+  await page.waitForSelector(".order-row", { timeout: 15000 });
+  ok("painel mostra a situação Em revisão", (await page.locator(".order-row", { hasText: "Camisa com texto" }).innerText()).includes("Em revisão"));
+  await page.locator(".order-row", { hasText: "Camisa com texto" }).click();
+  await page.waitForSelector(".review-card", { timeout: 15000 });
+  await page.fill("#order-comment", "Conferir o tamanho do texto antes de liberar");
+  await page.locator(".comment-form button[type=submit]").click();
+  await page.waitForSelector(".comment-list li", { timeout: 10000 });
+  ok("comentário da equipe aparece no pedido", (await page.locator(".comment-list").innerText()).includes("Conferir o tamanho"));
+  await snap(page, "computador-pedido-revisao");
+  await page.locator(".review-card .btn-primary", { hasText: "Aprovar e liberar" }).click();
+  await page.waitForFunction(() => !document.querySelector(".review-card.is-review"), null, { timeout: 15000 });
+  ok("revisão aprovada libera o projeto", (await page.locator(".detail-head").innerText()).includes("Pendente"));
   const viewer = await newPage(PHONE);
   await viewer.page.goto(textLink);
   await viewer.page.waitForSelector("text=Aprovar projeto", { timeout: 30000 });
   await wait(viewer.page, 3000);
   await snap(viewer.page, "celular-cliente-texto-girado");
   await viewer.context.close();
-  await page.keyboard.press("Escape");
+  await page.locator(".rail-item", { hasText: "Editor" }).click();
+  await wait(page, 1200);
 
   // Outras áreas com o visual novo
   await page.locator(".rail-item", { hasText: "Aprovações" }).click();

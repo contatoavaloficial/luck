@@ -1139,6 +1139,15 @@ function SendSection({
                   <span>Este pedido está cancelado. Reabra o pedido no painel para enviar uma nova versão.</span>
                 </p>
               )}
+              {linked.internalStage && (
+                <p className="notice notice-warn">
+                  <i className="fa-solid fa-user-check" aria-hidden="true" />
+                  <span>
+                    {linked.internalStage === "review" ? "Em revisão interna" : "Rascunho"}: o link só abre para o cliente
+                    depois de liberado no painel do pedido.
+                  </span>
+                </p>
+              )}
               {linked.revoked && (
                 <p className="notice notice-warn">
                   <i className="fa-solid fa-link-slash" aria-hidden="true" />

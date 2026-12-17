@@ -29,7 +29,13 @@ export const STATUS = {
   approved: { label: "Aprovado", plural: "Aprovados", icon: "fa-circle-check" },
   changes_requested: { label: "Alteração solicitada", plural: "Alterações solicitadas", icon: "fa-pen-to-square" },
   cancelled: { label: "Cancelado", plural: "Cancelados", icon: "fa-ban" },
+  // revisão interna (seção 16 do banco): o link do cliente não abre enquanto durar
+  draft: { label: "Rascunho", plural: "Rascunhos", icon: "fa-file-pen" },
+  review: { label: "Em revisão", plural: "Em revisão", icon: "fa-user-check" },
 };
+
+/** Situação para mostrar: a etapa interna (rascunho/revisão) vem antes da situação do cliente. */
+export const displayStatus = (order) => order?.internal_stage || order?.status;
 export const STATUS_ORDER = ["pending", "approved", "changes_requested", "cancelled"];
 
 /* -------------------------------- Formatos -------------------------------- */
@@ -57,6 +63,7 @@ export function modelLabel(design) {
 /* --------------------------------- Chamadas --------------------------------- */
 
 const MESSAGES = {
+  forbidden_role: "O seu papel na equipe não permite esta ação. Fale com o administrador da conta.",
   not_authenticated: "Sua sessão terminou. Entre de novo.",
   no_shop: "Esta conta não está ligada a nenhuma gráfica.",
   forbidden: "Sua conta não tem permissão para isso.",

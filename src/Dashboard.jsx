@@ -284,7 +284,7 @@ export default function Dashboard({ shop, go, onLogout }) {
                             {order.client_name} · {versionLabel(order.current_version)}
                           </span>
                           <span className="project-meta">
-                            <StatusBadge status={order.status} />
+                            <StatusBadge status={order.internal_stage || order.status} />
                             <span className="muted">{timeAgo(order.updated_at)}</span>
                           </span>
                           <span className="muted project-model">{modelLabel(order.design)}</span>
