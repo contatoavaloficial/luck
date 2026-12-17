@@ -99,6 +99,7 @@ async function newPage({ width, height, mobile = false }) {
 }
 
 const DESK = { width: 1440, height: 900 };
+const COVER = join(root, "public/brand/og-aval.png"); // imagem horizontal do próprio site, só para o teste
 const TABLET = { width: 820, height: 1180, mobile: true };
 const PHONE = { width: 390, height: 844, mobile: true };
 
@@ -237,7 +238,11 @@ try {
   await page.locator("#vt-city").click();
   ok("site com Https maiúsculo vira https://", (await page.inputValue("#vt-site")) === "https://www.malhariaexemplo.com.br");
   ok("Instagram com @ fica só o usuário", (await page.inputValue("#vt-ig")) === "malhariaexemplo");
-  await page.locator("#vt-c1").fill("#ff6a00");
+  // capa: uma foto horizontal qualquer do próprio site
+  await page.locator("input[aria-label='Imagem de capa']").setInputFiles(COVER);
+  await page.waitForSelector(".vt-cover-frame", { timeout: 20000 });
+  ok("capa enviada aparece para posicionar", (await page.locator(".vt-cover-frame").count()) === 1);
+  ok("sem seletor de cores: a vitrine usa as cores da Aval", (await page.locator("#vt-c1").count()) === 0);
   await snap(page, "03-computador-identidade");
   await page.locator("button", { hasText: "Salvar alterações" }).click();
   await wait(page, 1200);
@@ -274,6 +279,12 @@ try {
   ok("B: nenhum 3D carregado na grade", (await v.locator("canvas").count()) === 0);
   ok("categorias dinâmicas (Todos, Futebol, Vôlei)", (await v.locator(".sv-tabs button").allInnerTexts()).join("|") === "Todos os modelos|Futebol|Vôlei");
   ok("H: celular sem rolagem lateral", !(await sideways(v)));
+  ok("capa no topo e marca embaixo dela, sem ficar em cima da foto", await v.evaluate(() => {
+    const cover = document.querySelector(".sv-cover")?.getBoundingClientRect();
+    const brand = document.querySelector(".sv-brand")?.getBoundingClientRect();
+    return Boolean(cover && brand && brand.top >= cover.bottom - 1);
+  }));
+  ok("cores da Aval no botão principal", await v.evaluate(() => getComputedStyle(document.querySelector(".sv-tabs button.is-active")).color === "rgb(47, 227, 148)"));
   ok("celular: grade em 2 colunas", await v.evaluate(() => getComputedStyle(document.querySelector(".sv-grid")).gridTemplateColumns.split(" ").length === 2));
   ok("nome e categoria embaixo da imagem, com dica de 3D", (await v.locator(".sv-card", { hasText: "Regata Vôlei Praia" }).innerText()).includes("Ver em 3D")
     && (await v.locator(".sv-card .sv-card-cat").count()) === 2);

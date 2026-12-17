@@ -12,7 +12,6 @@ import {
   fetchPage,
   modelUrl,
   parseShowcasePath,
-  readableOn,
   showcaseUrl,
   track,
   vitrineFileUrl,
@@ -101,15 +100,6 @@ export default function PublicShowcase() {
     if (page.status === "ready" && !page.staff_preview) track(page.slug, null, "page_view");
   }, [page.status, page.slug, page.staff_preview]);
 
-  const shop = page.shop;
-  const theme = shop
-    ? {
-        "--sv-accent": shop.primary_color,
-        "--sv-accent-2": shop.secondary_color,
-        "--sv-on-accent": readableOn(shop.primary_color),
-      }
-    : undefined;
-
   let body;
   if (page.status === "loading") body = <GridSkeleton />;
   else if (page.status === "offline") body = <Problem icon="fa-wifi" title="Não foi possível abrir a vitrine" text="Confira a internet e tente de novo." action={<button type="button" className="sv-btn sv-btn-primary" onClick={() => setAttempt((n) => n + 1)}>Tentar de novo</button>} />;
@@ -119,7 +109,8 @@ export default function PublicShowcase() {
   else body = <Catalog page={page} navigate={navigate} />;
 
   return (
-    <div className={`sv sv-theme-${shop?.theme || "escuro"}`} style={theme}>
+    // Cores sempre no padrão da Aval (as mesmas do painel), pedido do Cauã em 17/12.
+    <div className="sv sv-theme-escuro">
       {page.staff_preview && (
         <div className="sv-staff" role="status">
           <i className="fa-solid fa-eye" aria-hidden="true" /> Pré-visualização da sua equipe

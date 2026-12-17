@@ -67,4 +67,5 @@ a "Fotvault" não foi encontrada na web). Só visual: nada muda no banco, nos li
 - Página do modelo: Anterior/Próximo, faixa "Outros modelos" (miniaturas estáticas, sem 3D),
   foto do modelo na frente até o 3D aparecer (`onReady` opcional do `MockupStage`), e no
   celular/tablet os botões "Quero uma dessa" e "Fazer uma encomenda" ficam presos embaixo da tela.
-- Conferido por `scripts/vitrine-fluxo.mjs` (58 verificações).
+- Conferido por `scripts/vitrine-fluxo.mjs` (62 verificações).
+- Cores: a vitrine pública usa sempre as cores do painel da Aval (#090D0B, verde #00D879), pedido do Cauã em 17/12. As cores e o fundo salvos no banco (primary_color, secondary_color, theme) continuam guardados, mas não aparecem mais na tela nem no formulário. A capa fica dentro da largura do conteúdo, com a marca da gráfica embaixo dela.

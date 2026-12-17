@@ -637,12 +637,13 @@
 }
 
 .sv-theme-escuro {
-  --sv-bg: #0b0f0d;
-  --sv-surface: #141a17;
-  --sv-surface-2: #1b231f;
-  --sv-text: #f4f7f5;
-  --sv-muted: #a3b1aa;
-  --sv-line: rgba(255, 255, 255, 0.09);
+  /* mesmas cores do painel da Aval (src/CSS/app.css) */
+  --sv-bg: #090d0b;
+  --sv-surface: #151c18;
+  --sv-surface-2: #19221d;
+  --sv-text: #ffffff;
+  --sv-muted: #9aaba2;
+  --sv-line: rgba(232, 238, 235, 0.08);
 }
 
 .sv-theme-claro {
@@ -1757,4 +1758,167 @@
   .sv-stage-poster {
     transition: none;
   }
+}
+
+/* ---------- Cores padrão da Aval (17/12, pedido do Cauã) ----------
+   A vitrine usa sempre o tema do painel: fundo #090D0B, superfícies de vidro e destaque
+   verde #00D879. A capa fica dentro da largura do conteúdo, com cantos arredondados, e a
+   marca da gráfica vem logo abaixo dela, sem ficar em cima da foto. */
+
+.sv {
+  --sv-accent: #00d879;
+  --sv-accent-2: #08a957;
+  --sv-on-accent: #04110a;
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(0, 216, 121, 0.07), transparent 60%),
+    radial-gradient(900px 420px at 0% 0%, rgba(0, 216, 121, 0.04), transparent 60%),
+    var(--sv-bg);
+  background-attachment: fixed;
+}
+
+.sv-header.has-cover {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 16px 20px 0;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.sv-header.has-cover .sv-cover {
+  height: clamp(120px, 16vw, 200px);
+  border: 1px solid var(--sv-line);
+  border-radius: 20px;
+}
+
+.sv-header.has-cover .sv-header-inner {
+  margin-top: 0;
+  padding: 16px 0 6px;
+}
+
+.sv-header.has-cover .sv-intro {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.has-cover .sv-brand-name {
+  margin-top: 0;
+}
+
+.sv-brand img,
+.sv-initial {
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--sv-line);
+  border-radius: 14px;
+}
+
+.sv-initial {
+  border: 0;
+}
+
+.sv-header-wa,
+.sv-btn-ghost,
+.sv-step,
+.sv-tabs button {
+  background: rgba(21, 28, 24, 0.72);
+  border-color: rgba(232, 238, 235, 0.1);
+  color: var(--sv-text);
+  backdrop-filter: blur(12px);
+}
+
+.sv-header-wa i {
+  color: var(--sv-accent);
+}
+
+.sv-tabs button {
+  color: var(--sv-muted);
+}
+
+.sv-tabs button.is-active {
+  border-color: rgba(0, 216, 121, 0.45);
+  background: rgba(0, 216, 121, 0.12);
+  color: #2fe394;
+}
+
+.sv-search input {
+  background: rgba(21, 28, 24, 0.72);
+  border-color: rgba(232, 238, 235, 0.1);
+}
+
+.sv-btn-primary:hover {
+  background: #08a957;
+  filter: none;
+}
+
+.sv-btn-outline {
+  border-color: rgba(0, 216, 121, 0.45);
+  color: #2fe394;
+}
+
+.sv-card-cat,
+.sv-product-info > .sv-card-cat {
+  color: #2fe394;
+}
+
+.sv-card-body .sv-card-cat {
+  color: var(--sv-muted);
+}
+
+.sv-stage,
+.sv-hint {
+  border: 1px solid var(--sv-line);
+}
+
+@media (max-width: 560px) {
+  .sv-header.has-cover {
+    padding: 12px 14px 0;
+  }
+
+  .sv-header.has-cover .sv-cover {
+    height: 104px;
+    border-radius: 16px;
+  }
+
+  .sv-header.has-cover .sv-header-inner {
+    padding-top: 12px;
+  }
+
+  .sv-brand img,
+  .sv-initial {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    font-size: 20px;
+  }
+}
+
+/* Prévia do topo no painel: igual à vitrine (capa arredondada e a marca embaixo dela) */
+.vt-mini {
+  --sv-accent: #00d879;
+  --sv-accent-2: #08a957;
+  --sv-on-accent: #04110a;
+  padding: 10px 0 0;
+}
+
+.vt-mini-cover {
+  margin: 0 10px;
+  border-radius: 12px;
+}
+
+.vt-mini-head {
+  margin-top: 10px;
+}
+
+.vt-mini-head img,
+.vt-mini-initial {
+  border: 0;
+}
+
+.vt-mini-initial {
+  background: var(--sv-accent);
+  color: var(--sv-on-accent);
+}
+
+.vt-mini-head strong {
+  margin-top: 0;
 }

@@ -8,7 +8,6 @@ import PublishDialog from "./PublishDialog.jsx";
 import { linkShared, markLinkShared, onboardingHidden, showOnboardingAgain } from "./ShowcaseOnboarding.jsx";
 import {
   cardImage,
-  contrast,
   deleteCategory,
   errorText,
   formatPhone,
@@ -20,7 +19,6 @@ import {
   normalizeHandle,
   notInstalled,
   qrDataUrl,
-  readableOn,
   removeItem,
   reorder,
   saveCategory,
@@ -732,8 +730,6 @@ function Identity({ shop, data, canEdit, onSaved }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const digits = normalizePhone(form.whatsapp);
   const phoneOk = !form.whatsapp || validPhone(digits);
-  const bg = form.theme === "claro" ? "#f6f7f6" : "#0b0f0d";
-  const lowContrast = contrast(form.primary_color, bg) < 2.2;
   const logo = logoUrl(data.shop?.logo);
   const coverSrc = form.cover ? vitrineFileUrl(`${shop.id}/${form.cover}`) : "";
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify({ ...form, ...s, whatsapp: formatPhone(s.whatsapp), cover: s.cover || "", cover_y: s.cover_y ?? 50 }), [form, s]);
@@ -816,29 +812,7 @@ function Identity({ shop, data, canEdit, onSaved }) {
             )}
             <span className="field-hint">Foto horizontal da loja, do time ou da produção. É a imagem que aparece quando o link é compartilhado.</span>
           </div>
-          <div className="vt-colors">
-            <div className="field">
-              <label htmlFor="vt-c1">Cor principal</label>
-              <input id="vt-c1" type="color" value={form.primary_color} onChange={set("primary_color")} />
-            </div>
-            <div className="field">
-              <label htmlFor="vt-c2">Cor de apoio</label>
-              <input id="vt-c2" type="color" value={form.secondary_color} onChange={set("secondary_color")} />
-            </div>
-            <div className="field">
-              <span className="field-label">Fundo</span>
-              <div className="segmented" role="radiogroup" aria-label="Fundo da vitrine">
-                {[["escuro", "Escuro"], ["claro", "Claro"]].map(([id, label]) => (
-                  <button key={id} type="button" role="radio" aria-checked={form.theme === id} className={form.theme === id ? "is-active" : ""} onClick={() => setForm((f) => ({ ...f, theme: id }))}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-          {lowContrast && (
-            <p className="notice notice-warn">Essa cor quase some no fundo {form.theme}. Na vitrine ela vai aparecer só nos botões, com o texto ajustado para ficar legível.</p>
-          )}
+          <p className="field-hint">A vitrine usa as cores da Aval, iguais às do painel: fundo escuro e destaque verde. A marca da gráfica aparece no logo, no nome e na capa.</p>
 
           <h2>Contato</h2>
           <div className="field">
@@ -899,7 +873,7 @@ function Identity({ shop, data, canEdit, onSaved }) {
 
       <aside className="vt-identity-preview" aria-label="Prévia">
         <span className="field-label">Prévia do topo da vitrine</span>
-        <div className={`vt-mini sv-theme-${form.theme}`} style={{ "--sv-accent": form.primary_color, "--sv-accent-2": form.secondary_color, "--sv-on-accent": readableOn(form.primary_color) }}>
+        <div className="vt-mini sv-theme-escuro">
           <div className="vt-mini-cover" style={coverSrc ? { backgroundImage: `url(${coverSrc})`, backgroundPosition: `center ${form.cover_y}%` } : undefined} />
           <div className="vt-mini-head">
             {logo ? <img src={logo} alt="" /> : <span className="vt-mini-initial">{(form.display_name || "?").slice(0, 1)}</span>}
