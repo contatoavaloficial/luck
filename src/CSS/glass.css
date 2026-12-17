@@ -688,3 +688,275 @@ kbd {
   justify-content: flex-start;
   margin: 0 0 4px;
 }
+
+/* ---------- Biblioteca ---------- */
+
+.lib-toolbar {
+  flex-wrap: wrap;
+}
+
+.lib-filter {
+  grid-auto-columns: auto;
+  overflow-x: auto;
+}
+
+.lib-filter button {
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.lib-count {
+  margin-left: 4px;
+  color: var(--muted-2);
+  font-size: 11px;
+}
+
+.lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lib-grid.is-dragging {
+  outline: 2px dashed var(--accent-line);
+  outline-offset: 6px;
+  border-radius: var(--radius-lg);
+}
+
+.lib-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-soft);
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-sm);
+  transition:
+    border-color var(--fast) var(--ease),
+    box-shadow var(--med) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+.lib-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--lift);
+  transform: translateY(-1px);
+}
+
+.lib-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  padding: 14px;
+  background:
+    repeating-conic-gradient(rgba(255, 255, 255, 0.05) 0% 25%, transparent 0% 50%) 50% / 18px 18px,
+    rgba(0, 0, 0, 0.25);
+}
+
+.lib-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.lib-thumb.is-texture {
+  padding: 0;
+}
+
+.lib-thumb.is-texture img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+}
+
+.lib-font-preview {
+  font-size: 44px;
+  line-height: 1;
+}
+
+.lib-kind {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-strong);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lib-body {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px 4px;
+}
+
+.lib-body strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-body small {
+  font-size: 12px;
+}
+
+.lib-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lib-tag {
+  padding: 1px 7px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--green-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.lib-tag:hover {
+  border-color: var(--accent-line);
+}
+
+.lib-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 10px;
+}
+
+.lib-actions .btn {
+  margin-right: auto;
+}
+
+.lib-hint {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.lib-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 48px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--glass-soft);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lib-drop > i {
+  color: var(--blue);
+  font-size: 28px;
+}
+
+.lib-drop.is-dragging,
+.lib-drop:hover {
+  border-color: var(--accent-line);
+  background: var(--state-selected);
+}
+
+.lib-form {
+  display: grid;
+  gap: 8px;
+}
+
+.lib-form label {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.lib-kinds {
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  grid-auto-flow: row;
+}
+
+.lib-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lib-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.lib-pick-item {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--state-rest);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
+}
+
+.lib-pick-item:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--state-selected);
+}
+
+.lib-pick-thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background:
+    repeating-conic-gradient(rgba(255, 255, 255, 0.05) 0% 25%, transparent 0% 50%) 50% / 14px 14px,
+    rgba(0, 0, 0, 0.25);
+}
+
+.lib-pick-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.lib-pick-name {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-save {
+  justify-self: start;
+}

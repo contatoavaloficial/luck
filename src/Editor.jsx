@@ -3,6 +3,8 @@ import { backdropThumb } from "./scene/backdrop.js";
 import BrandMark from "./Brand.jsx";
 import { loadArtFile } from "./artFiles.js";
 import { TEXT_FONTS, renderTextArt } from "./textArt.js";
+import Modal from "./Modal.jsx";
+import { addToLibrary, itemAsFile, listLibrary, loadLibraryFont, notInstalled, publicUrl, useLibraryItem } from "./library.js";
 import Production from "./production/Production.jsx";
 import AdminNav from "./AdminNav.jsx";
 import Tour, { tourSteps } from "./onboarding/Tour.jsx";
@@ -154,6 +156,20 @@ function ModelSection({ design, actions }) {
 
 /* ---------------------------------- ARTES ---------------------------------- */
 
+/** A arte aplicada como arquivo PNG/JPG/WEBP (SVG vira PNG), para guardar na biblioteca. */
+async function artFileOf(art) {
+  const name = (art.fileName || "arte").replace(/\.[^.]+$/, "");
+  if (art.file && ["image/png", "image/jpeg", "image/webp"].includes(art.file.type)) return art.file;
+  const img = art.img;
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth || img.width;
+  canvas.height = img.naturalHeight || img.height;
+  canvas.getContext("2d").drawImage(img, 0, 0);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("Não foi possível preparar a arte.");
+  return new File([blob], `${name}.png`, { type: "image/png" });
+}
+
 /** Soma um giro e mantém o ângulo entre -180° e 180°. */
 const turn = (rot, delta) => ((((Number(rot) || 0) + delta + 180) % 360) + 360) % 360 - 180;
 
@@ -167,13 +183,28 @@ function TextArtForm({ id, aspect, onCreate, onCancel }) {
   const [outlineColor, setOutlineColor] = useState("#000000");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [libraryFonts, setLibraryFonts] = useState([]);
+
+  // fontes enviadas para a Biblioteca da gráfica também aparecem aqui
+  useEffect(() => {
+    let active = true;
+    listLibrary()
+      .then((items) => active && setLibraryFonts((items || []).filter((item) => item.kind === "fonte")))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function create(event) {
     event.preventDefault();
     setError("");
     setBusy(true);
     try {
-      const file = await renderTextArt({ text, fontId, bold, color, outline: outline ? outlineColor : "", aspect });
+      const libraryFont = libraryFonts.find((item) => `lib-${item.id}` === fontId);
+      const family = libraryFont ? await loadLibraryFont(libraryFont) : "";
+      if (libraryFont) useLibraryItem(libraryFont.id);
+      const file = await renderTextArt({ text, fontId, family, bold, color, outline: outline ? outlineColor : "", aspect });
       await onCreate(file);
     } catch (problem) {
       setError(problem.message);
@@ -202,6 +233,15 @@ function TextArtForm({ id, aspect, onCreate, onCancel }) {
               {font.label}
             </option>
           ))}
+          {libraryFonts.length > 0 && (
+            <optgroup label="Biblioteca da gráfica">
+              {libraryFonts.map((font) => (
+                <option key={font.id} value={`lib-${font.id}`}>
+                  {font.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </div>
       <div className="text-art-row">
@@ -236,7 +276,97 @@ function TextArtForm({ id, aspect, onCreate, onCancel }) {
   );
 }
 
+/** Escolhe uma imagem da Biblioteca da gráfica para a parte (entra como prévia, igual a um envio). */
+function LibraryPicker({ label, onPick, onClose }) {
+  const [state, setState] = useState({ status: "loading", items: [] });
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    listLibrary()
+      .then((items) => active && setState({ status: "ready", items: (items || []).filter((item) => item.kind !== "fonte") }))
+      .catch((problem) =>
+        active && setState({ status: notInstalled(problem) ? "missing" : "error", message: problem.message, items: [] }),
+      );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const plainText = (text) => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = plainText(search).split(/\s+/).filter(Boolean);
+  const visible = state.items.filter((item) => {
+    const text = plainText(`${item.name} ${(item.tags || []).join(" ")} ${item.kind}`);
+    return words.every((word) => text.includes(word));
+  });
+
+  async function pick(item) {
+    setBusy(item.id);
+    setError("");
+    try {
+      const file = await itemAsFile(item);
+      useLibraryItem(item.id);
+      await onPick(file);
+    } catch (problem) {
+      setError(problem.message);
+      setBusy("");
+    }
+  }
+
+  return (
+    <Modal title={`Biblioteca: arte para ${label}`} onClose={onClose} wide busy={Boolean(busy)}>
+      {state.status === "missing" ? (
+        <p className="muted">A biblioteca precisa da atualização do banco de dados (seção 15 do supabase/setup.sql).</p>
+      ) : state.status === "error" ? (
+        <p className="notice notice-error">Não foi possível abrir a biblioteca: {state.message}</p>
+      ) : (
+        <>
+          <div className="search-field">
+            <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Pesquisar por nome ou etiqueta"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Pesquisar na biblioteca"
+              data-autofocus
+            />
+          </div>
+          {state.status === "loading" ? (
+            <p className="muted">
+              <span className="spinner" aria-hidden="true" /> Carregando…
+            </p>
+          ) : visible.length === 0 ? (
+            <p className="muted">
+              {state.items.length ? "Nada encontrado." : "A biblioteca ainda está vazia. Envie logos e artes na área Biblioteca."}
+            </p>
+          ) : (
+            <ul className="lib-pick">
+              {visible.map((item) => (
+                <li key={item.id}>
+                  <button type="button" className="lib-pick-item" disabled={Boolean(busy)} onClick={() => pick(item)}>
+                    <span className="lib-pick-thumb">
+                      {busy === item.id ? <span className="spinner" aria-hidden="true" /> : <img src={publicUrl(item.file)} alt="" loading="lazy" />}
+                    </span>
+                    <span className="lib-pick-name">{item.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <p className="notice notice-error">{error}</p>}
+        </>
+      )}
+    </Modal>
+  );
+}
+
 function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const shopId = useShop()?.shop?.id;
   const [pending, setPending] = useState(null);
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -354,6 +484,18 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           </button>
           <button
             type="button"
+            className="icon-btn"
+            title={`Escolher da biblioteca para ${label}`}
+            aria-label={`Escolher da biblioteca para ${label}`}
+            onClick={() => {
+              setPicking(true);
+              onSelect();
+            }}
+          >
+            <i className="fa-solid fa-photo-film" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             className="icon-btn icon-btn-danger"
             disabled={!art}
             title={`Remover arte de ${label}`}
@@ -364,6 +506,17 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           </button>
         </div>
       </div>
+
+      {picking && (
+        <LibraryPicker
+          label={label}
+          onClose={() => setPicking(false)}
+          onPick={async (file) => {
+            await handleFile(file);
+            setPicking(false);
+          }}
+        />
+      )}
 
       {writing && !pending && (
         <TextArtForm
@@ -467,6 +620,26 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
               Restaurar posição
             </button>
           </div>
+          {shopId && (
+            <button
+              type="button"
+              className="btn btn-small lib-save"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  await addToLibrary({ shopId, file: await artFileOf(art), kind: "arte", name: (art.fileName || label).replace(/\.[^.]+$/, "") });
+                  actions.notify?.("Arte guardada na Biblioteca.", "success");
+                } catch (problem) {
+                  actions.notify?.(notInstalled(problem) ? "A biblioteca ainda não foi instalada no banco de dados." : problem.message, "error");
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? <span className="spinner" aria-hidden="true" /> : <i className="fa-solid fa-bookmark" aria-hidden="true" />} Guardar na biblioteca
+            </button>
+          )}
         </div>
       )}
     </article>

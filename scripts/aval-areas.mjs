@@ -317,6 +317,52 @@ try {
   await wait(page, 1200);
   ok("pesquisa leva às configurações", page.url().endsWith("#/configuracoes/medidas"));
 
+  // Biblioteca: envia logo e fonte, filtra, pesquisa, usa a imagem no editor e a fonte no texto
+  await page.locator(".rail-item", { hasText: "Biblioteca" }).click();
+  await page.waitForSelector(".lib-drop", { timeout: 15000 });
+  ok("biblioteca começa vazia e convida a enviar", (await page.locator(".lib-drop").innerText()).includes("vazia"));
+  const libInput = page.locator("input[aria-label='Escolher arquivos para a biblioteca']");
+  await libInput.setInputFiles(join(root, "public/brand/aval-check.png"));
+  await page.waitForSelector("#lib-tags");
+  await page.fill("#lib-name", "Escudo Aval");
+  await page.fill("#lib-tags", "escudo, verde");
+  await page.locator(".modal button[type=submit]").click();
+  await page.waitForSelector(".lib-card", { timeout: 15000 });
+  await libInput.setInputFiles(join(root, "node_modules/@fontsource-variable/montserrat/files/montserrat-latin-wght-normal.woff2"));
+  await page.waitForSelector("#lib-tags");
+  ok("fonte é reconhecida pelo arquivo", (await page.locator(".lib-kinds [aria-checked='true']").innerText()) === "Fonte");
+  await page.fill("#lib-name", "Montserrat do time");
+  await page.locator(".modal button[type=submit]").click();
+  await page.waitForFunction(() => document.querySelectorAll(".lib-card").length === 2, null, { timeout: 15000 });
+  await wait(page, 1200);
+  ok("biblioteca mostra a imagem enviada", await page.locator(".lib-card img").first().evaluate((img) => img.complete && img.naturalWidth > 0));
+  ok("prévia da fonte usa a própria fonte", (await page.locator(".lib-font-preview").getAttribute("style") || "").includes("aval-lib-"));
+  await snap(page, "computador-biblioteca");
+  await page.locator(".lib-filter button", { hasText: "Fontes" }).click();
+  ok("filtro por tipo", (await page.locator(".lib-card").count()) === 1);
+  await page.locator(".lib-filter button", { hasText: "Tudo" }).click();
+  await page.fill("input[aria-label='Pesquisar na biblioteca']", "verde");
+  ok("pesquisa por etiqueta", (await page.locator(".lib-card").count()) === 1);
+  await page.locator(".lib-card .btn-primary", { hasText: "Usar no editor" }).click();
+  await page.locator(".modal .lib-parts button", { hasText: "Costas" }).click();
+  await page.waitForFunction(() => location.hash === "#/" || location.hash === "", null, { timeout: 15000 });
+  await wait(page, 1500);
+  await page.locator(".tab", { hasText: "Artes" }).first().click();
+  await wait(page, 600);
+  ok("imagem da biblioteca entra na parte escolhida do editor", (await page.locator(".art-card", { hasText: "Costas" }).locator(".art-status").innerText()).includes("Escudo Aval"));
+  await page.locator("button[aria-label='Escrever texto em Costas']").click();
+  await wait(page, 1500);
+  ok("fonte da biblioteca aparece na ferramenta de texto", (await page.locator(".text-art select option", { hasText: "Montserrat do time" }).count()) === 1);
+  await page.locator(".text-art button", { hasText: "Cancelar" }).click();
+  await page.locator("button[aria-label='Escolher da biblioteca para Frente']").click();
+  await page.waitForSelector(".lib-pick-item", { timeout: 15000 });
+  ok("editor abre a biblioteca sem as fontes", (await page.locator(".lib-pick-item").count()) === 1);
+  await snap(page, "computador-editor-biblioteca");
+  await page.keyboard.press("Escape");
+  await page.locator(".rail-item", { hasText: "Biblioteca" }).click();
+  await page.waitForSelector(".lib-card", { timeout: 15000 });
+  ok("biblioteca conta o uso", (await page.locator(".lib-card", { hasText: "Escudo Aval" }).innerText()).includes("Usado 1×"));
+
   // Barra lateral: recolhe, abre de novo e, no editor, abre por cima do 3D
   await page.locator(".rail-toggle").click();
   await wait(page, 400);
@@ -330,7 +376,9 @@ try {
   const stageBefore = (await page.locator(".app-editor .stage").boundingBox()).width;
   await page.locator(".rail-toggle").click();
   await wait(page, 500);
-  ok("no editor a barra abre por cima sem diminuir o 3D", (await page.locator(".app-editor .stage").boundingBox()).width === stageBefore && (await page.locator(".rail").boundingBox()).width > 280);
+  const stageAfter = (await page.locator(".app-editor .stage").boundingBox()).width;
+  const railOpen = (await page.locator(".rail").boundingBox()).width;
+  ok("no editor a barra abre por cima sem diminuir o 3D", Math.abs(stageAfter - stageBefore) < 1 && railOpen > 280, `${stageBefore} ${stageAfter} ${railOpen}`);
   await snap(page, "computador-editor-barra-aberta");
   await page.keyboard.press("Escape");
   await wait(page, 300);

@@ -142,7 +142,6 @@ h2,
 @media (min-width: 900px) {
   .shell {
     grid-template-columns: var(--rail) minmax(0, 1fr);
-    transition: grid-template-columns var(--med) var(--ease);
   }
 
   /* a área fica sempre na 2ª coluna, mesmo com a barra aberta por cima (fora da grade) */
@@ -156,7 +155,7 @@ h2,
   }
 
   /* aberta e fixa (tela larga, fora do editor): empurra o conteúdo */
-  .shell:has(.rail.is-open:not(.is-overlay)) {
+  html[data-rail="aberta"] .shell {
     grid-template-columns: var(--rail-open) minmax(0, 1fr);
   }
 

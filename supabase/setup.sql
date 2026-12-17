@@ -5061,6 +5061,207 @@ grant execute on function
   to service_role;
 
 -- ============================================================================
+-- 15. BIBLIOTECA (logos, patrocinadores, texturas, artes e fontes da gráfica)
+-- ============================================================================
+--
+-- Arquivos reaproveitáveis da gráfica. O site envia o arquivo para biblioteca/<gráfica>/<nome>
+-- e depois chama add_library_item, que confere se o arquivo existe na pasta da própria gráfica.
+-- Toda a equipe vê, envia e usa; apagar é da dona ou de quem enviou.
+
+create table if not exists public.library_items (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops (id) on delete cascade,
+  kind text not null check (kind in ('logo', 'patrocinador', 'textura', 'arte', 'fonte')),
+  name text not null check (char_length(btrim(name)) between 1 and 120),
+  file text not null check (file ~ '^[a-z0-9._-]{1,100}$'),
+  mime text not null default '',
+  width integer check (width is null or width between 1 and 20000),
+  height integer check (height is null or height between 1 and 20000),
+  size_bytes integer check (size_bytes is null or size_bytes >= 0),
+  tags text[] not null default '{}',
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  used_count integer not null default 0,
+  last_used_at timestamptz,
+  unique (shop_id, file)
+);
+create index if not exists library_items_shop on public.library_items (shop_id, kind, created_at desc);
+
+create or replace function public.list_library()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', l.id, 'kind', l.kind, 'name', l.name, 'file', l.shop_id::text || '/' || l.file,
+    'mime', l.mime, 'width', l.width, 'height', l.height, 'size', l.size_bytes, 'tags', to_jsonb(l.tags),
+    'created_at', l.created_at, 'created_by_email', u.email, 'mine', l.created_by = auth.uid(),
+    'used_count', l.used_count, 'last_used_at', l.last_used_at
+  ) order by coalesce(l.last_used_at, l.created_at) desc), '[]'::jsonb)
+  from public.library_items l
+  left join auth.users u on u.id = l.created_by
+  where l.shop_id = public.my_shop()
+$$;
+
+create or replace function public.add_library_item(
+  p_kind text, p_name text, p_file text, p_mime text default '',
+  p_width integer default null, p_height integer default null, p_size integer default null,
+  p_tags text[] default '{}'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_id uuid;
+  v_tags text[];
+begin
+  if p_kind is null or p_kind not in ('logo', 'patrocinador', 'textura', 'arte', 'fonte') then
+    raise exception 'invalid_kind';
+  end if;
+  if p_file is null or p_file !~ '^[a-z0-9._-]{1,100}$' or not exists (
+    select 1 from storage.objects where bucket_id = 'biblioteca' and name = v_shop::text || '/' || p_file
+  ) then
+    raise exception 'missing_file';
+  end if;
+  if (select count(*) from public.library_items where shop_id = v_shop) >= 2000 then
+    raise exception 'library_full';
+  end if;
+  select coalesce(array_agg(distinct left(lower(btrim(t)), 30)), '{}') into v_tags
+  from unnest(coalesce(p_tags, '{}')) as t where btrim(t) <> '';
+  if cardinality(v_tags) > 12 then
+    raise exception 'too_many_tags';
+  end if;
+  insert into public.library_items (shop_id, kind, name, file, mime, width, height, size_bytes, tags, created_by)
+  values (v_shop, p_kind, left(btrim(p_name), 120), p_file, left(coalesce(p_mime, ''), 60),
+          p_width, p_height, p_size, v_tags, auth.uid())
+  returning id into v_id;
+  return jsonb_build_object('id', v_id, 'file', v_shop::text || '/' || p_file);
+end
+$$;
+
+create or replace function public.update_library_item(p_id uuid, p_name text, p_kind text, p_tags text[])
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_tags text[];
+begin
+  if p_kind not in ('logo', 'patrocinador', 'textura', 'arte', 'fonte') then
+    raise exception 'invalid_kind';
+  end if;
+  select coalesce(array_agg(distinct left(lower(btrim(t)), 30)), '{}') into v_tags
+  from unnest(coalesce(p_tags, '{}')) as t where btrim(t) <> '';
+  if cardinality(v_tags) > 12 then
+    raise exception 'too_many_tags';
+  end if;
+  update public.library_items
+  set name = left(btrim(p_name), 120), kind = p_kind, tags = v_tags
+  where id = p_id and shop_id = v_shop;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- Conta quando um item é usado no editor (ordena a biblioteca pelos mais usados/recentes).
+create or replace function public.use_library_item(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.library_items
+  set used_count = used_count + 1, last_used_at = now()
+  where id = p_id and shop_id = public._require_shop();
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- Apaga o registro; o arquivo sai do armazenamento pelo site (política abaixo).
+create or replace function public.delete_library_item(p_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_writable_shop();
+  v_file text;
+begin
+  delete from public.library_items
+  where id = p_id and shop_id = v_shop
+    and (created_by = auth.uid() or public.my_role() = 'owner')
+  returning file into v_file;
+  if v_file is null then
+    if exists (select 1 from public.library_items where id = p_id and shop_id = v_shop) then
+      raise exception 'forbidden';
+    end if;
+    raise exception 'not_found';
+  end if;
+  return v_shop::text || '/' || v_file;
+end
+$$;
+
+-- O arquivo só pode ser apagado depois que o registro saiu (ninguém some com o arquivo de um item ativo).
+create or replace function public.library_file_free(p_shop text, p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select p_shop = public.my_shop()::text and not exists (
+    select 1 from public.library_items where shop_id::text = p_shop and shop_id::text || '/' || file = p_name
+  )
+$$;
+
+grant execute on function
+  public.list_library(),
+  public.add_library_item(text, text, text, text, integer, integer, integer, text[]),
+  public.update_library_item(uuid, text, text, text[]),
+  public.use_library_item(uuid),
+  public.delete_library_item(uuid),
+  public.library_file_free(text, text)
+  to authenticated;
+
+-- "biblioteca": público (as imagens entram no 3D e nos links), em <gráfica>/<arquivo> com nome
+-- aleatório. Sem SVG (pode carregar código). Fontes para a ferramenta de texto do editor.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('biblioteca', 'biblioteca', true, 15728640, array[
+  'image/png', 'image/jpeg', 'image/webp', 'font/woff2', 'font/woff', 'font/ttf', 'font/otf'
+])
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Aval: enviar para a biblioteca" on storage.objects;
+create policy "Aval: enviar para a biblioteca"
+on storage.objects for insert to authenticated
+with check (bucket_id = 'biblioteca' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "Aval: ver a biblioteca" on storage.objects;
+create policy "Aval: ver a biblioteca"
+on storage.objects for select to authenticated
+using (bucket_id = 'biblioteca' and (storage.foldername(name))[1] = public.my_shop()::text);
+
+drop policy if exists "Aval: apagar da biblioteca" on storage.objects;
+create policy "Aval: apagar da biblioteca"
+on storage.objects for delete to authenticated
+using (bucket_id = 'biblioteca' and public.library_file_free((storage.foldername(name))[1], name));
+
+-- ============================================================================
 -- TRAVAS FINAIS (deixe esta seção SEMPRE por último no arquivo)
 -- ============================================================================
 -- Rede de segurança contra esquecimentos em qualquer seção acima:

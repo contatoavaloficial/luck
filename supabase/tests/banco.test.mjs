@@ -423,6 +423,36 @@ check("limpeza concluída sai da fila", !(await rpc(U.luck, "public.pending_clea
   }
 }
 
+/* -------------------------------- biblioteca -------------------------------- */
+{
+  const up = (user, shop, file) => as(user, "insert into storage.objects (bucket_id, name) values ('biblioteca', $1)", [`${shop}/${file}`]);
+  check("biblioteca: gráfica envia arquivo na própria pasta", !(await up(U.luck, luck.id, "logo-time-a1.png")).error);
+  check("biblioteca: não envia na pasta de outra gráfica", (await up(U.luck, outra.id, "x.png")).error?.includes("row-level security"));
+  check("biblioteca: visitante não envia", (await up(null, luck.id, "y.png")).error?.includes("row-level security"));
+  const item = await rpc(U.luck, "public.add_library_item('logo', 'Escudo Time Azul', 'logo-time-a1.png', 'image/png', 800, 600, 12345, array['Time', 'escudo', 'time'])");
+  check("biblioteca: registra item com arquivo enviado", item?.id && item.file === `${luck.id}/logo-time-a1.png`, JSON.stringify(item));
+  check("biblioteca: recusa arquivo que não foi enviado", (await rpc(U.luck, "public.add_library_item('logo', 'X', 'nao-existe.png')")).error?.includes("missing_file"));
+  check("biblioteca: recusa tipo inválido", (await rpc(U.luck, "public.add_library_item('virus', 'X', 'logo-time-a1.png')")).error?.includes("invalid_kind"));
+  check("biblioteca: outra gráfica não registra arquivo do LUCK", (await rpc(U.outra, "public.add_library_item('logo', 'X', 'logo-time-a1.png')")).error?.includes("missing_file"));
+  const list = await rpc(U.luck, "public.list_library()");
+  check("biblioteca: lista com etiquetas sem repetição", list.length === 1 && list[0].tags.length === 2 && list[0].mine === true, JSON.stringify(list));
+  check("biblioteca: outra gráfica não vê", (await rpc(U.outra, "public.list_library()")).length === 0);
+  {
+    const direct = await as(U.luck, "select * from public.library_items");
+    check("biblioteca: tabela fechada para leitura direta", Boolean(direct.error) || direct.length === 0);
+  }
+  check("biblioteca: tabela fechada para escrita direta", Boolean((await as(U.luck, "insert into public.library_items (shop_id, kind, name, file) values ($1, 'logo', 'x', 'logo-time-a1.png')", [luck.id])).error));
+  check("biblioteca: renomeia e muda tipo", !(await rpc(U.luck, "public.update_library_item($1, 'Escudo novo', 'patrocinador', array['azul'])", [item.id])).error
+    && (await rpc(U.luck, "public.list_library()"))[0].kind === "patrocinador");
+  check("biblioteca: conta uso", !(await rpc(U.luck, "public.use_library_item($1)", [item.id])).error
+    && (await rpc(U.luck, "public.list_library()"))[0].used_count === 1);
+  check("biblioteca: arquivo de item ativo não pode ser apagado", (await as(U.luck, "delete from storage.objects where bucket_id = 'biblioteca' and name = $1 returning name", [`${luck.id}/logo-time-a1.png`])).length === 0);
+  check("biblioteca: outra gráfica não apaga o item", (await rpc(U.outra, "public.delete_library_item($1)", [item.id])).error?.includes("not_found"));
+  const removed = await rpc(U.luck, "public.delete_library_item($1)", [item.id]);
+  check("biblioteca: dona apaga o item", removed === `${luck.id}/logo-time-a1.png`, JSON.stringify(removed));
+  check("biblioteca: depois o arquivo pode ser apagado", (await as(U.luck, "delete from storage.objects where bucket_id = 'biblioteca' and name = $1 returning name", [`${luck.id}/logo-time-a1.png`])).length === 1);
+}
+
 /* -------------------------------- resultado -------------------------------- */
 
 console.log(`\n${passed} verificações passaram, ${failures.length} falharam.`);

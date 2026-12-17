@@ -12,6 +12,7 @@ export const AREA_GROUPS = [
 export const AREAS = [
   { id: "home", label: "Início", icon: "fa-house", hash: "#/inicio", group: "geral", hint: "Visão geral e indicadores" },
   { id: "editor", label: "Editor 3D", short: "Editor", icon: "fa-shirt", hash: "#/", group: "criar", hint: "Montar o mockup da camisa" },
+  { id: "library", label: "Biblioteca", icon: "fa-photo-film", hash: "#/biblioteca", group: "criar", hint: "Logos, patrocinadores e fontes" },
   { id: "orders", label: "Aprovações", icon: "fa-clipboard-check", hash: "#/aprovacoes", tour: "aprovacoes", group: "pedidos", hint: "Links e respostas dos clientes" },
   { id: "production", label: "Produção", icon: "fa-industry", hash: "#/producao", group: "pedidos", hint: "Da fila até a entrega" },
   { id: "settings", label: "Configurações", short: "Ajustes", icon: "fa-gear", hash: "#/configuracoes", group: "conta", hint: "Ajustes da gráfica e da equipe" },

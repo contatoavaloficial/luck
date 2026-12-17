@@ -7,6 +7,7 @@ import "./CSS/aval.css";
 import "./CSS/glass.css";
 import AmbientLights from "./AmbientLights.jsx";
 import GlobalSearch from "./GlobalSearch.jsx";
+import Library from "./Library.jsx";
 import Viewer from "./LazyViewer.jsx";
 import ViewBar from "./ViewBar.jsx";
 import Editor from "./Editor.jsx";
@@ -476,22 +477,28 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   // Arte pronta no AI Design Studio: entra como a arte da parte escolhida.
   useEffect(() => {
     const onStudioArt = async (event) => {
-      const { file, part } = event.detail || {};
+      const { file, part, source = "do Studio" } = event.detail || {};
       try {
         const art = await loadArtFile(file);
         markStep("arte");
+        record("");
         setArts((current) => ({ ...current, [part]: art }));
         touch();
-        showToast(`Arte do Studio aplicada em ${PART_LABELS[part] || part}. Ajuste tamanho e posição na aba Artes.`, "success");
+        showToast(`Arte ${source} aplicada em ${PART_LABELS[part] || part}. Ajuste tamanho e posição na aba Artes.`, "success");
       } catch (error) {
         showToast(error.message, "error");
       }
     };
     window.addEventListener("aval:studio-arte", onStudioArt);
-    return () => window.removeEventListener("aval:studio-arte", onStudioArt);
-  }, [showToast, touch]);
+    window.addEventListener("aval:arte-externa", onStudioArt);
+    return () => {
+      window.removeEventListener("aval:studio-arte", onStudioArt);
+      window.removeEventListener("aval:arte-externa", onStudioArt);
+    };
+  }, [showToast, touch, record]);
 
   const actions = {
+    notify: showToast,
     undo,
     redo,
     canUndo: history.current.past.length > 0,
@@ -728,6 +735,7 @@ function readRoute() {
   const [section, id] = window.location.hash.replace(/^#\/?/, "").split("/");
   if (section === "inicio") return { screen: "home", orderId: null };
   if (section === "producao") return { screen: "production", orderId: null };
+  if (section === "biblioteca") return { screen: "library", orderId: null };
   if (section === "aprovacoes") return { screen: "orders", orderId: id || null };
   if (section === "configuracoes") return { screen: "settings", section: id || null, orderId: null };
   if (section === "studio") return { screen: "studio", sub: id || null, orderId: null };
@@ -901,6 +909,7 @@ function Workspace({ initialShop, onLogout }) {
       )}
       {route.screen === "home" && <Dashboard shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "production" && <ProductionBoard shop={shop} go={go} onLogout={onLogout} />}
+      {route.screen === "library" && <Library shop={shop} go={go} onLogout={onLogout} />}
       {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
       {route.screen === "studio" && (
         <Suspense fallback={<main className="login" role="status" aria-label="Carregando"><span className="spinner spinner-lg" aria-hidden="true" /></main>}>

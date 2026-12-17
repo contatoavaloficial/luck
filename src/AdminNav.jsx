@@ -75,6 +75,14 @@ export function AppRail({ current, go }) {
   const open = overlay ? peek : pinned;
 
   useEffect(() => setPeek(false), [current, overlay]);
+  // a coluna da barra na grade da página segue a barra fixa aberta (CSS: html[data-rail])
+  const pushes = open && !overlay;
+  useEffect(() => {
+    document.documentElement.dataset.rail = pushes ? "aberta" : "fechada";
+    return () => {
+      delete document.documentElement.dataset.rail;
+    };
+  }, [pushes]);
   // por cima do conteúdo: fecha ao clicar fora ou com Esc
   useEffect(() => {
     if (!overlay || !peek) return undefined;

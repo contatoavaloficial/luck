@@ -25,7 +25,7 @@ function fitSize(ctx, lines, font, maxW, maxH) {
   return size;
 }
 
-export async function renderTextArt({ text, fontId = "montserrat", bold = true, color = "#ffffff", outline = "", aspect = 1 }) {
+export async function renderTextArt({ text, fontId = "montserrat", family: customFamily = "", bold = true, color = "#ffffff", outline = "", aspect = 1 }) {
   const lines = String(text || "")
     .split("\n")
     .map((line) => line.trim())
@@ -33,7 +33,8 @@ export async function renderTextArt({ text, fontId = "montserrat", bold = true, 
     .slice(0, 6);
   if (!lines.length) throw new Error("Escreva o texto.");
 
-  const family = (TEXT_FONTS.find((f) => f.id === fontId) || TEXT_FONTS[0]).family;
+  // fonte da biblioteca da gráfica (já registrada no navegador) ou uma das fontes do sistema
+  const family = customFamily || (TEXT_FONTS.find((f) => f.id === fontId) || TEXT_FONTS[0]).family;
   const font = { family, weight: bold ? 800 : 500 };
   try {
     await document.fonts?.load(`${font.weight} 64px ${family}`, lines.join(" "));
