@@ -347,8 +347,8 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
 
       draftRef.current = null;
       // Revisão interna ou rascunho: o pedido existe, mas o link do cliente fica bloqueado
-      let internalStage = null;
-      if (!linked && values.stage) {
+      let internalStage = !linked && values.showcase ? "draft" : null;
+      if (!linked && values.stage && !values.showcase) {
         try {
           await setInternalStage(result.id, values.stage);
           internalStage = values.stage;
@@ -374,9 +374,10 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         client: linked ? linked.client : values.client,
         revoked: linked ? linked.revoked : false,
         internalStage: linked ? linked.internalStage : internalStage,
+        showcase: linked ? Boolean(linked.showcase) : Boolean(values.showcase),
       });
       setSentAt(at);
-      markStep("enviado");
+      if (!values.showcase && !linked?.showcase) markStep("enviado");
       setSending({ status: "idle" });
       track("order.sent", { version: result.version, arts: artCount });
       setSendOpen(false);
@@ -429,7 +430,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         }
       }
       let result = null;
-      if (!linked || (linked.client === SHOWCASE_CLIENT && !linked.cancelled)) {
+      if (!linked || ((linked.showcase || linked.client === SHOWCASE_CLIENT) && !linked.cancelled)) {
         result = await send(
           linked
             ? { note: "Atualização para a vitrine" }
@@ -438,7 +439,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
                 client: SHOWCASE_CLIENT,
                 description: "",
                 notes: "Projeto criado pelo botão Adicionar ao Showcase.",
-                stage: permissions.installed && permissions.edit ? "draft" : undefined,
+                showcase: true,
               },
           { quiet: true },
         );
@@ -455,12 +456,11 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         result = await createOrder({
           draft: newDraft(),
           shopId: shop.id,
-          info: { project: name.trim() || "Modelo da vitrine", client: SHOWCASE_CLIENT, notes: `Criado a partir de “${linked.project}” para a vitrine.` },
+          info: { project: name.trim() || "Modelo da vitrine", client: SHOWCASE_CLIENT, notes: `Criado a partir de “${linked.project}” para a vitrine.`, showcase: true },
           design: designPayload(),
           arts,
           preview,
         });
-        if (permissions.installed && permissions.edit) await setInternalStage(result.id, "draft").catch(() => {});
       }
       if (result) {
         track("showcase.saved_project");
@@ -526,6 +526,23 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   const { setView } = controls;
   useEffect(() => {
     if (!loadRequest) return undefined;
+    if (loadRequest.blank) {
+      // "Criar modelo novo" em Minha vitrine: editor em branco, sem pedido ligado.
+      const prefs = shop ? preferencesOf(shop) : null;
+      setName("");
+      setDesign(prefs ? { ...DEFAULT_DESIGN, gender: prefs.default_gender, style: prefs.default_style } : DEFAULT_DESIGN);
+      setArts({});
+      setShare({ status: "idle" });
+      setSending({ status: "idle" });
+      setSendOpen(false);
+      draftRef.current = null;
+      setLinked(null);
+      setSentAt(null);
+      resetHistory();
+      setRecovery(null);
+      showToast("Modelo novo para a vitrine: monte a camisa e clique em “Adicionar ao Showcase”. Não precisa de aprovação.", "success");
+      return undefined;
+    }
     let active = true;
     const { order } = loadRequest;
     const version = order.versions.find((item) => item.number === order.current_version);
@@ -554,6 +571,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
       client: order.client_name,
       revoked: Boolean(order.token_revoked_at),
       cancelled: order.status === "cancelled",
+      showcase: Boolean(order.showcase),
     });
     setSentAt(changesRef.current);
     resetHistory();
@@ -582,7 +600,7 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     return () => {
       active = false;
     };
-  }, [loadRequest, setView, showToast, resetHistory]);
+  }, [loadRequest, setView, showToast, resetHistory]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Arte pronta no AI Design Studio: entra como a arte da parte escolhida.
   useEffect(() => {
@@ -681,6 +699,9 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
     openSend: canApprove
       ? () => {
           if (!partsInfo.parts.length) return showToast("Aguarde o modelo carregar.", "error");
+          if (linked?.showcase) {
+            return showToast("Este é um modelo da vitrine: ele não vai para aprovação de cliente. Use “Adicionar ao Showcase” para atualizar.", "error");
+          }
           if (linked?.cancelled) {
             return showToast("Este pedido está cancelado. Reabra o pedido no painel para enviar uma nova versão.", "error");
           }
@@ -1038,6 +1059,26 @@ function Workspace({ initialShop, onLogout }) {
     [go],
   );
 
+  // "Criar modelo novo" (Minha vitrine): editor em branco. Com trabalho não enviado, pergunta antes.
+  const openBlank = useCallback(() => {
+    setConfirmLoad(null);
+    setLoadRequest({ blank: true, key: Date.now() });
+    go("#/");
+  }, [go]);
+  const newShowcaseModel = useCallback(
+    () => (dirtyRef.current ? setConfirmLoad({ blank: true }) : openBlank()),
+    [openBlank],
+  );
+  // "Abrir no editor" (Minha vitrine): busca o projeto e segue o mesmo caminho de "Criar nova versão".
+  const openShowcaseProject = useCallback(async (orderId) => {
+    try {
+      const order = await getOrder(orderId);
+      if (order) (dirtyRef.current ? setConfirmLoad(order) : openInEditor(order));
+    } catch {
+      // sem conexão: a pessoa tenta de novo
+    }
+  }, [openInEditor]);
+
   // "Criar nova versão": o pedido vai para o editor. Se houver trabalho não enviado lá, pergunta antes.
   const requestNewVersion = useCallback(
     (order) => (dirtyRef.current ? setConfirmLoad(order) : openInEditor(order)),
@@ -1069,7 +1110,8 @@ function Workspace({ initialShop, onLogout }) {
       {route.screen === "settings" && <Settings section={route.section} go={go} onLogout={onLogout} />}
       {route.screen === "vitrine" && (
         <Suspense fallback={<main className="login" role="status" aria-label="Carregando"><span className="spinner spinner-lg" aria-hidden="true" /></main>}>
-          <ShowcaseAdmin shop={shop} sub={route.sub} go={go} onLogout={onLogout} canEdit={!permissions.installed || permissions.edit} />
+          <ShowcaseAdmin shop={shop} sub={route.sub} go={go} onLogout={onLogout} canEdit={!permissions.installed || permissions.edit}
+            onNewModel={newShowcaseModel} onOpenProject={openShowcaseProject} />
         </Suspense>
       )}
       {route.screen === "studio" && (
@@ -1099,15 +1141,21 @@ function Workspace({ initialShop, onLogout }) {
               <button type="button" className="btn" onClick={() => setConfirmLoad(null)}>
                 Voltar
               </button>
-              <button type="button" className="btn btn-primary" data-autofocus onClick={() => openInEditor(confirmLoad)}>
-                Abrir o pedido no editor
+              <button type="button" className="btn btn-primary" data-autofocus onClick={() => (confirmLoad.blank ? openBlank() : openInEditor(confirmLoad))}>
+                {confirmLoad.blank ? "Começar o modelo novo" : "Abrir o pedido no editor"}
               </button>
             </>
           }
         >
           <p>
-            O editor tem um mockup com alterações que ainda não foram enviadas. Abrir o pedido{" "}
-            <strong>{confirmLoad.project_name}</strong> vai substituir esse trabalho.
+            O editor tem um mockup com alterações que ainda não foram enviadas.{" "}
+            {confirmLoad.blank ? (
+              "Começar um modelo novo vai substituir esse trabalho."
+            ) : (
+              <>
+                Abrir o pedido <strong>{confirmLoad.project_name}</strong> vai substituir esse trabalho.
+              </>
+            )}
           </p>
         </Modal>
       )}

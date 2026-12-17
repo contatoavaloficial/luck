@@ -111,6 +111,21 @@ export function vitrineFileUrl(path) {
 /* ------------------------------ WhatsApp ------------------------------ */
 
 /** Só dígitos, com DDI. Número brasileiro sem DDI (10 ou 11 dígitos) ganha o 55. */
+/** Site digitado de qualquer jeito ("www.loja.com", "Https://...", "http://..."): sempre https://. */
+export function normalizeSite(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  return `https://${text.replace(/^[a-z]+:\/\//i, "")}`;
+}
+
+/** Usuário de rede social digitado de qualquer jeito ("@loja", "loja", link do perfil): só o usuário. */
+export function normalizeHandle(raw, network = "instagram") {
+  let text = String(raw || "").trim();
+  const site = network === "facebook" ? /^(https?:\/\/)?(www\.|m\.)?(facebook|fb)\.com\//i : /^(https?:\/\/)?(www\.)?instagr(am\.com|\.am)\//i;
+  text = text.replace(site, "").split(/[/?#]/)[0];
+  return text.replace(/^@+/, "").replace(/\s+/g, "");
+}
+
 export function normalizePhone(raw) {
   let digits = String(raw || "").replace(/\D/g, "").replace(/^0+/, "");
   if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;

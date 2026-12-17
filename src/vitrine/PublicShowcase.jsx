@@ -22,6 +22,9 @@ import {
 
 /* ------------------------------ navegação sem recarregar ------------------------------ */
 
+/** Texto sem acento e em minúsculas, para a busca ("vôlei" acha "volei"). */
+const plain = (text) => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 function usePath() {
   const [path, setPath] = useState(() => parseShowcasePath());
   useEffect(() => {
@@ -143,7 +146,7 @@ function ShopHeader({ shop, compact = false, navigate }) {
   const home = showcaseUrl(shop.slug);
   return (
     <header className={`sv-header${compact ? " is-compact" : ""}${cover && !compact ? " has-cover" : ""}`}>
-      {cover && !compact && <div className="sv-cover" style={{ backgroundImage: `url(${cover})` }} aria-hidden="true" />}
+      {cover && !compact && <div className="sv-cover" style={{ backgroundImage: `url(${cover})`, backgroundPosition: `center ${shop.cover_y ?? 50}%` }} aria-hidden="true" />}
       <div className="sv-header-inner">
         <InternalLink href={home} navigate={navigate} className="sv-brand">
           {logo ? <img src={logo} alt={`Logo ${shop.name}`} /> : <span className="sv-initial" aria-hidden="true">{shop.name.slice(0, 1)}</span>}
@@ -186,8 +189,17 @@ function ShopHeader({ shop, compact = false, navigate }) {
 function Catalog({ page, navigate }) {
   const { shop, categories, items } = page;
   const [filter, setFilter] = useState(() => new URLSearchParams(window.location.search).get("categoria") || "");
+  const [query, setQuery] = useState("");
   const active = categories.find((c) => c.slug === filter);
-  const visible = useMemo(() => (active ? items.filter((i) => i.category === active.id) : items), [items, active]);
+  const visible = useMemo(() => {
+    const words = plain(query).split(/\s+/).filter(Boolean);
+    return items.filter((i) => {
+      if (active && i.category !== active.id) return false;
+      if (!words.length) return true;
+      const text = plain(`${i.title} ${i.description || ""} ${categories.find((c) => c.id === i.category)?.name || ""}`);
+      return words.every((word) => text.includes(word));
+    });
+  }, [items, active, query, categories]);
 
   useEffect(() => {
     setMeta(`${shop.name} — Vitrine de uniformes`, shop.description || `Modelos de uniformes da ${shop.name}. Veja em 3D e peça pelo WhatsApp.`);
@@ -209,6 +221,20 @@ function Catalog({ page, navigate }) {
           <Problem icon="fa-shirt" title="Novos modelos em breve" text={`A ${shop.name} está preparando a vitrine. Enquanto isso, fale direto pelo WhatsApp.`} inline />
         ) : (
           <>
+            <div className="sv-toolbar">
+              {items.length > 3 && (
+                <label className="sv-search">
+                  <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Buscar modelo"
+                    aria-label="Buscar modelo pelo nome"
+                    enterKeyHint="search"
+                  />
+                </label>
+              )}
             {categories.length > 0 && (
               <nav className="sv-tabs" aria-label="Categorias">
                 <button type="button" className={!active ? "is-active" : ""} aria-pressed={!active} onClick={() => choose("")}>
@@ -220,6 +246,15 @@ function Catalog({ page, navigate }) {
                   </button>
                 ))}
               </nav>
+            )}
+            </div>
+            {visible.length === 0 && (
+              <div className="sv-empty-search" role="status">
+                <p>Nenhum modelo encontrado{query ? ` para "${query}"` : ""}.</p>
+                <button type="button" className="sv-btn sv-btn-ghost" onClick={() => { setQuery(""); choose(""); }}>
+                  Ver todos os modelos
+                </button>
+              </div>
             )}
             <ul className="sv-grid">
               {visible.map((item) => (
@@ -280,6 +315,7 @@ function ModelPage({ page, code, navigate }) {
   const [state, setState] = useState({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [viewerTry, setViewerTry] = useState(0);
   const shop = page.shop;
 
   useEffect(() => {
@@ -358,7 +394,10 @@ function ModelPage({ page, code, navigate }) {
   const fallback = (
     <div className="sv-stage-fallback">
       {poster ? <img src={poster} alt={item.title} /> : <i className="fa-solid fa-shirt" aria-hidden="true" />}
-      <p>Não foi possível abrir o 3D neste aparelho. Esta é a foto do modelo.</p>
+      <p>Não foi possível abrir o 3D agora. Esta é a foto do modelo.</p>
+      <button type="button" className="sv-btn sv-btn-ghost" onClick={() => setViewerTry((n) => n + 1)}>
+        <i className="fa-solid fa-rotate-right" aria-hidden="true" /> Tentar abrir o 3D de novo
+      </button>
     </div>
   );
 
@@ -383,8 +422,8 @@ function ModelPage({ page, code, navigate }) {
       <main className="sv-main sv-product">
         {back}
         <div className="sv-product-layout">
-          <div className="sv-stage">
-            <ViewerBoundary fallback={fallback}>
+          <div className="sv-stage" style={poster ? { "--sv-poster": `url("${poster}")` } : undefined}>
+            <ViewerBoundary key={viewerTry} fallback={fallback}>
               <MockupStage mockup={stage.mockup} remoteArts={stage.arts} />
             </ViewerBoundary>
           </div>

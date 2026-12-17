@@ -273,7 +273,8 @@ export default function OrdersPanel({ shop, orderId, go, onLogout, onNewVersion 
     if (!quiet) setState((current) => (current.status === "ready" ? current : { status: "loading", orders: [] }));
     try {
       const orders = await listOrders();
-      setState({ status: "ready", orders: orders || [] });
+      // Modelos só da vitrine ficam em Minha vitrine, não na lista de aprovações dos clientes.
+      setState({ status: "ready", orders: (orders || []).filter((order) => !order.showcase) });
       setUpdatedAt(new Date());
     } catch (error) {
       // numa atualização silenciosa, uma falha não apaga a lista que já está na tela

@@ -199,12 +199,42 @@ try {
   await page.waitForSelector(".toast", { timeout: 15000 });
   ok("editor: modelo publicado", (await count("select count(*) n from public.showcase_items")) === 2);
 
+  // "Criar modelo novo" em Minha vitrine: editor em branco, modelo fora do limite e sem aprovação
+  await page.goto(`${SITE}/#/vitrine/modelos`);
+  await page.locator("button", { hasText: "Criar modelo novo" }).first().click();
+  await wait(page, 800);
+  if (await page.locator(".modal button", { hasText: "Começar o modelo novo" }).count()) {
+    await page.locator(".modal button", { hasText: "Começar o modelo novo" }).click();
+  }
+  await page.waitForSelector(".toast:visible", { timeout: 15000 });
+  ok("Criar modelo novo abre o editor em branco", (await page.inputValue(".topbar .project-name >> visible=true")) === "" && page.url().endsWith("#/"));
+  await page.fill(".topbar .project-name >> visible=true", "Modelo Zero Vitrine");
+  await wait(page, 1500);
+  await page.locator(".topbar-showcase:visible").click();
+  await page.waitForSelector("#vt-title", { timeout: 60000 });
+  await page.locator(".modal button[type=submit]").click();
+  await wait(page, 1500);
+  const zero = (await supa.db.query("select showcase, internal_stage from public.orders where project_name = 'Modelo Zero Vitrine'")).rows[0];
+  ok("modelo novo da vitrine fica fora do limite e em rascunho", zero?.showcase === true && zero.internal_stage === "draft", JSON.stringify(zero));
+  await page.goto(`${SITE}/#/aprovacoes`);
+  await wait(page, 2500);
+  ok("modelo da vitrine não aparece nas aprovações", !(await page.locator("text=Modelo Zero Vitrine").count()));
+  await page.goto(`${SITE}/#/vitrine/modelos`);
+  await page.waitForSelector(".vt-item", { timeout: 20000 });
+  await page.locator(".vt-item", { hasText: "Modelo Zero Vitrine" }).locator("button[title='Tirar da vitrine']").click();
+  await page.locator(".modal button.btn-danger").click();
+  await wait(page, 1200);
+
   // Identidade e publicação
   await page.goto(`${SITE}/#/vitrine/identidade`);
   await page.waitForSelector("#vt-description", { timeout: 20000 });
   await page.fill("#vt-description", "Uniformes esportivos personalizados.\nEntrega em todo o Pará.");
   await page.fill("#vt-city", "Santarém - PA");
   await page.fill("#vt-ig", "@malhariaexemplo");
+  await page.fill("#vt-site", "Https://www.malhariaexemplo.com.br");
+  await page.locator("#vt-city").click();
+  ok("site com Https maiúsculo vira https://", (await page.inputValue("#vt-site")) === "https://www.malhariaexemplo.com.br");
+  ok("Instagram com @ fica só o usuário", (await page.inputValue("#vt-ig")) === "malhariaexemplo");
   await page.locator("#vt-c1").fill("#ff6a00");
   await snap(page, "03-computador-identidade");
   await page.locator("button", { hasText: "Salvar alterações" }).click();
@@ -237,6 +267,7 @@ try {
   await v.goto(publicUrl);
   await v.waitForSelector(".sv-card", { timeout: 30000 });
   ok("B: visitante sem login vê a vitrine", (await v.locator(".sv-brand-name").innerText()) === "Malharia Exemplo");
+  ok("grade sem 3D: só miniaturas estáticas", (await v.locator(".sv-grid canvas").count()) === 0);
   ok("B: dois modelos com imagem estática", (await v.locator(".sv-card").count()) === 2 && (await v.locator(".sv-card img").count()) === 2);
   ok("B: nenhum 3D carregado na grade", (await v.locator("canvas").count()) === 0);
   ok("categorias dinâmicas (Todos, Futebol, Vôlei)", (await v.locator(".sv-tabs button").allInnerTexts()).join("|") === "Todos os modelos|Futebol|Vôlei");

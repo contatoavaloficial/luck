@@ -95,6 +95,9 @@ alter table public.orders add column if not exists production_updated_at timesta
 -- Enquanto houver etapa interna, o link do cliente não abre.
 alter table public.orders add column if not exists internal_stage text;
 alter table public.orders add column if not exists review_note text not null default '';
+-- Modelo feito só para a vitrine (seção 17): não conta no limite de projetos ativos do plano
+-- e não tem link de aprovação para cliente (fica sempre em rascunho).
+alter table public.orders add column if not exists showcase boolean not null default false;
 
 -- Versões de cada pedido. Uma versão nunca é alterada depois de criada:
 -- mudou a arte, cria-se a versão seguinte.
@@ -595,7 +598,7 @@ as $$
            o.created_at, o.updated_at, (o.token_revoked_at is not null) as link_revoked,
            v.design, v.preview, v.decided_at, v.client_identity,
            o.production_stage, o.production_due, o.production_owner, o.production_updated_at,
-           o.internal_stage, o.review_note,
+           o.internal_stage, o.review_note, o.showcase,
            (select u.email from auth.users u where u.id = o.created_by) as created_by_email,
            (select count(*) from public.order_versions x where x.order_id = o.id) as versions,
            o.shop_id::text || '/' || o.id::text as base, v.folder
@@ -1926,10 +1929,14 @@ as $$
 declare
   v_max integer;
 begin
+  -- Projeto novo da vitrine (showcase_create_project): não conta no limite.
+  if coalesce(current_setting('aval.showcase', true), '') = '1' then
+    return;
+  end if;
   select max_active_orders into v_max from public.shops where id = p_shop;
   if v_max is not null and (
     select count(*) from public.orders
-    where shop_id = p_shop and status in ('pending', 'changes_requested')
+    where shop_id = p_shop and status in ('pending', 'changes_requested') and not showcase
   ) >= v_max then
     raise exception 'order_limit';
   end if;
@@ -1972,7 +1979,7 @@ as $$
     'device_limit', s.device_limit,
     'max_active_orders', s.max_active_orders,
     'active_orders', (select count(*) from public.orders o
-                      where o.shop_id = s.id and o.status in ('pending', 'changes_requested')),
+                      where o.shop_id = s.id and o.status in ('pending', 'changes_requested') and not o.showcase),
     'current_period_end', s.current_period_end,
     'read_only_at', ref.ref + interval '7 days',
     'blocked_at', ref.ref + interval '15 days',
@@ -2262,7 +2269,7 @@ begin
     raise exception 'too_many_seats';
   end if;
   select count(*) into v_active from public.orders
-  where shop_id = v_shop.id and status in ('pending', 'changes_requested');
+  where shop_id = v_shop.id and status in ('pending', 'changes_requested') and not showcase;
   if v_plan.max_active_orders is not null and v_active > v_plan.max_active_orders then
     raise exception 'too_many_orders';
   end if;
@@ -5451,6 +5458,10 @@ begin
     -- aprovado, com alteração pedida ou cancelado não volta para a etapa interna
     raise exception 'not_pending';
   end if;
+  if v_order.showcase and v_to is distinct from 'draft' then
+    -- modelo da vitrine não vai para cliente (nem para revisão de envio): fica em rascunho
+    raise exception 'showcase_project';
+  end if;
   if v_order.internal_stage is not distinct from v_to then
     return jsonb_build_object('changed', false, 'stage', v_to);
   end if;
@@ -5547,6 +5558,16 @@ create table if not exists public.showcase_settings (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Posição vertical da capa (0 = topo da foto, 100 = base), escolhida pela gráfica ao arrastar.
+alter table public.showcase_settings add column if not exists cover_y smallint not null default 50;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'showcase_settings_cover_y_check') then
+    alter table public.showcase_settings add constraint showcase_settings_cover_y_check check (cover_y between 0 and 100);
+  end if;
+end
+$$;
 
 create table if not exists public.showcase_categories (
   id uuid primary key default gen_random_uuid(),
@@ -5737,7 +5758,7 @@ security definer
 set search_path = public, pg_temp
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id', o.id, 'project', o.project_name, 'client', o.client_name, 'status', o.status,
+    'id', o.id, 'project', o.project_name, 'client', o.client_name, 'status', o.status, 'showcase', o.showcase,
     'current_version', o.current_version, 'updated_at', o.updated_at,
     'base', o.shop_id::text || '/' || o.id::text,
     'versions', (select jsonb_agg(jsonb_build_object('number', v.number, 'folder', v.folder,
@@ -5816,9 +5837,22 @@ begin
   if v_new.whatsapp is not null and v_new.whatsapp like '55%' and char_length(v_new.whatsapp) not in (12, 13) then
     raise exception 'invalid_whatsapp';
   end if;
-  v_new.instagram := regexp_replace(btrim(coalesce(p ->> 'instagram', v_cur.instagram, '')), '^@', '');
-  v_new.facebook := btrim(coalesce(p ->> 'facebook', v_cur.facebook, ''));
+  -- usuário com ou sem @, com espaços ou o link do perfil: fica só o usuário
+  v_new.instagram := regexp_replace(split_part(split_part(split_part(regexp_replace(
+    btrim(coalesce(p ->> 'instagram', v_cur.instagram, '')),
+    '^(https?://)?(www\.)?instagr(am\.com|\.am)/', '', 'i'), '/', 1), '?', 1), '#', 1), '^@+|\s+', '', 'g');
+  v_new.facebook := regexp_replace(split_part(split_part(split_part(regexp_replace(
+    btrim(coalesce(p ->> 'facebook', v_cur.facebook, '')),
+    '^(https?://)?(www\.|m\.)?(facebook|fb)\.com/', '', 'i'), '/', 1), '?', 1), '#', 1), '^@+|\s+', '', 'g');
   v_new.site := btrim(coalesce(p ->> 'site', v_cur.site, ''));
+  -- site digitado sem https:// (ou com http://, ou com "Https://"): completa com https://
+  if v_new.site <> '' then
+    v_new.site := 'https://' || regexp_replace(v_new.site, '^[a-zA-Z]+://', '');
+    if v_new.site !~* '^https://[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{2,5})?([/?#][^\s<>"'']*)?$' then
+      raise exception 'invalid_input';
+    end if;
+  end if;
+  v_new.cover_y := least(greatest(coalesce((p ->> 'cover_y')::numeric, v_cur.cover_y, 50), 0), 100)::smallint;
   v_new.city := public._showcase_text(coalesce(p ->> 'city', v_cur.city, ''), 80);
   v_new.hours := public._showcase_text(coalesce(p ->> 'hours', v_cur.hours, ''), 120);
   v_new.is_published := coalesce((p ->> 'is_published')::boolean, v_cur.is_published, false);
@@ -5827,16 +5861,16 @@ begin
   end if;
 
   insert into public.showcase_settings as s (shop_id, slug, display_name, description, cover, primary_color,
-    secondary_color, theme, whatsapp, instagram, facebook, site, city, hours, is_published)
+    secondary_color, theme, whatsapp, instagram, facebook, site, city, hours, is_published, cover_y)
   values (v_shop, v_new.slug, v_new.display_name, v_new.description, v_new.cover, v_new.primary_color,
     v_new.secondary_color, v_new.theme, v_new.whatsapp, v_new.instagram, v_new.facebook, v_new.site,
-    v_new.city, v_new.hours, v_new.is_published)
+    v_new.city, v_new.hours, v_new.is_published, v_new.cover_y)
   on conflict (shop_id) do update set
     slug = excluded.slug, display_name = excluded.display_name, description = excluded.description,
     cover = excluded.cover, primary_color = excluded.primary_color, secondary_color = excluded.secondary_color,
     theme = excluded.theme, whatsapp = excluded.whatsapp, instagram = excluded.instagram,
     facebook = excluded.facebook, site = excluded.site, city = excluded.city, hours = excluded.hours,
-    is_published = excluded.is_published, updated_at = now();
+    is_published = excluded.is_published, cover_y = excluded.cover_y, updated_at = now();
 
   select to_jsonb(s) - 'shop_id' into p from public.showcase_settings s where s.shop_id = v_shop;
   return p;
@@ -6116,6 +6150,7 @@ begin
       'slug', v_set.slug, 'name', v_set.display_name, 'description', v_set.description,
       'logo', case when v_shop.logo is not null then v_shop.id::text || '/' || v_shop.logo end,
       'cover', case when v_set.cover is not null then v_shop.id::text || '/' || v_set.cover end,
+      'cover_y', v_set.cover_y,
       'primary_color', v_set.primary_color, 'secondary_color', v_set.secondary_color, 'theme', v_set.theme,
       'whatsapp', v_set.whatsapp, 'instagram', v_set.instagram, 'facebook', v_set.facebook,
       'site', v_set.site, 'city', v_set.city, 'hours', v_set.hours),
@@ -6273,7 +6308,40 @@ as $$
       where shop_id::text = p_shop and shop_id::text || '/' || cover = p_name)
 $$;
 
+-- Modelo novo feito do zero para a vitrine (botão "Criar modelo novo" em Minha vitrine).
+-- Usa o mesmo create_order (mesmas checagens, arquivos e versão 1), mas:
+--   * não conta no limite de projetos ativos do plano;
+--   * fica marcado como da vitrine e em rascunho, sem link de aprovação para cliente.
+create or replace function public.showcase_create_project(
+  p_id uuid, p_project text, p_notes text, p_folder text, p_design jsonb, p_arts jsonb, p_preview text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_result jsonb;
+begin
+  perform public._require_role(array['owner', 'staff']);
+  perform set_config('aval.showcase', '1', true);
+  v_result := public.create_order(p_id, p_project, 'Vitrine', '', coalesce(p_notes, ''), p_folder, p_design, p_arts, p_preview);
+  perform set_config('aval.showcase', '', true);
+  update public.orders set showcase = true, internal_stage = 'draft'
+  where id = p_id and shop_id = public.my_shop();
+  return v_result;
+end
+$$;
+
+-- Projetos criados antes pelo botão "Adicionar ao Showcase" (cliente "Vitrine") viram modelos da vitrine.
+update public.orders
+set showcase = true,
+    internal_stage = case when status = 'pending' then 'draft' else internal_stage end
+where not showcase and client_name = 'Vitrine' and status in ('pending', 'changes_requested')
+  and (internal_notes like 'Projeto criado pelo botão Adicionar ao Showcase.%' or internal_notes like 'Criado a partir de % para a vitrine.');
+
 grant execute on function
+  public.showcase_create_project(uuid, text, text, text, jsonb, jsonb, text),
   public.showcase_admin(),
   public.showcase_projects(),
   public.showcase_slug_free(text),

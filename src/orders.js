@@ -240,6 +240,32 @@ async function uploadVersionFiles({ shopId, orderId, folder, arts, preview }, on
 /** ENVIAR PARA APROVAÇÃO: cria o pedido com a versão 01 e devolve o código do link. */
 export async function createOrder({ draft, shopId, info, design, arts, preview }, onProgress) {
   const files = await uploadVersionFiles({ shopId, orderId: draft.orderId, folder: draft.folder, arts, preview }, onProgress);
+  // Modelo só da vitrine: mesmo pedido, mas fora do limite do plano e sem link para cliente.
+  if (info.showcase) {
+    try {
+      const made = await rpc("showcase_create_project", {
+        p_id: draft.orderId,
+        p_project: info.project,
+        p_notes: info.notes || "",
+        p_folder: draft.folder,
+        p_design: design,
+        p_arts: files.arts,
+        p_preview: files.preview,
+      });
+      onProgress?.(files.total, files.total);
+      return { ...made, folder: draft.folder, arts: files.arts, showcase: true };
+    } catch (error) {
+      // banco ainda sem a função: cria como antes (projeto em rascunho do cliente "Vitrine")
+      if (!(error?.status === 404 || error?.code === "PGRST202")) throw error;
+      const made = await rpc("create_order", {
+        p_id: draft.orderId, p_project: info.project, p_client: info.client || "Vitrine", p_description: "",
+        p_notes: info.notes || "", p_folder: draft.folder, p_design: design, p_arts: files.arts, p_preview: files.preview,
+      });
+      await rpc("set_internal_stage", { p_order: made.id, p_stage: "draft", p_note: "" }).catch(() => {});
+      onProgress?.(files.total, files.total);
+      return { ...made, folder: draft.folder, arts: files.arts };
+    }
+  }
   const result = await rpc("create_order", {
     p_id: draft.orderId,
     p_project: info.project,

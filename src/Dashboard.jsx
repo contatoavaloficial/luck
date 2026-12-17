@@ -14,6 +14,8 @@ const PERIODS = [
 ];
 const NO_FILTERS = { period: "30", client: "", status: "all", owner: "" };
 
+const orders0 = (list) => list || [];
+
 function greeting(now = new Date()) {
   const hour = now.getHours();
   if (hour < 5) return "Boa noite";
@@ -57,8 +59,9 @@ export default function Dashboard({ shop, go, onLogout }) {
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setState((current) => ({ ...current, status: current.orders.length ? "refreshing" : "loading" }));
     try {
-      const orders = await listOrders();
-      setState({ status: "ready", orders: orders || [] });
+      const all = orders0(await listOrders());
+      // Modelos só da vitrine não são pedidos de cliente: ficam fora dos números de aprovação.
+      setState({ status: "ready", orders: all.filter((order) => !order.showcase), any: all.length > 0 });
     } catch (error) {
       setState((current) => ({ ...current, status: "error", message: error.message }));
     }
@@ -158,7 +161,7 @@ export default function Dashboard({ shop, go, onLogout }) {
           </section>
 
           {state.status !== "loading" && state.status !== "error" && (
-            <ShowcaseOnboarding shop={shop} hasProjects={orders.length > 0} go={go} />
+            <ShowcaseOnboarding shop={shop} hasProjects={Boolean(state.any)} go={go} />
           )}
 
           <div className="home-filters" role="group" aria-label="Filtros do resumo">

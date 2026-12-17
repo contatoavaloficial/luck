@@ -16,6 +16,8 @@ import {
   loadStats,
   modelUrl,
   normalizePhone,
+  normalizeSite,
+  normalizeHandle,
   notInstalled,
   qrDataUrl,
   readableOn,
@@ -54,7 +56,7 @@ const slugInput = (text) =>
 const SUGGESTED_CATEGORIES = ["Futebol", "Vôlei", "Basquete", "Corrida", "Ciclismo", "Eventos", "Empresas"];
 
 /** Página "Minha vitrine" (#/vitrine): configurar, publicar e acompanhar o Showcase. */
-export default function ShowcaseAdmin({ shop, sub, go, onLogout, canEdit = true }) {
+export default function ShowcaseAdmin({ shop, sub, go, onLogout, canEdit = true, onNewModel, onOpenProject }) {
   const tab = TABS.some((t) => t.id === sub) ? sub : "geral";
   const [state, setState] = useState({ status: "loading" });
   const [toast, showToast] = useToast();
@@ -183,6 +185,8 @@ export default function ShowcaseAdmin({ shop, sub, go, onLogout, canEdit = true 
                   settings={settings}
                   canEdit={canEdit}
                   onAdd={() => setPublishing({})}
+                  onNewModel={onNewModel}
+                  onOpenProject={onOpenProject}
                   onEdit={(item) => setPublishing({ item })}
                   onToggle={togglePublished}
                   onMove={move}
@@ -487,23 +491,50 @@ function Overview({ shop, settings, items, url, canEdit, go, showToast, refresh,
 
 /* ------------------------------ modelos ------------------------------ */
 
-function ItemsList({ items, categories, settings, canEdit, onAdd, onEdit, onToggle, onMove, onRemove }) {
+function ItemsList({ items, categories, settings, canEdit, onAdd, onNewModel, onOpenProject, onEdit, onToggle, onMove, onRemove }) {
   const catName = (id) => categories.find((c) => c.id === id)?.name || "Sem categoria";
   if (!items.length) {
     return (
       <div className="empty-state vt-empty">
         <i className="fa-solid fa-store" aria-hidden="true" />
         <strong>Seu Showcase ainda está vazio.</strong>
-        <p className="muted">Adicione seus primeiros modelos do editor 3D e comece a apresentar sua coleção aos clientes.</p>
+        <p className="muted">
+          Crie um modelo do zero para a vitrine ou use um projeto que você já tem. Não precisa de aprovação de cliente.
+        </p>
         {canEdit && (
-          <button type="button" className="btn btn-primary btn-lg" onClick={onAdd}>
-            <i className="fa-solid fa-plus" aria-hidden="true" /> Adicionar meu primeiro modelo
-          </button>
+          <div className="vt-empty-actions">
+            {onNewModel && (
+              <button type="button" className="btn btn-primary btn-lg" onClick={onNewModel}>
+                <i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> Criar modelo novo
+              </button>
+            )}
+            <button type="button" className={`btn btn-lg${onNewModel ? "" : " btn-primary"}`} onClick={onAdd}>
+              <i className="fa-solid fa-plus" aria-hidden="true" /> Adicionar meu primeiro modelo
+            </button>
+          </div>
         )}
       </div>
     );
   }
   return (
+    <>
+    {canEdit && (
+      <div className="vt-items-head">
+        <p className="muted">
+          Modelos criados para a vitrine não precisam de aprovação e não contam no limite de projetos ativos do plano.
+        </p>
+        <div className="vt-empty-actions">
+          {onNewModel && (
+            <button type="button" className="btn btn-primary" onClick={onNewModel}>
+              <i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> Criar modelo novo
+            </button>
+          )}
+          <button type="button" className="btn" onClick={onAdd}>
+            <i className="fa-solid fa-plus" aria-hidden="true" /> Usar um projeto existente
+          </button>
+        </div>
+      </div>
+    )}
     <ul className="vt-items">
       {items.map((item, index) => {
         const img = cardImage(item);
@@ -538,6 +569,11 @@ function ItemsList({ items, categories, settings, canEdit, onAdd, onEdit, onTogg
                   <button type="button" className="icon-btn" title="Descer" aria-label="Descer" disabled={index === items.length - 1} onClick={() => onMove(item, 1)}>
                     <i className="fa-solid fa-arrow-down" aria-hidden="true" />
                   </button>
+                  {onOpenProject && item.available && (
+                    <button type="button" className="icon-btn" title="Abrir no editor 3D" aria-label={`Abrir ${item.title} no editor 3D`} onClick={() => onOpenProject(item.order_id)}>
+                      <i className="fa-solid fa-shirt" aria-hidden="true" />
+                    </button>
+                  )}
                   <button type="button" className="icon-btn" title="Editar" aria-label={`Editar ${item.title}`} onClick={() => onEdit(item)}>
                     <i className="fa-solid fa-pen" aria-hidden="true" />
                   </button>
@@ -554,6 +590,7 @@ function ItemsList({ items, categories, settings, canEdit, onAdd, onEdit, onTogg
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -687,6 +724,7 @@ function Identity({ shop, data, canEdit, onSaved }) {
     city: s.city,
     hours: s.hours,
     cover: s.cover || "",
+    cover_y: s.cover_y ?? 50,
   }));
   const [status, setStatus] = useState({ state: "idle" });
   const [uploading, setUploading] = useState(false);
@@ -698,14 +736,14 @@ function Identity({ shop, data, canEdit, onSaved }) {
   const lowContrast = contrast(form.primary_color, bg) < 2.2;
   const logo = logoUrl(data.shop?.logo);
   const coverSrc = form.cover ? vitrineFileUrl(`${shop.id}/${form.cover}`) : "";
-  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify({ ...form, ...s, whatsapp: formatPhone(s.whatsapp), cover: s.cover || "" }), [form, s]);
+  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify({ ...form, ...s, whatsapp: formatPhone(s.whatsapp), cover: s.cover || "", cover_y: s.cover_y ?? 50 }), [form, s]);
 
   async function pickCover(file) {
     if (!file) return;
     setUploading(true);
     try {
       const name = await uploadCover(shop.id, file, 1800);
-      setForm((f) => ({ ...f, cover: name }));
+      setForm((f) => ({ ...f, cover: name, cover_y: 50 }));
     } catch (problem) {
       setStatus({ state: "error", message: problem.message });
     } finally {
@@ -716,13 +754,18 @@ function Identity({ shop, data, canEdit, onSaved }) {
   async function submit(event) {
     event.preventDefault();
     if (!phoneOk) return setStatus({ state: "error", message: "WhatsApp inválido. Use DDD + número, por exemplo (85) 98158-4808." });
-    if (form.site && !/^https:\/\/\S{4,}$/.test(form.site)) return setStatus({ state: "error", message: "O site precisa começar com https://" });
+    const site = normalizeSite(form.site);
+    if (site && !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{2,5})?([/?#][^\s<>"']*)?$/i.test(site)) return setStatus({ state: "error", message: "Confira o endereço do site (ex.: www.suagrafica.com.br)." });
     setStatus({ state: "saving" });
     try {
       if (form.slug !== s.slug && !(await slugFree(form.slug))) {
         return setStatus({ state: "error", message: "Este endereço já é de outra gráfica. Escolha outro." });
       }
-      await saveShowcase({ ...form, whatsapp: digits, instagram: form.instagram.replace(/^@/, "") });
+      const instagram = normalizeHandle(form.instagram, "instagram");
+      const facebook = normalizeHandle(form.facebook, "facebook");
+      await saveShowcase({ ...form, site, instagram, facebook, whatsapp: digits });
+      setForm((f) => ({ ...f, instagram, facebook }));
+      setForm((f) => ({ ...f, site }));
       setStatus({ state: "idle" });
       onSaved();
     } catch (problem) {
@@ -768,6 +811,9 @@ function Identity({ shop, data, canEdit, onSaved }) {
                 }}
               />
             </div>
+            {coverSrc && (
+              <CoverPositioner src={coverSrc} value={form.cover_y} disabled={!canEdit} onChange={(y) => setForm((f) => ({ ...f, cover_y: y }))} />
+            )}
             <span className="field-hint">Foto horizontal da loja, do time ou da produção. É a imagem que aparece quando o link é compartilhado.</span>
           </div>
           <div className="vt-colors">
@@ -803,16 +849,22 @@ function Identity({ shop, data, canEdit, onSaved }) {
           <div className="vt-colors">
             <div className="field">
               <label htmlFor="vt-ig">Instagram</label>
-              <input type="text" id="vt-ig" value={form.instagram} maxLength={31} placeholder="@suagrafica" onChange={set("instagram")} />
+              <div className="vt-handle">
+                <span aria-hidden="true">@</span>
+                <input type="text" id="vt-ig" value={form.instagram} maxLength={80} placeholder="suagrafica" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                  onChange={set("instagram")} onBlur={() => setForm((f) => ({ ...f, instagram: normalizeHandle(f.instagram, "instagram") }))} />
+              </div>
             </div>
             <div className="field">
               <label htmlFor="vt-fb">Facebook</label>
-              <input type="text" id="vt-fb" value={form.facebook} maxLength={50} placeholder="suagrafica" onChange={set("facebook")} />
+              <input type="text" id="vt-fb" value={form.facebook} maxLength={80} placeholder="suagrafica" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                onChange={set("facebook")} onBlur={() => setForm((f) => ({ ...f, facebook: normalizeHandle(f.facebook, "facebook") }))} />
             </div>
           </div>
           <div className="field">
             <label htmlFor="vt-site">Site</label>
-            <input type="text" id="vt-site" value={form.site} maxLength={200} placeholder="https://" onChange={set("site")} />
+            <input type="text" id="vt-site" value={form.site} maxLength={200} placeholder="www.suagrafica.com.br" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              onChange={set("site")} onBlur={() => setForm((f) => ({ ...f, site: normalizeSite(f.site) }))} />
           </div>
           <div className="vt-colors">
             <div className="field">
@@ -848,7 +900,7 @@ function Identity({ shop, data, canEdit, onSaved }) {
       <aside className="vt-identity-preview" aria-label="Prévia">
         <span className="field-label">Prévia do topo da vitrine</span>
         <div className={`vt-mini sv-theme-${form.theme}`} style={{ "--sv-accent": form.primary_color, "--sv-accent-2": form.secondary_color, "--sv-on-accent": readableOn(form.primary_color) }}>
-          <div className="vt-mini-cover" style={coverSrc ? { backgroundImage: `url(${coverSrc})` } : undefined} />
+          <div className="vt-mini-cover" style={coverSrc ? { backgroundImage: `url(${coverSrc})`, backgroundPosition: `center ${form.cover_y}%` } : undefined} />
           <div className="vt-mini-head">
             {logo ? <img src={logo} alt="" /> : <span className="vt-mini-initial">{(form.display_name || "?").slice(0, 1)}</span>}
             <strong>{form.display_name}</strong>
@@ -858,5 +910,53 @@ function Identity({ shop, data, canEdit, onSaved }) {
         </div>
       </aside>
     </form>
+  );
+}
+
+/** Capa: arraste a foto para cima ou para baixo (ou use a barra) para escolher o que aparece. */
+function CoverPositioner({ src, value, disabled, onChange }) {
+  const boxRef = useRef(null);
+  const drag = useRef(null);
+  function onPointerDown(event) {
+    if (disabled) return;
+    drag.current = { y: event.clientY, start: value };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function onPointerMove(event) {
+    if (!drag.current) return;
+    const height = boxRef.current?.clientHeight || 100;
+    // arrastar a foto para baixo mostra a parte de cima dela (posição menor)
+    const next = drag.current.start - ((event.clientY - drag.current.y) / height) * 100;
+    onChange(Math.round(Math.min(100, Math.max(0, next))));
+  }
+  const stop = () => {
+    drag.current = null;
+  };
+  return (
+    <div className="vt-cover-pos">
+      <div
+        ref={boxRef}
+        className={`vt-cover-frame${disabled ? "" : " is-draggable"}`}
+        style={{ backgroundImage: `url(${src})`, backgroundPosition: `center ${value}%` }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={stop}
+        onPointerCancel={stop}
+        role="img"
+        aria-label="Prévia da capa"
+      >
+        {!disabled && (
+          <span className="vt-cover-tip">
+            <i className="fa-solid fa-up-down" aria-hidden="true" /> Arraste para posicionar
+          </span>
+        )}
+      </div>
+      <label className="vt-cover-range">
+        <span>Mostrar mais de cima</span>
+        <input type="range" min="0" max="100" value={value} disabled={disabled} aria-label="Posição da capa (de cima para baixo)"
+          onChange={(event) => onChange(Number(event.target.value))} />
+        <span>de baixo</span>
+      </label>
+    </div>
   );
 }

@@ -223,6 +223,48 @@ check("I: modelo do projeto excluído sai da vitrine sem erro", (await rpc(null,
 const delCat = await rpc(U.a, "public.showcase_delete_category($1)", [futebol.id]);
 check("apagar categoria não apaga modelos nem quebra", !delCat?.error);
 
+/* ------------- modelo criado do zero para a vitrine (fora do limite) ------------- */
+
+const active = async () => (await admin("select count(*)::int n from public.orders where shop_id = $1 and status in ('pending','changes_requested') and not showcase", [shopA.id]))[0].n;
+await admin("update public.shops set max_active_orders = $2 where id = $1", [shopA.id, await active()]);
+const blocked = await uuid();
+check("limite do plano cheio: projeto de cliente é recusado",
+  (await rpc(U.a, "public.create_order($1, 'Novo cliente', 'Time', '', '', $2, $3, '{}'::jsonb, null)", [blocked, folder(), DESIGN])).error?.includes("order_limit"));
+const vid = await uuid();
+const vdir = folder();
+await as(U.a, "insert into storage.objects (bucket_id, name) values ('pedidos', $1)", [`${shopA.id}/${vid}/${vdir}/mockup.webp`]);
+const made = await rpc(U.a, "public.showcase_create_project($1, $2, $3, $4, $5, $6, $7)", [vid, "Modelo Vitrine Zero", "", vdir, DESIGN, {}, "mockup.webp"]);
+check("modelo da vitrine é criado mesmo com o limite cheio", made?.id === vid && made?.version === 1, JSON.stringify(made));
+const vrow = (await admin("select showcase, internal_stage, client_name from public.orders where id = $1", [vid]))[0];
+check("modelo da vitrine fica marcado e em rascunho", vrow?.showcase === true && vrow.internal_stage === "draft" && vrow.client_name === "Vitrine", JSON.stringify(vrow));
+check("modelo da vitrine não conta no limite", (await rpc(U.a, "public.billing_status()"))?.active_orders === await active());
+check("modelo da vitrine não abre link de aprovação", (await rpc(null, "public.client_view($1)", [made.token]))?.error === "not_ready");
+check("modelo da vitrine não pode ser liberado ao cliente", (await rpc(U.a, "public.set_internal_stage($1, '', '')", [vid])).error?.includes("showcase_project"));
+check("modelo da vitrine não vai para revisão de envio", (await rpc(U.a, "public.set_internal_stage($1, 'review', '')", [vid])).error?.includes("showcase_project"));
+check("limite cheio continua barrando projeto de cliente depois",
+  (await rpc(U.a, "public.create_order($1, 'Outro cliente', 'Time', '', '', $2, $3, '{}'::jsonb, null)", [await uuid(), folder(), DESIGN])).error?.includes("order_limit"));
+const vitem = await rpc(U.a, "public.showcase_save_item(null, $1, 1, 'Modelo Vitrine Zero', '', null, null, true)", [vid]);
+check("modelo sem aprovação entra na vitrine", vitem?.code && (await rpc(null, "public.showcase_page('grafica-arena')")).items.some((i) => i.code === vitem.code), JSON.stringify(vitem));
+check("visitante não cria modelo da vitrine", (await rpc(null, "public.showcase_create_project($1, 'x', '', 'abc', '{}'::jsonb, '{}'::jsonb, null)", [await uuid()])).error?.includes("permission denied"));
+check("lista de pedidos marca o modelo da vitrine", (await rpc(U.a, "public.list_orders()")).find((o) => o.id === vid)?.showcase === true);
+await admin("update public.shops set max_active_orders = null where id = $1", [shopA.id]);
+
+/* ------------------------- site e posição da capa ------------------------- */
+
+const siteOk = await rpc(U.a, "public.showcase_save($1)", [{ site: "www.htmluck.com" }]);
+check("site sem https é completado", siteOk?.site === "https://www.htmluck.com", JSON.stringify(siteOk?.site));
+check("site com Https maiúsculo é aceito", (await rpc(U.a, "public.showcase_save($1)", [{ site: "Https://www.htmluck.com/loja" }]))?.site === "https://www.htmluck.com/loja");
+check("site com http vira https", (await rpc(U.a, "public.showcase_save($1)", [{ site: "http://loja.com.br" }]))?.site === "https://loja.com.br");
+check("site sem domínio é recusado", (await rpc(U.a, "public.showcase_save($1)", [{ site: "minha loja" }])).error?.includes("invalid_input"));
+check("Instagram com @ fica só o usuário", (await rpc(U.a, "public.showcase_save($1)", [{ instagram: "@arena.uniformes" }]))?.instagram === "arena.uniformes");
+check("Instagram sem @ é aceito", (await rpc(U.a, "public.showcase_save($1)", [{ instagram: "arena_uniformes" }]))?.instagram === "arena_uniformes");
+check("Instagram com @@ e espaço é aceito", (await rpc(U.a, "public.showcase_save($1)", [{ instagram: " @@arena " }]))?.instagram === "arena");
+check("link do perfil do Instagram vira o usuário", (await rpc(U.a, "public.showcase_save($1)", [{ instagram: "https://www.instagram.com/arena.uniformes/?hl=pt" }]))?.instagram === "arena.uniformes");
+check("link do Facebook vira o usuário", (await rpc(U.a, "public.showcase_save($1)", [{ facebook: "https://m.facebook.com/arena.uniformes" }]))?.facebook === "arena.uniformes");
+check("posição da capa é guardada", (await rpc(U.a, "public.showcase_save($1)", [{ cover_y: 20 }]))?.cover_y === 20);
+check("posição da capa fica entre 0 e 100", (await rpc(U.a, "public.showcase_save($1)", [{ cover_y: 180 }]))?.cover_y === 100);
+check("vitrine pública recebe a posição da capa", (await rpc(null, "public.showcase_page('grafica-arena')"))?.shop?.cover_y === 100);
+
 /* ------------------- acesso bloqueado (assinatura vencida) ------------------- */
 
 await admin("update public.shops set status = 'suspended' where id = $1", [shopB.id]);
