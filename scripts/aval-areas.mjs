@@ -260,6 +260,24 @@ try {
   ok("desfazer volta o giro", (await page.locator(".art-adjust label", { hasText: "Girar" }).innerText()).includes("(0°)"));
   await page.locator(".history-btns button").nth(1).click();
   await wait(page, 600);
+  // Camadas: travar a arte bloqueia ajustes e troca; duplicar leva a arte (com o giro) para outra parte
+  await page.locator("button[aria-label='Travar arte de Frente']").click();
+  await wait(page, 300);
+  ok("travar bloqueia tamanho, giro e remoção",
+    (await page.locator(".art-adjust input[type=range]").first().isDisabled())
+    && (await page.locator("button[aria-label='Remover arte de Frente']").isDisabled())
+    && (await page.locator(".art-card.is-selected .art-lock-badge").count()) === 1);
+  await page.locator("button[aria-label='Duplicar arte de Frente em Costas']").click();
+  await wait(page, 500);
+  ok("duplicar põe a arte nas costas", (await page.locator(".art-card", { has: page.locator(".art-text strong", { hasText: /^Costas/ }) }).locator(".art-status").innerText()).includes("Texto - TIME AZUL"));
+  await snap(page, "computador-editor-camadas");
+  await page.locator(".history-btns button").first().click();
+  await wait(page, 400);
+  ok("desfazer tira a cópia", (await page.locator(".art-card", { has: page.locator(".art-text strong", { hasText: /^Costas/ }) }).locator(".art-status").innerText()).includes("Sem arte"));
+  await page.locator("button[aria-label='Destravar arte de Frente']").click();
+  await wait(page, 300);
+  ok("destravar libera os ajustes", !(await page.locator(".art-adjust input[type=range]").first().isDisabled()));
+  await wait(page, 2000);
   await snap(page, "computador-editor-texto-girado");
   await page.locator(".app-editor .tab", { hasText: "Produção" }).first().click();
   await wait(page, 2500);
@@ -340,6 +358,16 @@ try {
   await wait(page, 1200);
   ok("pesquisa leva às configurações", page.url().endsWith("#/configuracoes/medidas"));
 
+  // Convite já com o papel
+  await page.goto(`${SITE}/#/configuracoes/equipe`);
+  await page.waitForSelector(".invite-row", { timeout: 15000 });
+  await page.fill(".invite-row input[type=email]", "revisora@exemplo.com");
+  await page.selectOption(".invite-row select", "reviewer");
+  await page.locator(".invite-row button[type=submit]").click();
+  await page.waitForSelector(".team-list li.is-invite", { timeout: 15000 });
+  ok("convite já sai com o papel de Revisor", (await page.locator(".team-list li.is-invite", { hasText: "revisora@exemplo.com" }).innerText()).includes("entra como Revisor"));
+  await snap(page, "computador-convite-papel");
+
   // Biblioteca: envia logo e fonte, filtra, pesquisa, usa a imagem no editor e a fonte no texto
   await page.locator(".rail-item", { hasText: "Biblioteca" }).click();
   await page.waitForSelector(".lib-drop", { timeout: 15000 });
@@ -372,7 +400,7 @@ try {
   await wait(page, 1500);
   await page.locator(".tab", { hasText: "Artes" }).first().click();
   await wait(page, 600);
-  ok("imagem da biblioteca entra na parte escolhida do editor", (await page.locator(".art-card", { hasText: "Costas" }).locator(".art-status").innerText()).includes("Escudo Aval"));
+  ok("imagem da biblioteca entra na parte escolhida do editor", (await page.locator(".art-card", { has: page.locator(".art-text strong", { hasText: /^Costas/ }) }).locator(".art-status").innerText()).includes("Escudo Aval"));
   await page.locator("button[aria-label='Escrever texto em Costas']").click();
   await wait(page, 1500);
   ok("fonte da biblioteca aparece na ferramenta de texto", (await page.locator(".text-art select option", { hasText: "Montserrat do time" }).count()) === 1);

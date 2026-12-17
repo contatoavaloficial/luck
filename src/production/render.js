@@ -13,7 +13,7 @@ const INK = "#10131b";
 const GREY = "#5b6677";
 const LINE = "#c9d1dc";
 const BLUE = "#2878f0";
-const BRAND_GREEN = "#028d3e";
+const BRAND_GREEN = "#08a957"; // verde da paleta que lê bem no papel branco (o #00d879 some na impressão)
 const BRAND_FONT = '"Montserrat Variable", Montserrat, ' + FONT;
 
 export const cmToPx = (cm, dpi) => Math.max(1, Math.round((cm / INCH_CM) * dpi));

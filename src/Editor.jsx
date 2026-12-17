@@ -363,7 +363,7 @@ function LibraryPicker({ label, onPick, onClose }) {
   );
 }
 
-function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
+function ArtCard({ part, art, aspect, selected, onSelect, actions, otherParts = [], arts = {} }) {
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const shopId = useShop()?.shop?.id;
@@ -375,6 +375,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
   const [flash, setFlash] = useState(false);
   const inputId = `art-${part.replace(/\W+/g, "-")}`;
   const label = PART_LABELS[part] || part;
+  const locked = Boolean(art?.locked);
 
   useEffect(() => {
     if (!flash) return undefined;
@@ -384,6 +385,10 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
 
   async function handleFile(file) {
     if (!file) return;
+    if (locked) {
+      setError(`A arte de ${label} está travada. Destrave para trocar.`);
+      return;
+    }
     setError("");
     setPending(null);
     setBusy(true);
@@ -411,10 +416,14 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
   else if (pending) [status, statusClass] = ["Prévia — confirme para aplicar", "is-pending"];
   else if (flash) [status, statusClass] = ["Arte aplicada", "is-success"];
   else if (art) [status, statusClass] = [art.fileName || "Arte aplicada", "is-ok"];
+  const toggleLock = () => {
+    actions.adjustArt(part, { locked: !locked });
+    actions.notify?.(locked ? `Arte de ${label} destravada.` : `Arte de ${label} travada: tamanho, posição e troca ficam bloqueados.`);
+  };
 
   return (
     <article
-      className={`art-card${selected ? " is-selected" : ""}${dragging ? " is-dragging" : ""}${
+      className={`art-card${selected ? " is-selected" : ""}${locked ? " is-locked" : ""}${dragging ? " is-dragging" : ""}${
         flash ? " is-flash" : ""
       }`}
       onDragOver={(event) => {
@@ -446,7 +455,10 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
             )}
           </span>
           <span className="art-text">
-            <strong>{label}</strong>
+            <strong>
+              {label}
+              {locked && <i className="fa-solid fa-lock art-lock-badge" title="Arte travada" aria-label="(travada)" />}
+            </strong>
             <span className={`art-status ${statusClass}`}>{status}</span>
           </span>
         </button>
@@ -461,17 +473,24 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
               event.target.value = "";
             }}
           />
-          <label
-            className="icon-btn"
-            htmlFor={inputId}
-            title={art ? `Substituir arte de ${label}` : `Enviar arte para ${label}`}
-            aria-label={art ? `Substituir arte de ${label}` : `Enviar arte para ${label}`}
-          >
-            <i className={`fa-solid ${art ? "fa-arrows-rotate" : "fa-upload"}`} aria-hidden="true" />
-          </label>
+          {locked ? (
+            <button type="button" className="icon-btn" disabled title={`Substituir arte de ${label}`} aria-label={`Substituir arte de ${label}`}>
+              <i className="fa-solid fa-arrows-rotate" aria-hidden="true" />
+            </button>
+          ) : (
+            <label
+              className="icon-btn"
+              htmlFor={inputId}
+              title={art ? `Substituir arte de ${label}` : `Enviar arte para ${label}`}
+              aria-label={art ? `Substituir arte de ${label}` : `Enviar arte para ${label}`}
+            >
+              <i className={`fa-solid ${art ? "fa-arrows-rotate" : "fa-upload"}`} aria-hidden="true" />
+            </label>
+          )}
           <button
             type="button"
             className={`icon-btn${writing ? " is-active" : ""}`}
+            disabled={locked}
             title={`Escrever texto em ${label}`}
             aria-label={`Escrever texto em ${label}`}
             aria-expanded={writing}
@@ -485,6 +504,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           <button
             type="button"
             className="icon-btn"
+            disabled={locked}
             title={`Escolher da biblioteca para ${label}`}
             aria-label={`Escolher da biblioteca para ${label}`}
             onClick={() => {
@@ -496,8 +516,19 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           </button>
           <button
             type="button"
-            className="icon-btn icon-btn-danger"
+            className={`icon-btn${locked ? " is-active" : ""}`}
             disabled={!art}
+            aria-pressed={locked}
+            title={locked ? `Destravar arte de ${label}` : `Travar arte de ${label}`}
+            aria-label={locked ? `Destravar arte de ${label}` : `Travar arte de ${label}`}
+            onClick={toggleLock}
+          >
+            <i className={`fa-solid ${locked ? "fa-lock" : "fa-lock-open"}`} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-danger"
+            disabled={!art || locked}
             title={`Remover arte de ${label}`}
             aria-label={`Remover arte de ${label}`}
             onClick={() => actions.setArt(part, null)}
@@ -564,6 +595,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           )}
           <Slider
             id={`${inputId}-zoom`}
+            disabled={locked}
             label="Tamanho"
             min={0.5}
             max={3}
@@ -572,6 +604,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           />
           <Slider
             id={`${inputId}-ox`}
+            disabled={locked}
             label="Horizontal"
             min={-0.5}
             max={0.5}
@@ -580,6 +613,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           />
           <Slider
             id={`${inputId}-oy`}
+            disabled={locked}
             label="Vertical"
             min={-0.5}
             max={0.5}
@@ -588,6 +622,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
           />
           <Slider
             id={`${inputId}-rot`}
+            disabled={locked}
             label={`Girar (${Math.round(art.rot || 0)}°)`}
             min={-180}
             max={180}
@@ -595,10 +630,17 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
             value={art.rot || 0}
             onChange={(rot) => actions.adjustArt(part, { rot })}
           />
+          {locked && (
+            <p className="notice art-locked-note">
+              <i className="fa-solid fa-lock" aria-hidden="true" />
+              Arte travada. Use o cadeado acima para mexer de novo.
+            </p>
+          )}
           <div className="btn-row">
             <button
               type="button"
               className="btn btn-small"
+              disabled={locked}
               title="Girar 90° para a esquerda"
               onClick={() => actions.adjustArt(part, { rot: turn(art.rot, -90) })}
             >
@@ -607,6 +649,7 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
             <button
               type="button"
               className="btn btn-small"
+              disabled={locked}
               title="Girar 90° para a direita"
               onClick={() => actions.adjustArt(part, { rot: turn(art.rot, 90) })}
             >
@@ -615,11 +658,42 @@ function ArtCard({ part, art, aspect, selected, onSelect, actions }) {
             <button
               type="button"
               className="btn btn-small"
+              disabled={locked}
               onClick={() => actions.adjustArt(part, { zoom: 1, ox: 0, oy: 0, rot: 0 })}
             >
               Restaurar posição
             </button>
           </div>
+          {otherParts.length > 0 && (
+            <div className="art-copy" role="group" aria-label={`Duplicar arte de ${label}`}>
+              <span className="art-copy-label">
+                <i className="fa-regular fa-clone" aria-hidden="true" /> Duplicar em
+              </span>
+              {otherParts.map((other) => {
+                const otherLabel = PART_LABELS[other] || other;
+                const blocked = Boolean(arts[other]?.locked);
+                return (
+                  <button
+                    key={other}
+                    type="button"
+                    className="btn btn-small"
+                    disabled={blocked}
+                    title={
+                      blocked
+                        ? `${otherLabel} está travada`
+                        : arts[other]
+                          ? `Copiar para ${otherLabel} (substitui a arte de lá; Ctrl+Z desfaz)`
+                          : `Copiar para ${otherLabel} com o mesmo tamanho e posição`
+                    }
+                    aria-label={`Duplicar arte de ${label} em ${otherLabel}`}
+                    onClick={() => actions.copyArt(part, other)}
+                  >
+                    {otherLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {shopId && (
             <button
               type="button"
@@ -673,6 +747,8 @@ function ArtsSection({ arts, partsInfo, controls, actions }) {
               selected={selected === part}
               onSelect={() => select(part)}
               actions={actions}
+              arts={arts}
+              otherParts={parts.filter((other) => other !== part)}
             />
           ))}
         </div>

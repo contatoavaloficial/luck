@@ -41,6 +41,7 @@ async function rpc(name, args) {
 }
 
 export const setMemberRole = (user, role) => rpc("set_member_role", { p_user: user, p_role: role });
+export const setInviteRole = (email, role) => rpc("set_invite_role", { p_email: email, p_role: role });
 export const setInternalStage = (order, stage, note = "") =>
   rpc("set_internal_stage", { p_order: order, p_stage: stage || "", p_note: note });
 export const addOrderComment = (order, text) => rpc("add_order_comment", { p_order: order, p_text: text });

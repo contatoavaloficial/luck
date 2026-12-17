@@ -497,6 +497,10 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
   useEffect(() => {
     const onStudioArt = async (event) => {
       const { file, part, source = "do Studio" } = event.detail || {};
+      if (live.current.arts[part]?.locked) {
+        showToast(`A arte de ${PART_LABELS[part] || part} está travada. Destrave no editor para trocar.`, "error");
+        return;
+      }
       try {
         const art = await loadArtFile(file);
         markStep("arte");
@@ -556,6 +560,24 @@ function EditorApp({ shop, hidden = false, go, onLogout, loadRequest, onDirtyCha
         current[part] ? { ...current, [part]: { ...current[part], ...patch } } : current,
       );
       touch();
+    },
+    /** Duplica a arte (com tamanho, posição e giro) em outra parte. Destino travado não muda. */
+    copyArt(from, to) {
+      const current = live.current.arts;
+      if (!current[from]) return;
+      if (current[to]?.locked) {
+        showToast(`A arte de ${PART_LABELS[to] || to} está travada.`, "error");
+        return;
+      }
+      const replaced = Boolean(current[to]);
+      record("");
+      setArts((state) => (state[from] ? { ...state, [to]: { ...state[from], locked: false } } : state));
+      touch();
+      track("editor.copy_art");
+      showToast(
+        `Arte copiada para ${PART_LABELS[to] || to}${replaced ? " (substituiu a anterior; Ctrl+Z desfaz)" : ""}.`,
+        "success",
+      );
     },
     setOpenSpinning(value) {
       record("");

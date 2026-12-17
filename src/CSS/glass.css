@@ -1059,3 +1059,10 @@ kbd {
   list-style: none;
   font-size: 13px;
 }
+
+/* Camadas do editor: travar e duplicar artes */
+.art-lock-badge { margin-left: 6px; font-size: 0.75em; color: var(--blue); }
+.art-card.is-locked .art-thumb { box-shadow: inset 0 0 0 1px var(--state-selected, rgba(0, 216, 121, 0.45)); }
+.art-locked-note { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); margin: 0; }
+.art-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.art-copy-label { font-size: 0.8rem; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; margin-right: 2px; }

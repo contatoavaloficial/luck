@@ -488,7 +488,9 @@ begin
       v_shop := v_invite.shop_id;
       -- convite de dona: gráfica criada pelo pagamento da assinatura (seção 9)
       insert into public.shop_members (user_id, shop_id, role)
-      values (v_uid, v_shop, case when v_invite.role = 'owner' then 'owner' else 'staff' end);
+      -- papel escolhido no convite (seção 16); sem escolha, Designer
+      values (v_uid, v_shop, case when v_invite.role = 'owner' then 'owner'
+                                  else coalesce(v_invite.team_role, 'staff') end);
       -- teste grátis: os dias contam a partir da primeira entrada da dona (seção 9)
       if v_invite.role = 'owner' then
         update public.shops set current_period_end = now() + make_interval(days => trial_days)
@@ -2716,8 +2718,8 @@ begin
     into v_team
     from public.shop_members m left join auth.users u on u.id = m.user_id
     where m.shop_id = v_shop;
-    select coalesce(jsonb_agg(jsonb_build_object('email', i.email, 'at', i.created_at)
-      order by i.created_at), '[]'::jsonb)
+    select coalesce(jsonb_agg(jsonb_build_object('email', i.email, 'at', i.created_at,
+      'role', coalesce(i.team_role, 'staff')) order by i.created_at), '[]'::jsonb)
     into v_invites
     from public.shop_invites i
     where i.shop_id = v_shop and i.used_at is null;
@@ -5304,6 +5306,17 @@ alter table public.shop_members drop constraint if exists shop_members_role_chec
 alter table public.shop_members add constraint shop_members_role_check
   check (role in ('owner', 'staff', 'reviewer', 'production'));
 
+-- Convite já com o papel: vale quando a pessoa entra (join_shop). Vazio = Designer.
+alter table public.shop_invites add column if not exists team_role text;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'shop_invites_team_role_check') then
+    alter table public.shop_invites add constraint shop_invites_team_role_check
+      check (team_role is null or team_role in ('staff', 'reviewer', 'production'));
+  end if;
+end
+$$;
+
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'orders_internal_stage_check') then
@@ -5380,6 +5393,30 @@ begin
   end if;
   update public.shop_members set role = p_role
   where user_id = p_user and shop_id = v_shop and role <> 'owner';
+  if not found then
+    raise exception 'not_found';
+  end if;
+end
+$$;
+
+-- A dona escolhe o papel de um convite ainda não usado (a pessoa entra já com ele).
+create or replace function public.set_invite_role(p_email text, p_role text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_shop uuid := public._require_shop();
+begin
+  if public.my_role() <> 'owner' then
+    raise exception 'forbidden';
+  end if;
+  if p_role is null or p_role not in ('staff', 'reviewer', 'production') then
+    raise exception 'invalid_role';
+  end if;
+  update public.shop_invites set team_role = p_role
+  where email = lower(btrim(coalesce(p_email, ''))) and shop_id = v_shop and used_at is null and role = 'staff';
   if not found then
     raise exception 'not_found';
   end if;
@@ -5474,6 +5511,7 @@ $$;
 grant execute on function
   public.my_permissions(),
   public.set_member_role(uuid, text),
+  public.set_invite_role(text, text),
   public.set_internal_stage(uuid, text, text),
   public.add_order_comment(uuid, text)
   to authenticated;

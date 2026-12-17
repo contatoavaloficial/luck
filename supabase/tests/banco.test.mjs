@@ -413,7 +413,16 @@ check("limpeza concluída sai da fila", !(await rpc(U.luck, "public.pending_clea
   check("pessoa removida perde o acesso na hora", (await rpc(U.equipe, "public.list_orders()")).error?.includes("no_shop")
     && (await as(U.equipe, "select * from public.orders")).length === 0 && (await rpc(U.equipe, "public.join_shop()")) === null);
   await rpc(U.luck, "public.invite_member('equipe@exemplo.com')");
-  check("pessoa removida pode ser convidada de novo", (await rpc(U.equipe, "public.join_shop()"))?.id === luck.id);
+  // convite já com o papel (seção 16)
+  check("convite: outra gráfica não muda o papel do convite do LUCK", (await rpc(U.outra, "public.set_invite_role('equipe@exemplo.com', 'reviewer')")).error?.includes("not_found"));
+  check("convite: papel inválido", (await rpc(U.luck, "public.set_invite_role('equipe@exemplo.com', 'owner')")).error?.includes("invalid_role"));
+  check("convite: dona escolhe o papel", !(await rpc(U.luck, "public.set_invite_role('Equipe@Exemplo.com', 'reviewer')"))?.error
+    && (await rpc(U.luck, "public.shop_settings()")).invites.find((i) => i.email === "equipe@exemplo.com")?.role === "reviewer");
+  const rejoined = await rpc(U.equipe, "public.join_shop()");
+  check("pessoa removida pode ser convidada de novo", rejoined?.id === luck.id);
+  check("convite: entra já com o papel escolhido", rejoined?.role === "reviewer", JSON.stringify(rejoined));
+  check("convite: papel de convite usado não muda mais", (await rpc(U.luck, "public.set_invite_role('equipe@exemplo.com', 'production')")).error?.includes("not_found"));
+  await rpc(U.luck, "public.set_member_role($1, 'staff')", [U.equipe]);
 
   // página do cliente mostra o logo da gráfica
   const fresh2 = (await admin("select token from public.orders where shop_id = $1 and token_revoked_at is null and status <> 'cancelled' limit 1", [luck.id]))[0]?.token;

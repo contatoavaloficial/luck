@@ -21,7 +21,7 @@ import TShirtModel from "../TShirtModel.jsx";
 export const INTRO_LENGTH = 7;
 const QUICK_LENGTH = 1.4; // reentrada: só acende a luz
 const FOV = 30;
-const GREEN = "#028d3e";
+const GREEN = "#00d879";
 const UP = new THREE.Vector3(0, 1, 0);
 
 const clamp01 = (value) => Math.min(1, Math.max(0, value));

@@ -6,7 +6,7 @@ import Modal from "./Modal.jsx";
 import { useToast } from "./hooks.js";
 import { COMPANY, GENDERS, STYLES } from "./config.js";
 import { formatDate } from "./orders.js";
-import { ROLES, roleLabel, setMemberRole, usePermissions } from "./roles.js";
+import { ROLES, roleLabel, setInviteRole, setMemberRole, usePermissions } from "./roles.js";
 import { MeasureStatus } from "./production/Production.jsx";
 import { MAIN_PIECES, MODEL_KEYS, SIZES } from "./production/measurements.js";
 import {
@@ -195,6 +195,7 @@ function ShopSection({ shop, owner, updateShop, showToast }) {
 
 function TeamSection({ shop, owner, updateShop, showToast }) {
   const [email, setEmail] = useState("");
+  const [inviteRole, setInviteRoleChoice] = useState("staff");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [changing, setChanging] = useState("");
@@ -221,13 +222,36 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
     setBusy(true);
     try {
       await inviteMember(value);
+      let roleNote = "";
+      if (permissions.installed && inviteRole !== "staff") {
+        try {
+          await setInviteRole(value, inviteRole);
+          roleNote = ` como ${roleLabel(inviteRole)}`;
+        } catch {
+          roleNote = ` como ${roleLabel("staff")} (não deu para gravar o papel; troque na lista)`;
+        }
+      }
       setEmail("");
+      setInviteRoleChoice("staff");
       await refresh();
-      showToast(`Convite liberado para ${value}. A pessoa cria a conta com este e-mail e já entra na gráfica.`, "success");
+      showToast(`Convite liberado para ${value}${roleNote}. A pessoa cria a conta com este e-mail e já entra na gráfica.`, "success");
     } catch (error) {
       showToast(error.message, "error");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function changeInviteRole(item, role) {
+    setChanging(item.email);
+    try {
+      await setInviteRole(item.email, role);
+      await refresh();
+      showToast(`${item.email} vai entrar como ${roleLabel(role)}.`, "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setChanging("");
     }
   }
 
@@ -349,8 +373,27 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
               </span>
               <span className="team-info">
                 <strong>{item.email}</strong>
-                <span>Convite pendente{item.at ? ` · enviado em ${formatDate(item.at)}` : ""}</span>
+                <span>
+                  Convite pendente{permissions.installed ? ` · entra como ${roleLabel(item.role || "staff")}` : ""}
+                  {item.at ? ` · enviado em ${formatDate(item.at)}` : ""}
+                </span>
               </span>
+              {permissions.installed && (
+                <label className="team-role">
+                  <span className="visually-hidden">Papel do convite de {item.email}</span>
+                  <select
+                    value={item.role || "staff"}
+                    disabled={changing === item.email}
+                    onChange={(event) => changeInviteRole(item, event.target.value)}
+                  >
+                    {["staff", "reviewer", "production"].map((role) => (
+                      <option key={role} value={role}>
+                        {ROLES[role].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 className="icon-btn icon-btn-danger"
@@ -388,6 +431,18 @@ function TeamSection({ shop, owner, updateShop, showToast }) {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
+            {permissions.installed && (
+              <label className="team-role">
+                <span className="visually-hidden">Papel da pessoa convidada</span>
+                <select value={inviteRole} onChange={(event) => setInviteRoleChoice(event.target.value)}>
+                  {["staff", "reviewer", "production"].map((role) => (
+                    <option key={role} value={role}>
+                      {ROLES[role].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>
               {busy ? "Liberando…" : "Convidar"}
             </button>
