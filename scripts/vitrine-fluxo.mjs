@@ -143,6 +143,14 @@ try {
   await page.locator(".modal button[type=submit]").click();
   await page.waitForSelector(".order-box", { timeout: 60000 });
 
+  // Início: primeiros passos da vitrine (já tem 1 projeto; falta o resto)
+  await page.goto(`${SITE}/#/inicio`);
+  await page.waitForSelector(".vt-onboarding", { timeout: 20000 });
+  ok("Início mostra os primeiros passos da vitrine (1 de 6)", (await page.locator(".vt-onb-count").innerText()) === "1/6");
+  ok("passo seguinte com botão de ação", (await page.locator(".vt-onb-steps .is-next button").innerText()).length > 0);
+  await page.locator("button", { hasText: "Esconder por enquanto" }).click();
+  ok("primeiros passos podem ser escondidos", (await page.locator(".vt-onboarding").count()) === 0);
+
   // Minha vitrine vazia: criar
   await page.locator(".rail-item[title='Minha vitrine'], .rail-item:has-text('Minha vitrine')").first().click();
   await page.waitForSelector(".vt-setup", { timeout: 20000 });
@@ -213,6 +221,13 @@ try {
   ok("QR Code gerado", (await page.locator(".vt-qr img").getAttribute("src")).startsWith("data:image/png"));
   await snap(page, "04-computador-qrcode");
   await page.keyboard.press("Escape");
+  ok("link compartilhado conta como passo feito", (await page.locator(".vt-checklist li.is-done").count()) === 5);
+  await page.locator("button", { hasText: "Mostrar os primeiros passos no Início de novo" }).click();
+  await page.goto(`${SITE}/#/inicio`);
+  await page.waitForSelector(".vt-onboarding", { timeout: 20000 });
+  ok("primeiros passos voltam no Início e contam o progresso real (5 de 6, falta a logo)", (await page.locator(".vt-onb-count").innerText()) === "5/6");
+  await page.goto(`${SITE}/#/vitrine/geral`);
+  await page.waitForSelector(".vt-stats");
   ok("estatísticas vazias explicam que aparecem depois das visitas", (await page.locator(".vt-stats").innerText()).includes("aparecem depois das primeiras visitas"));
   await snap(page, "05-computador-visao-geral");
 

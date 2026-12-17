@@ -1588,3 +1588,11 @@ button.kpi:hover {
 .text-art-check { display: inline-flex; align-items: center; gap: 4px; color: var(--text, #fff) !important; }
 .icon-btn.is-active { color: var(--blue); border-color: var(--accent-line); }
 .art-adjust .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Botão "Showcase" na barra do editor: só onde sobra espaço. Em telas menores, o mesmo
+   botão fica no painel (seção "Vitrine (Showcase)"), sem espremer o nome do mockup. */
+@media (max-width: 1180px) {
+  .topbar-showcase {
+    display: none !important;
+  }
+}

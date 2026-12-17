@@ -1,0 +1,87 @@
+/* Primeiros passos da vitrine no Início (ShowcaseOnboarding.jsx). */
+.vt-onboarding {
+  margin-bottom: 18px;
+  border: 1px solid rgba(0, 216, 121, 0.35);
+}
+
+.vt-onb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.vt-onb-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.vt-onb-count {
+  flex: none;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--blue, #00d879);
+}
+
+.vt-onb-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(232, 238, 235, 0.1);
+  overflow: hidden;
+}
+
+.vt-onb-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue, #00d879);
+  transition: width 0.4s ease;
+}
+
+.vt-onb-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vt-onb-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.vt-onb-steps li > span {
+  flex: 1;
+}
+
+.vt-onb-steps .fa-circle {
+  color: rgba(232, 238, 235, 0.25);
+}
+
+.vt-onb-steps .is-done {
+  color: var(--muted, #a3b0aa);
+  text-decoration: line-through;
+}
+
+.vt-onb-steps .is-done .fa-circle-check {
+  color: var(--blue, #00d879);
+}
+
+.vt-onb-steps .is-next {
+  font-weight: 700;
+}
+
+.vt-onb-hide {
+  justify-self: start;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-onb-bar span {
+    transition: none;
+  }
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ShowcaseOnboarding from "./vitrine/ShowcaseOnboarding.jsx";
 import PageTopbar from "./PageTopbar.jsx";
 import StatusBadge from "./StatusBadge.jsx";
 import { PRODUCTION_STAGES, STATUS, fileUrl, hasProduction, listOrders, modelLabel, stageOf, versionLabel } from "./orders.js";
@@ -155,6 +156,10 @@ export default function Dashboard({ shop, go, onLogout }) {
               </button>
             </div>
           </section>
+
+          {state.status !== "loading" && state.status !== "error" && (
+            <ShowcaseOnboarding shop={shop} hasProjects={orders.length > 0} go={go} />
+          )}
 
           <div className="home-filters" role="group" aria-label="Filtros do resumo">
             <div className="segmented home-period" role="tablist" aria-label="Período">

@@ -5,6 +5,7 @@ import Toast from "../Toast.jsx";
 import { useToast } from "../hooks.js";
 import { logoUrl } from "../shop.js";
 import PublishDialog from "./PublishDialog.jsx";
+import { linkShared, markLinkShared, onboardingHidden, showOnboardingAgain } from "./ShowcaseOnboarding.jsx";
 import {
   cardImage,
   contrast,
@@ -172,7 +173,7 @@ export default function ShowcaseAdmin({ shop, sub, go, onLogout, canEdit = true 
               </div>
 
               {tab === "geral" && (
-                <Overview settings={settings} items={items} url={url} canEdit={canEdit} go={go} showToast={showToast} refresh={refresh} onAdd={() => setPublishing({})} />
+                <Overview shop={shop} settings={settings} items={items} url={url} canEdit={canEdit} go={go} showToast={showToast} refresh={refresh} onAdd={() => setPublishing({})} />
               )}
 
               {tab === "modelos" && (
@@ -307,7 +308,14 @@ function SetupCard({ shop, data, canEdit, onDone }) {
 
 /* ------------------------------ visão geral ------------------------------ */
 
-function Overview({ settings, items, url, canEdit, go, showToast, refresh, onAdd }) {
+function Overview({ shop, settings, items, url, canEdit, go, showToast, refresh, onAdd }) {
+  // Passos guardados neste navegador (link compartilhado, card do Início escondido): redesenha quando mudam.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const onChange = () => setTick((value) => value + 1);
+    window.addEventListener("aval:vitrine-passos", onChange);
+    return () => window.removeEventListener("aval:vitrine-passos", onChange);
+  }, []);
   const [qr, setQr] = useState("");
   const [busy, setBusy] = useState(false);
   const [stats, setStats] = useState({ status: "loading" });
@@ -328,6 +336,7 @@ function Overview({ settings, items, url, canEdit, go, showToast, refresh, onAdd
     { done: items.length > 0, label: "Primeiro modelo adicionado", action: onAdd, cta: "Adicionar" },
     { done: Boolean(settings.whatsapp), label: "WhatsApp comercial configurado", action: () => go("#/vitrine/identidade"), cta: "Configurar" },
     { done: settings.is_published, label: "Vitrine publicada" },
+    { done: linkShared(shop?.id), label: "Link copiado ou compartilhado com os clientes" },
   ];
 
   async function publishToggle() {
@@ -351,6 +360,7 @@ function Overview({ settings, items, url, canEdit, go, showToast, refresh, onAdd
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
+      markLinkShared(shop?.id);
       showToast("Link copiado.", "success");
     } catch {
       showToast("Não foi possível copiar. Selecione o link e copie.", "error");
@@ -360,6 +370,7 @@ function Overview({ settings, items, url, canEdit, go, showToast, refresh, onAdd
   async function showQr() {
     try {
       setQr(await qrDataUrl(url));
+      markLinkShared(shop?.id);
     } catch {
       showToast("Não foi possível gerar o QR Code.", "error");
     }
@@ -392,7 +403,7 @@ function Overview({ settings, items, url, canEdit, go, showToast, refresh, onAdd
           <button type="button" className="btn" onClick={copy}>
             <i className="fa-solid fa-copy" aria-hidden="true" /> Copiar link
           </button>
-          <a className="btn btn-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer">
+          <a className="btn btn-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer" onClick={() => markLinkShared(shop?.id)}>
             <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Compartilhar
           </a>
           <button type="button" className="btn" onClick={showQr}>
@@ -417,6 +428,11 @@ function Overview({ settings, items, url, canEdit, go, showToast, refresh, onAdd
             </li>
           ))}
         </ul>
+        {onboardingHidden(shop?.id) && (
+          <button type="button" className="link-button" onClick={() => showOnboardingAgain(shop?.id)}>
+            Mostrar os primeiros passos no Início de novo
+          </button>
+        )}
       </section>
 
       <section className="card vt-stats">
