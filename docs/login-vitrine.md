@@ -234,3 +234,16 @@ simulação do cliente (marcada como simulação, nada é salvo), seção do Sho
 benefícios, planos lidos de `list_plans` (mensal/anual com equivalente mensal; regras do Fundador
 vêm do banco: `available_until` e `spots_left`) e perguntas frequentes. "Conhecer os planos" rola até
 `#planos` sem mudar o endereço (o `#` é das rotas). Ao rolar para essa parte, a camisa para de girar.
+
+## Página inicial por ferramenta (22/12/2026)
+
+Abaixo da primeira tela, uma seção por ferramenta: resumo, Editor 3D, AI Studio, aprovação, vitrine e
+WhatsApp, pedidos e produção, planos, perguntas e contato (`LandingSections.jsx`). As partes interativas
+ficam em `LandingDemos.jsx` e são só locais: nada é salvo, enviado ou processado por IA.
+
+- **AI Studio aparece como "Em breve"**, porque ainda está fechado para clientes. No lançamento, tire o
+  `SOON_TAG`, o aviso da demonstração e ajuste a pergunta do FAQ.
+- O contato do rodapé é comercial (antes de assinar). O suporte no WhatsApp continua só para assinantes.
+- Imagens em `public/landing/`, com gráfica e artes fictícias. Para refazer depois de mudar o visual:
+  `node scripts/telas-pagina-inicial.mjs /tmp/telas` (cerca de 5 min) e
+  `python3 scripts/telas-pagina-inicial-webp.py /tmp/telas`.

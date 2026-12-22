@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import BrandMark, { BrandTagline } from "../Brand.jsx";
 import { SUPABASE_KEY, SUPABASE_URL } from "../auth.js";
-import { SHOWCASE_MODELS } from "./catalog.js";
+import { COMPANY } from "../config.js";
+import { ApprovalDemo, ScreensTabs, StudioDemo } from "./LandingDemos.jsx";
 import "./landing.css";
 
 /*
  * Parte comercial da página inicial (abaixo da demonstração 3D da primeira tela).
- * Tudo aqui é texto e imagem estática: o 3D continua só na primeira tela.
+ * Uma seção por ferramenta, na ordem do trabalho: criar, preparar a arte (AI Studio), aprovar,
+ * vender (Showcase) e organizar. As telas são do sistema de verdade, com uma gráfica de exemplo
+ * (scripts/telas-pagina-inicial.mjs); o 3D ao vivo continua só na primeira tela.
+ * O AI Studio ainda não está liberado para os clientes: aqui ele aparece como "Em breve".
+ * No lançamento, tire o SOON_TAG e ajuste os textos e a pergunta do FAQ.
  * Planos e preços vêm do banco (list_plans): nada de preço fixo no código além do
  * aviso de carregamento. Nenhum número de cliente, depoimento ou desconto inventado.
  */
@@ -50,32 +55,43 @@ export function scrollToSection(id) {
 
 /** Seções que aparecem no menu do topo e no rodapé: [id, nome]. */
 export const LANDING_LINKS = [
-  ["como-funciona", "Como funciona"],
-  ["showcase", "Showcase"],
+  ["editor-3d", "Editor 3D"],
+  ["ai-studio", "AI Studio"],
+  ["aprovacao", "Aprovação"],
+  ["showcase", "Vitrine"],
   ["planos", "Planos"],
   ["perguntas", "Perguntas"],
 ];
 
-const JOURNEY = [
-  { icon: "fa-shirt", title: "Crie o uniforme", text: "Escolha o modelo, as cores e aplique logos, patrocinadores, nomes e números no editor 3D." },
-  { icon: "fa-display", title: "Apresente ao cliente", text: "Mostre a camisa girando em 3D, de frente, costas e lado, no computador ou no celular." },
-  { icon: "fa-link", title: "Compartilhe para aprovação", text: "Envie um link. O cliente abre no celular, sem conta, e aprova ou pede alteração ali mesmo." },
-  { icon: "fa-clipboard-check", title: "Organize o pedido", text: "Cada resposta fica no projeto, com o histórico de versões, e o pedido segue para a produção." },
+/** Contato comercial, antes de assinar. O suporte pelo WhatsApp continua só para assinantes. */
+const SALES_LINK = `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent("Olá! Quero conhecer a Aval para a minha gráfica.")}`;
+
+const SOON_TAG = <span className="ld-tag">Em breve</span>;
+
+/** Resumo de tudo, logo abaixo da primeira tela. Cada item leva à seção dele. */
+const TOOLS = [
+  { to: "editor-3d", icon: "fa-shirt", title: "Editor 3D", text: "Monte a camisa com cores, logos, nomes e números." },
+  { to: "ai-studio", icon: "fa-wand-magic-sparkles", title: "AI Studio", text: "Transforme uma imagem em arte editável.", soon: true },
+  { to: "aprovacao", icon: "fa-circle-check", title: "Aprovação pelo site", text: "O cliente abre o link e aprova ou pede alteração." },
+  { to: "showcase", icon: "fa-store", title: "Vitrine da gráfica", text: "Seu catálogo em 3D, com link e QR Code." },
+  { to: "showcase", icon: "fa-whatsapp", brand: true, title: "Contato no WhatsApp", text: "O interessado chama direto no seu número." },
+  { to: "organizacao", icon: "fa-table-columns", title: "Pedidos e produção", text: "Da resposta do cliente até a entrega." },
 ];
 
-const BENEFITS = [
-  { icon: "fa-cube", title: "Criação em 3D", text: "Sete modelos reais de camisa, cores livres e artes aplicadas no lugar certo." },
-  { icon: "fa-store", title: "Vitrine digital própria", text: "Um catálogo com o nome, as cores e o WhatsApp da sua gráfica." },
-  { icon: "fa-share-nodes", title: "Compartilhamento por link", text: "Um link para cada projeto e um para a vitrine, com QR Code." },
-  { icon: "fa-mobile-screen", title: "Feito para o celular", text: "Seu cliente gira a camisa com o dedo, sem instalar nada." },
-  { icon: "fa-circle-check", title: "Aprovação registrada", text: "Aprovou ou pediu alteração: fica anotado com data e versão." },
-  { icon: "fa-table-columns", title: "Organização comercial", text: "Pedidos, etapas e equipe no mesmo painel." },
-  { icon: "fa-clock-rotate-left", title: "Histórico de projetos", text: "Cada mudança vira uma versão. Nada se perde entre uma conversa e outra." },
+const EDITOR_POINTS = [
+  ["Sete modelos reais", "Manga curta, polo, manga longa e regata de basquete, no masculino e no feminino."],
+  ["Arte em cada parte", "Frente, costas e mangas, com tamanho, posição e giro. Aceita PNG, JPG, WEBP e SVG."],
+  ["Apresentação pronta", "Cenário e iluminação para mostrar a camisa, com imagem para baixar."],
+  ["Arquivos para produzir", "Medidas da sua gráfica, folha de produção em PDF e as peças para impressão."],
 ];
 
-const SHOWCASE_STEPS = ["Escolha seus modelos", "Publique sua vitrine", "Compartilhe o link", "Receba interessados pelo WhatsApp"];
+const SHOWCASE_STEPS = ["Escolha os modelos que já criou no editor", "Publique e compartilhe o link ou o QR Code", "O cliente vê em 3D e toca em “Quero uma dessa”", "A conversa abre no WhatsApp da sua gráfica"];
 
 const FAQ = [
+  [
+    "O que é o AI Studio e quando chega?",
+    "É a ferramenta que transforma uma imagem em arte editável, com textos, logo e fundo em camadas separadas. Ela está em fase de testes e ainda não faz parte do teste grátis nem dos planos. A data e as condições serão avisadas no lançamento.",
+  ],
   ["Preciso instalar algum programa?", "Não. A Aval funciona no navegador do computador e do celular. Seus clientes também não instalam nada."],
   [
     "Como funciona o teste grátis?",
@@ -113,10 +129,11 @@ const FAQ = [
   ],
 ];
 
-function Section({ id, className = "", title, lead, children }) {
+function Section({ id, className = "", title, lead, tag, children }) {
   return (
     <section id={id} className={`ld-section ${className}`} aria-labelledby={`${id}-title`}>
       <div className="ld-wrap">
+        {tag}
         <h2 id={`${id}-title`} className="ld-title">
           {title}
         </h2>
@@ -124,113 +141,6 @@ function Section({ id, className = "", title, lead, children }) {
         {children}
       </div>
     </section>
-  );
-}
-
-/** "Ver como cliente": simulação do link de aprovação (nada é salvo nem enviado). */
-function ClientSimulation() {
-  const models = SHOWCASE_MODELS.slice(0, 3);
-  const [model, setModel] = useState(models[0]);
-  const [answer, setAnswer] = useState(null);
-  return (
-    <div className="ld-sim">
-      <div className="ld-phone" aria-label="Simulação da tela do cliente">
-        <div className="ld-phone-top">
-          <span>Projeto: Time da Rua 12</span>
-          <span className="ld-tag">Simulação</span>
-        </div>
-        <img src={model.thumb} alt={`Camisa em 3D: ${model.name}`} width="240" height="240" />
-        <div className="ld-phone-models" role="radiogroup" aria-label="Modelo">
-          {models.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={item.id === model.id}
-              className={item.id === model.id ? "is-on" : ""}
-              onClick={() => {
-                setModel(item);
-                setAnswer(null);
-              }}
-            >
-              {item.name.replace("Camiseta ", "").replace("Camisa ", "")}
-            </button>
-          ))}
-        </div>
-        {answer ? (
-          <p className={`ld-answer ${answer}`} role="status">
-            {answer === "ok"
-              ? "Aprovado. Na vida real, a gráfica vê \"Aprovado\" no painel, com a data e a versão."
-              : "Alteração pedida. Na vida real, o pedido do cliente chega no painel da gráfica."}
-            <button type="button" className="ld-link" onClick={() => setAnswer(null)}>
-              Refazer
-            </button>
-          </p>
-        ) : (
-          <div className="ld-phone-actions">
-            <button type="button" className="ld-btn ld-btn-main" onClick={() => setAnswer("ok")}>
-              <i className="fa-solid fa-check" aria-hidden="true" /> Aprovar
-            </button>
-            <button type="button" className="ld-btn" onClick={() => setAnswer("change")}>
-              <i className="fa-solid fa-pen" aria-hidden="true" /> Solicitar alteração
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="ld-sim-text">
-        <h3>Modo cliente</h3>
-        <p>
-          É assim que o seu cliente recebe o projeto: abre o link no celular, gira a camisa em 3D, vê frente e costas e responde
-          com um toque.
-        </p>
-        <p className="ld-note">Exemplo ilustrativo: o projeto e as respostas acima são uma simulação e não são salvos.</p>
-        <h3>Modo criar</h3>
-        <p>
-          A camisa no topo da página é o mesmo 3D do editor. Troque o modelo e a cor e gire à vontade, sem cadastro.
-        </p>
-        <button type="button" className="ld-btn" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-          <i className="fa-solid fa-arrow-up" aria-hidden="true" /> Voltar para a demonstração 3D
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Vitrine ilustrativa: miniaturas reais dos modelos 3D, sem gráfica nem números inventados. */
-function ShowcasePreview() {
-  return (
-    <figure className="ld-vitrine" aria-label="Exemplo ilustrativo de vitrine">
-      <div className="ld-vitrine-head">
-        <span className="ld-vitrine-logo" aria-hidden="true">
-          <i className="fa-solid fa-store" />
-        </span>
-        <span>
-          <strong>Sua gráfica</strong>
-          <small>Uniformes esportivos</small>
-        </span>
-      </div>
-      <div className="ld-vitrine-tabs" aria-hidden="true">
-        <span className="is-on">Todos</span>
-        <span>Futebol</span>
-        <span>Corrida</span>
-        <span>Empresas</span>
-      </div>
-      <ul className="ld-vitrine-grid">
-        {SHOWCASE_MODELS.slice(0, 4).map((model) => (
-          <li key={model.id}>
-            <img src={model.thumb} alt="" loading="lazy" decoding="async" width="240" height="240" />
-            <span>{model.name}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="ld-vitrine-cta" aria-hidden="true">
-        <span>
-          <i className="fa-brands fa-whatsapp" /> Quero uma dessa
-        </span>
-        <span>Fazer uma encomenda</span>
-      </div>
-      <figcaption className="ld-note">Exemplo ilustrativo com os modelos 3D reais da Aval.</figcaption>
-    </figure>
   );
 }
 
@@ -328,41 +238,85 @@ function Plans({ plans }) {
   );
 }
 
+/** Tela real do sistema (gráfica de exemplo). */
+function Screen({ name, alt, phone = false }) {
+  return (
+    <img
+      className={`ld-screen ${phone ? "is-phone" : ""}`}
+      src={`${import.meta.env.BASE_URL || "/"}landing/${name}.webp`}
+      alt={alt}
+      width={phone ? 390 : 1280}
+      height={phone ? 780 : 800}
+      loading="lazy"
+      decoding="async"
+    />
+  );
+}
+
 export default function LandingSections({ plans }) {
   return (
     <div className="ld" id="conheca">
+      <section id="ferramentas" className="ld-section ld-tools-section" aria-labelledby="ferramentas-title">
+        <div className="ld-wrap">
+          <h2 id="ferramentas-title" className="ld-title">
+            Do primeiro desenho até a entrega.
+          </h2>
+          <p className="ld-lead">Feito para malharia, sublimação, serigrafia e quem vende uniforme.</p>
+          <ul className="ld-tools">
+            {TOOLS.map((tool) => (
+              <li key={tool.title}>
+                <button type="button" onClick={() => scrollToSection(tool.to)}>
+                  <i className={`${tool.brand ? "fa-brands" : "fa-solid"} ${tool.icon}`} aria-hidden="true" />
+                  <span>
+                    <strong>
+                      {tool.title} {tool.soon && SOON_TAG}
+                    </strong>
+                    <small>{tool.text}</small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       <Section
-        id="como-funciona"
-        title="Do mockup à aprovação, sem confusão no WhatsApp."
-        lead="A Aval junta a criação em 3D, a apresentação ao cliente e a aprovação no mesmo lugar."
+        id="editor-3d"
+        title="A camisa pronta em 3D, antes de produzir."
+        lead="Escolha o modelo, pinte cada parte e aplique a arte. O que você vê girando na tela é o que o cliente vai receber no link."
       >
-        <ol className="ld-steps">
-          {JOURNEY.map((step, index) => (
-            <li key={step.title}>
-              <span className="ld-step-n" aria-hidden="true">
-                {index + 1}
-              </span>
-              <i className={`fa-solid ${step.icon}`} aria-hidden="true" />
-              <h3>{step.title}</h3>
-              <p>{step.text}</p>
-            </li>
+        <Screen name="editor" alt="Editor 3D da Aval com uma camisa laranja, escudo, nome do time e número" />
+        <dl className="ld-points">
+          {EDITOR_POINTS.map(([title, text]) => (
+            <div key={title}>
+              <dt>{title}</dt>
+              <dd>{text}</dd>
+            </div>
           ))}
-        </ol>
+        </dl>
       </Section>
 
       <Section
-        id="cliente"
-        title="Veja como o seu cliente vai receber."
-        lead="Experimente os dois lados: crie na demonstração 3D lá em cima e responda como cliente aqui."
+        id="ai-studio"
+        tag={SOON_TAG}
+        title="AI Studio: a imagem do cliente vira arte editável."
+        lead="O cliente mandou só um print? A inteligência artificial separa textos, logo e fundo em camadas. Você troca o que precisar e aplica na camisa 3D."
       >
-        <ClientSimulation />
+        <StudioDemo />
+      </Section>
+
+      <Section
+        id="aprovacao"
+        title="O cliente aprova direto no site."
+        lead="Você manda um link. Ele abre no celular, sem instalar nada e sem criar conta, gira a camisa e responde. Experimente:"
+      >
+        <ApprovalDemo />
       </Section>
 
       <Section
         id="showcase"
-        className="ld-showcase"
-        title="Sua gráfica também merece uma vitrine profissional."
-        lead="Transforme seus modelos em um catálogo digital interativo. Compartilhe um link com seus clientes, apresente seus uniformes em 3D e receba pedidos diretamente no WhatsApp da sua empresa."
+        title="Uma vitrine que traz o cliente para o seu WhatsApp."
+        lead="Seus modelos em um catálogo 3D com o nome da sua gráfica. As mensagens vão direto para o seu número, já com o modelo escolhido."
       >
         <div className="ld-showcase-body">
           <ol className="ld-flow">
@@ -375,20 +329,19 @@ export default function LandingSections({ plans }) {
               </li>
             ))}
           </ol>
-          <ShowcasePreview />
+          <div className="ld-phones">
+            <Screen name="vitrine-celular" phone alt="Vitrine de uma gráfica no celular, com três modelos de camisa" />
+            <Screen name="vitrine-modelo-celular" phone alt="Modelo aberto em 3D na vitrine, com os botões Quero uma dessa e Fazer uma encomenda" />
+          </div>
         </div>
       </Section>
 
-      <Section id="beneficios" title="Tudo o que a sua gráfica precisa para mostrar e aprovar.">
-        <ul className="ld-benefits">
-          {BENEFITS.map((item) => (
-            <li key={item.title}>
-              <i className={`fa-solid ${item.icon}`} aria-hidden="true" />
-              <h3>{item.title}</h3>
-              <p>{item.text}</p>
-            </li>
-          ))}
-        </ul>
+      <Section
+        id="organizacao"
+        title="Pedidos, respostas e produção no mesmo painel."
+        lead="Cada resposta do cliente vira um aviso e fica guardada no projeto, com data e versão."
+      >
+        <ScreensTabs />
       </Section>
 
       <Plans plans={plans} />
@@ -418,6 +371,15 @@ export default function LandingSections({ plans }) {
               Já sou cliente: entrar
             </a>
           </div>
+        </div>
+        <div className="ld-contact">
+          <p>Ficou com alguma dúvida antes de começar?</p>
+          <a href={SALES_LINK} target="_blank" rel="noopener noreferrer">
+            <i className="fa-brands fa-whatsapp" aria-hidden="true" /> Falar com a Aval
+          </a>
+          <a href="https://www.instagram.com/aval.group" target="_blank" rel="noopener noreferrer">
+            <i className="fa-brands fa-instagram" aria-hidden="true" /> @aval.group
+          </a>
         </div>
         <footer className="ld-footer">
           <span className="ld-footer-brand">

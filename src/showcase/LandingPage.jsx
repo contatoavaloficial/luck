@@ -515,8 +515,7 @@ export default function LandingPage() {
           <div className="lx-intro-copy">
             <h1 className="lx-headline">Seu cliente aprova a arte no celular. Sem confusão no WhatsApp.</h1>
             <p className="lx-lead">
-              Crie uniformes em 3D, apresente modelos profissionais, compartilhe sua vitrine e organize as aprovações dos seus
-              clientes em um só lugar.
+              Crie o uniforme em 3D, receba a aprovação pelo site, monte sua vitrine e acompanhe a produção em um só lugar.
             </p>
             <Benefits animate={stage === "ready" && !reduced} />
             <div className="lx-cta-row">
@@ -530,8 +529,8 @@ export default function LandingPage() {
             <p className="lx-cta-note">
               Sem cartão.{minPrice ? ` Depois, planos a partir de ${minPrice}/mês no Pix.` : " Depois, pague no Pix."}
             </p>
-            <button type="button" className="lx-more" onClick={() => scrollToSection("como-funciona")}>
-              Veja como funciona <i className="fa-solid fa-arrow-down" aria-hidden="true" />
+            <button type="button" className="lx-more" onClick={() => scrollToSection("ferramentas")}>
+              Veja tudo o que ela faz <i className="fa-solid fa-arrow-down" aria-hidden="true" />
             </button>
           </div>
         </section>

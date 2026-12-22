@@ -143,40 +143,6 @@
   cursor: pointer;
 }
 
-/* ---------- Jornada (4 passos) ---------- */
-
-.ld-steps {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(20px, 3vw, 40px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ld-steps li {
-  position: relative;
-  padding-top: 18px;
-  border-top: 2px solid var(--ld-line);
-}
-
-.ld-steps li:first-child {
-  border-top-color: var(--ld-accent);
-}
-
-.ld-steps .fa-solid {
-  display: block;
-  margin: 14px 0 12px;
-  font-size: 26px;
-  color: var(--ld-accent);
-}
-
-.ld-steps p,
-.ld-benefits p {
-  color: var(--ld-muted);
-  font-size: 15px;
-}
-
 .ld-step-n {
   display: inline-grid;
   place-items: center;
@@ -187,15 +153,6 @@
   color: var(--ld-accent);
   font-size: 14px;
   font-weight: 800;
-}
-
-/* ---------- Simulação do cliente ---------- */
-
-.ld-sim {
-  display: grid;
-  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
-  gap: clamp(28px, 5vw, 72px);
-  align-items: center;
 }
 
 .ld-phone {
@@ -226,22 +183,6 @@
   font-weight: 700;
 }
 
-.ld-phone img {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 18px;
-  background: #0d0d0d;
-}
-
-.ld-phone-models {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ld-phone-models button,
 .ld-cycle button {
   min-height: 40px;
   padding: 0 14px;
@@ -255,7 +196,6 @@
   cursor: pointer;
 }
 
-.ld-phone-models button.is-on,
 .ld-cycle button.is-on {
   border-color: var(--ld-accent);
   color: var(--ld-ink);
@@ -279,27 +219,369 @@
   font-size: 14px;
 }
 
-.ld-answer.ok {
+.ld-answer {
+  margin: 0;
   background: rgba(0, 216, 121, 0.14);
 }
 
-.ld-answer.change {
-  background: rgba(242, 194, 48, 0.14);
-}
-
-.ld-sim-text {
-  display: grid;
-  gap: 10px;
-  justify-items: start;
-}
-
-.ld-sim-text p {
+.ld-phone-sub {
+  display: block;
   color: var(--ld-muted);
-  max-width: 54ch;
+  font-size: 13px;
 }
 
-.ld-sim-text h3:not(:first-child) {
-  margin-top: 18px;
+/* ---------- Resumo das ferramentas ---------- */
+
+.ld-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ld-line);
+  list-style: none;
+}
+
+.ld-tools li {
+  border-bottom: 1px solid var(--ld-line);
+}
+
+.ld-tools button {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  padding: 22px 20px 22px 0;
+  border: 0;
+  background: none;
+  color: var(--ld-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ld-tools button > i {
+  flex: none;
+  width: 30px;
+  margin-top: 2px;
+  color: var(--ld-accent);
+  font-size: 22px;
+  text-align: center;
+}
+
+.ld-tools strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 17px;
+}
+
+.ld-tools small {
+  display: block;
+  margin-top: 4px;
+  color: var(--ld-muted);
+  font-size: 14.5px;
+}
+
+.ld-tools button:hover strong {
+  color: var(--ld-accent);
+}
+
+/* ---------- Telas reais ---------- */
+
+.ld-screen {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ld-line);
+  border-radius: 16px;
+  background: var(--ld-surface);
+}
+
+.ld-screen.is-phone {
+  border: 6px solid #1d2521;
+  border-radius: 30px;
+}
+
+.ld-screen-text {
+  margin: 0 0 18px;
+  color: var(--ld-muted);
+}
+
+.ld-points {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px clamp(20px, 3vw, 40px);
+  margin: 32px 0 0;
+}
+
+.ld-points dt {
+  font-weight: 700;
+}
+
+.ld-points dd {
+  margin: 6px 0 0;
+  color: var(--ld-muted);
+  font-size: 15px;
+}
+
+/* ---------- AI Studio (demonstração) ---------- */
+
+.ld-section > .ld-wrap > .ld-tag {
+  display: inline-block;
+  margin-bottom: 14px;
+}
+
+.ld-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) minmax(0, 1fr) minmax(0, 250px);
+  gap: clamp(20px, 3vw, 40px);
+  align-items: center;
+}
+
+.ld-studio-art {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 14px;
+  background: repeating-conic-gradient(#1a221e 0 25%, #121815 0 50%) 0 0 / 24px 24px;
+}
+
+.ld-studio h3 {
+  margin-bottom: 14px;
+}
+
+.ld-layers {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-layers button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--ld-line);
+  border-radius: 10px;
+  background: var(--ld-surface);
+  color: var(--ld-ink);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.ld-layers button span {
+  flex: 1;
+  text-align: left;
+}
+
+.ld-layers i:first-child {
+  width: 18px;
+  color: var(--ld-accent);
+  text-align: center;
+}
+
+.ld-layers button[aria-pressed="false"] {
+  background: transparent;
+  color: var(--ld-muted);
+}
+
+.ld-input {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+  color: var(--ld-muted);
+  font-size: 14px;
+}
+
+.ld-input input,
+.ld-change textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid rgba(232, 238, 235, 0.22);
+  border-radius: 10px;
+  background: var(--ld-bg);
+  color: var(--ld-ink);
+  font: inherit;
+  font-size: 16px;
+  resize: none;
+}
+
+.ld-input input:focus-visible,
+.ld-change textarea:focus-visible,
+.ld-spin:focus-visible {
+  outline: 2px solid var(--ld-accent);
+  outline-offset: 2px;
+}
+
+.ld-swatches {
+  display: flex;
+  gap: 10px;
+}
+
+.ld-swatches button {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--ld-bg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(232, 238, 235, 0.25);
+  cursor: pointer;
+}
+
+.ld-swatches button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--ld-accent);
+}
+
+/* ---------- Aprovação (demonstração) ---------- */
+
+.ld-approval {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 88px);
+  align-items: center;
+}
+
+.ld-spin {
+  position: relative;
+  padding: 4px 0 30px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 40%, #fff, #d9dee3);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.ld-spin:active {
+  cursor: grabbing;
+}
+
+.ld-spin > span {
+  display: block;
+  width: 82%;
+  margin: 0 auto;
+  aspect-ratio: 1;
+}
+
+.ld-spin small {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  color: #3d4843;
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ld-change {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.ld-status {
+  display: flex;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--ld-line);
+  border-radius: 16px;
+  background: var(--ld-surface);
+}
+
+.ld-status > i {
+  margin-top: 2px;
+  color: #f2c230;
+  font-size: 24px;
+}
+
+.ld-status.is-ok > i {
+  color: var(--ld-accent);
+}
+
+.ld-status strong {
+  font-size: 18px;
+}
+
+.ld-status q {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.ld-status p {
+  margin: 6px 0 0;
+  color: var(--ld-muted);
+}
+
+.ld-approval-side h3 {
+  margin-bottom: 14px;
+}
+
+.ld-checks {
+  display: grid;
+  gap: 14px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-checks li {
+  display: flex;
+  gap: 14px;
+}
+
+.ld-checks i {
+  flex: none;
+  width: 20px;
+  margin-top: 4px;
+  color: var(--ld-accent);
+  text-align: center;
+}
+
+.ld-phones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 270px));
+  justify-content: center;
+  gap: clamp(10px, 2vw, 24px);
+}
+
+/* ---------- Contato ---------- */
+
+.ld-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 24px;
+  margin-top: 40px;
+  padding: 0 16px;
+  color: var(--ld-muted);
+}
+
+.ld-contact p {
+  margin: 0;
+}
+
+.ld-contact a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ld-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ld-contact a:hover {
+  color: var(--ld-accent);
 }
 
 /* ---------- Showcase ---------- */
@@ -334,133 +616,6 @@
   font-size: 16px;
   background: var(--ld-accent);
   color: #04140b;
-}
-
-.ld-vitrine {
-  margin: 0;
-  padding: clamp(16px, 2.4vw, 26px);
-  border-radius: 24px;
-  background: #f4f6f5;
-  color: #101512;
-}
-
-.ld-vitrine-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.ld-vitrine-head strong,
-.ld-vitrine-head small {
-  display: block;
-}
-
-.ld-vitrine-head small {
-  color: #5b6661;
-}
-
-.ld-vitrine-logo {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: #101512;
-  color: var(--ld-accent);
-}
-
-.ld-vitrine-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 16px 0;
-}
-
-.ld-vitrine-tabs span {
-  padding: 6px 12px;
-  border-radius: 99px;
-  background: #e3e8e5;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.ld-vitrine-tabs .is-on {
-  background: #101512;
-  color: #fff;
-}
-
-.ld-vitrine-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ld-vitrine-grid li {
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.ld-vitrine-grid img {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 14px;
-  background: #0d0d0d;
-}
-
-.ld-vitrine-cta {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.ld-vitrine-cta span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 42px;
-  padding: 0 8px;
-  border-radius: 12px;
-  background: #101512;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.ld-vitrine-cta span:first-child {
-  background: #19c06d;
-  color: #04140b;
-}
-
-.ld-vitrine .ld-note {
-  color: #5b6661;
-}
-
-/* ---------- Benefícios ---------- */
-
-.ld-benefits {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 34px clamp(20px, 3vw, 40px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ld-benefits .fa-solid {
-  display: block;
-  margin-bottom: 12px;
-  font-size: 24px;
-  color: var(--ld-accent);
 }
 
 /* ---------- Planos ---------- */
@@ -653,11 +808,7 @@
 /* ---------- Telas menores ---------- */
 
 @media (max-width: 980px) {
-  .ld-steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .ld-sim,
+  .ld-approval,
   .ld-showcase-body {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -668,10 +819,6 @@
 }
 
 @media (max-width: 560px) {
-  .ld-steps {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .ld-final-actions .ld-btn {
     width: 100%;
   }
@@ -738,4 +885,49 @@
 
 .lx-more:hover {
   color: #fff;
+}
+
+@media (max-width: 980px) {
+  .ld-tools,
+  .ld-points {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ld-studio {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .ld-studio-art {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    max-width: 340px;
+  }
+}
+
+@media (max-width: 620px) {
+  .ld-tools,
+  .ld-points,
+  .ld-studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ld-tools button {
+    padding: 16px 0;
+  }
+
+  .ld-studio-art {
+    max-width: 260px;
+  }
+
+  /* Tela de computador no celular: mostra a parte principal, em tamanho legível. */
+  .ld-screen:not(.is-phone) {
+    aspect-ratio: 1;
+    object-fit: cover;
+    object-position: 30% 0;
+  }
+
+  .ld-screen.is-panel {
+    object-position: 66% 0;
+  }
 }
