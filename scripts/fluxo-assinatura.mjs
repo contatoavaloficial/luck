@@ -154,13 +154,16 @@ try {
   ok("início mostra 'Testar grátis por 3 dias'", (await cta.innerText()).includes("3 dias"));
   await snap(page, "botao-teste-gratis");
   ok(
-    "visitante novo vê 'Já sou cliente' no lugar do formulário de login",
-    (await page.locator(".login-card-closed").count()) === 1 && (await page.locator("#login-email").count()) === 0,
+    "a página inicial não tem formulário de login, só o botão Entrar no topo",
+    (await page.locator(".lx-nav-login").count()) === 1 && (await page.locator("#login-email").count()) === 0,
   );
-  await page.getByText("Já sou cliente: entrar").click();
+  await page.locator(".lx-nav-login").click();
   await page.waitForSelector("#login-email");
-  ok("'Já sou cliente' abre o formulário com o e-mail em foco", (await page.evaluate(() => document.activeElement?.id)) === "login-email");
-  await snap(page, "ja-sou-cliente-aberto");
+  ok("'Entrar' abre a página de login, sem a página inicial", page.url().endsWith("#/entrar") && (await page.locator(".lx").count()) === 0);
+  await snap(page, "pagina-de-login");
+  await page.locator(".login-back").click();
+  await page.waitForSelector(".lx-cta");
+  ok("'Página inicial' volta para a página de informação", (await page.locator("#login-email").count()) === 0);
 
   // Cadastro do teste
   await cta.click();
@@ -282,6 +285,20 @@ try {
   ok("cancelar: continua usando até o fim do mês pago", await hasText(page, "Reativar assinatura"));
   await page.getByText("Reativar assinatura").scrollIntoViewIfNeeded();
   await snap(page, "assinatura-cancelada");
+
+  // Sair leva à página de login; entrar de novo por ela abre o sistema em #/
+  await page.goto(`${SITE}/#/inicio`);
+  await page.reload();
+  await page.locator('button[title="Sair"]').first().click();
+  await page.waitForSelector("#login-email");
+  ok("sair leva para a página de login", page.url().endsWith("#/entrar") && (await page.locator(".lx").count()) === 0);
+  await page.fill("#login-email", "marcos.perola@gmail.com");
+  await page.click("button[type=submit]");
+  await page.waitForSelector("#login-code");
+  await page.fill("#login-code", TEST_CODE);
+  await page.click("button[type=submit]");
+  await page.waitForSelector(".shell", { timeout: 20000 });
+  ok("entrar pela página de login abre o sistema", page.url().endsWith("#/"));
 
   // Outra pessoa: teste acaba sem pagar
   const second = await phone();

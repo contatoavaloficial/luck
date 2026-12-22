@@ -1,16 +1,19 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BrandMark, { BrandTagline } from "../Brand.jsx";
 import { DEFAULT_SHOWCASE_ID, SHOWCASE_MODELS, findShowcaseModel } from "./catalog.js";
-import LandingSections, { scrollToSection, usePublicPlans } from "./LandingSections.jsx";
+import LandingSections, { LANDING_LINKS, scrollToSection, usePublicPlans } from "./LandingSections.jsx";
+import PageScroll from "../PageScroll.jsx";
+import "../CSS/auth-glass.css";
 import "./showcase.css";
 
 /*
- * Tela de entrada da Aval: apresentação + vitrine 3D em volta do formulário de login.
+ * Página inicial da Aval (#/, para quem não está logado): apresentação + demonstração 3D + parte comercial.
+ * O login NÃO fica aqui: é uma página própria (#/entrar, src/Login.jsx), aberta pelo menu do topo.
  *
- * ISOLAMENTO: este arquivo e a pasta src/showcase/ só são usados pela tela de login.
+ * ISOLAMENTO: a pasta src/showcase/ só é usada por esta página.
  * A seleção de modelo é estado local daqui (useState) e não vai para nenhum outro lugar:
  * não toca em pedidos, links, banco, nem no visualizador da página do cliente.
- * O 3D (three.js) é baixado depois, sob demanda: o formulário funciona antes dele.
+ * O 3D (three.js) é baixado depois, sob demanda: os textos e botões funcionam antes dele.
  */
 const ShowcaseScene = lazy(() => import("./ShowcaseScene.jsx"));
 
@@ -46,7 +49,7 @@ const SEEN_KEY = "aval:apresentacao-vista";
 const BRAND_AT = 5500;
 const STAGE_CLASS = { intro: "lx-intro", brand: "lx-brand-phase", ready: "lx-ready" };
 const INTRO_MS = 7000;
-const START_TIMEOUT = 6000; // modelo demorou para chegar: mostra a tela de login direto
+const START_TIMEOUT = 6000; // modelo demorou para chegar: mostra a página direto
 
 const MESSAGES = [
   "Visualize em 3D.",
@@ -151,17 +154,63 @@ function Benefits({ animate }) {
   );
 }
 
-export default function LoginExperience({ children }) {
+/** Menu do topo: seções da página, "Entrar" (página de login) e teste grátis. */
+function LandingNav() {
+  const [open, setOpen] = useState(false);
+  const navRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => event.key === "Escape" && setOpen(false);
+    const onDown = (event) => !navRef.current?.contains(event.target) && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [open]);
+  const goTo = (id) => {
+    setOpen(false);
+    scrollToSection(id);
+  };
+  return (
+    <header ref={navRef} className="lx-nav">
+      <button type="button" className="lx-logo" aria-label="Aval: voltar ao topo" onClick={() => goTo("topo")}>
+        <BrandMark height={30} />
+      </button>
+      <nav id="lx-menu" className={`lx-nav-links ${open ? "is-open" : ""}`} aria-label="Seções da página">
+        {LANDING_LINKS.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => goTo(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="lx-nav-actions">
+        <a className="lx-nav-login" href="#/entrar">
+          Entrar
+        </a>
+        <a className="lx-nav-trial" href="#/teste">
+          Testar grátis
+        </a>
+        <button
+          type="button"
+          className="lx-nav-toggle"
+          aria-expanded={open}
+          aria-controls="lx-menu"
+          aria-label={open ? "Fechar o menu" : "Abrir o menu"}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <i className={`fa-solid ${open ? "fa-xmark" : "fa-bars"}`} aria-hidden="true" />
+        </button>
+      </div>
+    </header>
+  );
+}
+
+export default function LandingPage() {
   const coarse = useMemo(() => media("(pointer: coarse)"), []);
   const reduced = useMemo(() => media("(prefers-reduced-motion: reduce)"), []);
   const [webgl] = useState(hasWebGL);
-  const [returning] = useState(() => {
-    try {
-      return Boolean(localStorage.getItem("luck:ultimo-email"));
-    } catch {
-      return false;
-    }
-  });
   const quality = useMemo(() => detectQuality(coarse), [coarse]);
   const motion = useMemo(
     () => ({ ambient: !reduced, parallax: !reduced && !coarse && !quality.low }),
@@ -170,7 +219,7 @@ export default function LoginExperience({ children }) {
 
   const [mode, setMode] = useState(() => (!webgl || reduced ? "static" : readSeen() ? "quick" : "intro"));
   const [introNonce, setIntroNonce] = useState(0);
-  // intro: só a camisa | brand: marca no centro | ready: composição do login
+  // intro: só a camisa | brand: marca no centro | ready: composição da página
   const [stage, setStage] = useState(() => (mode === "intro" ? "intro" : "ready"));
   const [selectedId, setSelectedId] = useState(DEFAULT_SHOWCASE_ID);
   const [loading, setLoading] = useState(webgl);
@@ -179,7 +228,6 @@ export default function LoginExperience({ children }) {
   const [spinning, setSpinning] = useState(!reduced);
   const [activeView, setActiveView] = useState(null);
   const sceneRef = useRef(null);
-  const panelRef = useRef(null);
   const frameRef = useRef(null);
   const heroRef = useRef(null);
   // Cor da demonstração: estado local desta tela (não é salva em lugar nenhum).
@@ -187,7 +235,6 @@ export default function LoginExperience({ children }) {
   const colorName = DEMO_COLORS.find((item) => item.hex === color)?.label || "Cor personalizada";
   // Iluminação inteligente (fundo e luz se adaptam à cor). Só desta tela, não é salva.
   const [smartLight, setSmartLight] = useState(true);
-  const [formOffscreen, setFormOffscreen] = useState(false);
   const startedRef = useRef(false);
   const selected = findShowcaseModel(selectedId);
   const plans = usePublicPlans();
@@ -203,7 +250,7 @@ export default function LoginExperience({ children }) {
     markSeen();
   }, []);
 
-  /** Pular: a tela de login aparece na hora (a cena só acende a luz). */
+  /** Pular: a página aparece na hora (a cena só acende a luz). */
   const skip = useCallback(() => {
     setStage((current) => {
       if (current === "ready") return current;
@@ -248,15 +295,6 @@ export default function LoginExperience({ children }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [stage, skip]);
 
-  // Celular: enquanto o formulário está fora da tela, um botão "Entrar" leva até ele.
-  useEffect(() => {
-    const form = panelRef.current?.querySelector("form");
-    if (!form || typeof IntersectionObserver === "undefined") return undefined;
-    const observer = new IntersectionObserver(([entry]) => setFormOffscreen(!entry.isIntersecting), { threshold: 0.25 });
-    observer.observe(form);
-    return () => observer.disconnect();
-  }, []);
-
   // Rolou para a parte comercial: a camisa fica coberta, então para de girar (economiza bateria).
   const spinningRef = useRef(spinning);
   spinningRef.current = spinning;
@@ -273,13 +311,6 @@ export default function LoginExperience({ children }) {
     observer.observe(sections);
     return () => observer.disconnect();
   }, []);
-
-  const goToForm = () => {
-    const form = panelRef.current?.querySelector("form");
-    if (!form) return;
-    form.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-    setTimeout(() => form.querySelector("input:not(:disabled)")?.focus({ preventScroll: true }), reduced ? 0 : 450);
-  };
 
   const replay = () => {
     setMode("intro");
@@ -322,7 +353,10 @@ export default function LoginExperience({ children }) {
   const still = <StillShirt model={selected} note={show3D ? null : "Visualização 3D indisponível neste aparelho."} />;
 
   return (
-    <div className={`lx ${STAGE_CLASS[stage]}`} data-mode={mode}>
+    <main className="login login-showcase">
+    <PageScroll />
+    <div id="topo" className={`lx ${STAGE_CLASS[stage]}`} data-mode={mode}>
+      <LandingNav />
       {/* Palco em tela cheia: a camisa ocupa a tela toda, os painéis de vidro flutuam por cima. */}
       <section className="lx-stage" aria-label="Demonstração 3D da Aval" aria-busy={loading}>
         <div className="lx-stage-glow" aria-hidden="true" />
@@ -473,20 +507,13 @@ export default function LoginExperience({ children }) {
       </div>
 
       <div className="lx-layer">
-        <header className="lx-brand">
-          <span className="lx-logo">
-            <BrandMark height={coarse ? 30 : 36} />
-          </span>
-          <BrandTagline className="lx-tagline" />
-        </header>
-
         {/* Celular: espaço da camisa (ela fica fixa atrás; o conteúdo rola por cima). */}
         <div ref={heroRef} className="lx-hero" aria-hidden="true" />
 
-        {/* Tocar no formulário durante a apresentação já mostra a tela de login. */}
-        <section ref={panelRef} className="lx-panel" onFocusCapture={skip} onPointerDownCapture={skip}>
+        {/* Tocar no texto durante a apresentação já mostra a página. */}
+        <section className="lx-panel" onFocusCapture={skip} onPointerDownCapture={skip}>
           <div className="lx-intro-copy">
-            <h2 className="lx-headline">Seu cliente aprova a arte no celular. Sem confusão no WhatsApp.</h2>
+            <h1 className="lx-headline">Seu cliente aprova a arte no celular. Sem confusão no WhatsApp.</h1>
             <p className="lx-lead">
               Crie uniformes em 3D, apresente modelos profissionais, compartilhe sua vitrine e organize as aprovações dos seus
               clientes em um só lugar.
@@ -507,7 +534,6 @@ export default function LoginExperience({ children }) {
               Veja como funciona <i className="fa-solid fa-arrow-down" aria-hidden="true" />
             </button>
           </div>
-          {children}
         </section>
 
         <aside className="lx-catalog lx-glass" aria-labelledby="lx-catalog-title">
@@ -541,18 +567,7 @@ export default function LoginExperience({ children }) {
       </div>
 
       {/* Parte comercial: o que é, como funciona, Showcase, planos e perguntas (fundo sólido por cima da camisa). */}
-      <LandingSections plans={plans} onLogin={goToForm} />
-
-      {/* Quem nunca entrou neste aparelho (ex.: veio de um anúncio) vê o teste grátis; quem já usa, o login. */}
-      {stage === "ready" && formOffscreen && (returning ? (
-        <button type="button" className="lx-jump" onClick={goToForm}>
-          <i className="fa-solid fa-right-to-bracket" aria-hidden="true" /> Entrar na sua gráfica
-        </button>
-      ) : (
-        <a className="lx-jump" href="#/teste">
-          <i className="fa-solid fa-bolt" aria-hidden="true" /> Testar grátis por 3 dias
-        </a>
-      ))}
+      <LandingSections plans={plans} />
 
       {/* Camada da apresentação: marca no fim e botão de pular. */}
       {stage !== "ready" && (
@@ -569,5 +584,6 @@ export default function LoginExperience({ children }) {
         </div>
       )}
     </div>
+    </main>
   );
 }

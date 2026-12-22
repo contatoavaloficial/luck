@@ -48,6 +48,14 @@ export function scrollToSection(id) {
   target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
 }
 
+/** Seções que aparecem no menu do topo e no rodapé: [id, nome]. */
+export const LANDING_LINKS = [
+  ["como-funciona", "Como funciona"],
+  ["showcase", "Showcase"],
+  ["planos", "Planos"],
+  ["perguntas", "Perguntas"],
+];
+
 const JOURNEY = [
   { icon: "fa-shirt", title: "Crie o uniforme", text: "Escolha o modelo, as cores e aplique logos, patrocinadores, nomes e números no editor 3D." },
   { icon: "fa-display", title: "Apresente ao cliente", text: "Mostre a camisa girando em 3D, de frente, costas e lado, no computador ou no celular." },
@@ -320,7 +328,7 @@ function Plans({ plans }) {
   );
 }
 
-export default function LandingSections({ plans, onLogin }) {
+export default function LandingSections({ plans }) {
   return (
     <div className="ld" id="conheca">
       <Section
@@ -406,14 +414,25 @@ export default function LandingSections({ plans, onLogin }) {
             <a className="ld-btn ld-btn-main" href="#/teste">
               Testar grátis por 3 dias <i className="fa-solid fa-arrow-right" aria-hidden="true" />
             </a>
-            <button type="button" className="ld-btn" onClick={onLogin}>
+            <a className="ld-btn" href="#/entrar">
               Já sou cliente: entrar
-            </button>
+            </a>
           </div>
         </div>
         <footer className="ld-footer">
-          <BrandMark height={22} />
-          <BrandTagline />
+          <span className="ld-footer-brand">
+            <BrandMark height={22} />
+            <BrandTagline />
+          </span>
+          <nav className="ld-footer-links" aria-label="Rodapé">
+            {LANDING_LINKS.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => scrollToSection(id)}>
+                {label}
+              </button>
+            ))}
+            <a href="#/entrar">Entrar</a>
+            <a href="#/teste">Criar conta</a>
+          </nav>
         </footer>
       </section>
     </div>

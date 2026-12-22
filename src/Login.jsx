@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { COMPANY } from "./config.js";
 import {
   callRpc,
@@ -17,7 +17,8 @@ import Account, { BillingBanner, BillingBlocked, TrialBanner } from "./Account.j
 import PageScroll from "./PageScroll.jsx";
 import { track } from "./track.js";
 import "./CSS/auth-glass.css";
-import LoginExperience from "./showcase/LoginExperience.jsx";
+import BrandMark, { BrandTagline } from "./Brand.jsx";
+import LandingPage from "./showcase/LandingPage.jsx";
 import { TrialPage } from "./Trial.jsx";
 
 function ErrorNotice({ text }) {
@@ -31,10 +32,11 @@ function ErrorNotice({ text }) {
 }
 
 /**
- * Entrada da gráfica. Padrão: código de 6 dígitos (ou link) por e-mail, sem senha para lembrar.
+ * Página de login (#/entrar), separada da página inicial (#/, src/showcase/LandingPage.jsx).
+ * Padrão: código de 6 dígitos (ou link) por e-mail, sem senha para lembrar.
  * Quem preferir usa e-mail e senha. "Esqueci a senha" = entrar com código e criar uma nova.
  */
-function LoginForm({ notice, onEnter }) {
+function LoginForm({ notice, onEnter, onHome }) {
   const [mode, setMode] = useState("code"); // code | password
   const [step, setStep] = useState("email"); // email | verify (no modo código)
   const [email, setEmail] = useState(() => {
@@ -51,17 +53,6 @@ function LoginForm({ notice, onEnter }) {
   const [info, setInfo] = useState("");
   const [resetting, setResetting] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  // Quem nunca entrou neste aparelho (ex.: veio de um anúncio para a página inicial) vê primeiro
-  // o teste grátis; o formulário fica atrás de "Já sou cliente". Já abre direto para quem já entrou
-  // aqui, tem um aviso para ler ou chegou por um endereço do sistema (#/entrar, #/aprovacoes, links dos e-mails).
-  const [open, setOpen] = useState(() => Boolean(email || notice) || !/^#?\/?$/.test(window.location.hash));
-  const openedByClick = useRef(false);
-
-  // Quem tocou em "Já sou cliente" já pode digitar o e-mail.
-  useLayoutEffect(() => {
-    if (open && openedByClick.current) document.getElementById("login-email")?.focus();
-  }, [open]);
-
   useEffect(() => {
     if (cooldown <= 0) return undefined;
     const timer = setTimeout(() => setCooldown((value) => value - 1), 1000);
@@ -130,28 +121,18 @@ function LoginForm({ notice, onEnter }) {
   };
 
   return (
-    <main className="login login-showcase">
+    <main className="login login-page">
       <PageScroll />
-      {/* Apresentação e vitrine 3D em volta do formulário (src/showcase/). O formulário é o mesmo. */}
-      <LoginExperience>
-      {!open ? (
-        <form className="login-card login-card-closed" onSubmit={(event) => event.preventDefault()}>
-          <h1>Já é cliente da {COMPANY.name}?</h1>
-          <p className="muted">Entre com o código que chega no seu e-mail.</p>
-          <button
-            type="button"
-            className="btn btn-block"
-            onClick={() => {
-              track("login.open_form");
-              openedByClick.current = true;
-              setOpen(true);
-            }}
-          >
-            <i className="fa-solid fa-right-to-bracket" aria-hidden="true" /> Já sou cliente: entrar
-          </button>
-        </form>
-      ) : (
+      <a className="login-back" href="#/" onClick={onHome}>
+        <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Página inicial
+      </a>
       <form className="login-card" onSubmit={submit} noValidate>
+        <a className="brand" href="#/" onClick={onHome}>
+          <span className="brand-text">
+            <BrandMark height={30} />
+            <BrandTagline />
+          </span>
+        </a>
         <h1>Entrar na sua gráfica</h1>
 
         <div className="segmented login-modes" role="tablist" aria-label="Forma de entrar">
@@ -248,8 +229,6 @@ function LoginForm({ notice, onEnter }) {
           Ainda não usa a {COMPANY.name}? <a href="#/teste">Teste 3 dias grátis</a>
         </p>
       </form>
-      )}
-      </LoginExperience>
     </main>
   );
 }
@@ -268,6 +247,9 @@ export function Message({ icon, title, text, children }) {
   );
 }
 
+/** Endereço da página inicial (#/ ou nada). As outras rotas do sistema pedem login. */
+const isHome = () => /^#?\/?$/.test(window.location.hash);
+
 const DEVICE_PING = 5 * 60 * 1000; // confere o aparelho a cada 5 minutos
 
 /**
@@ -279,10 +261,14 @@ export default function LoginGate({ children }) {
     const notice = takeLinkNotice();
     return hasSession() ? { status: "checking" } : { status: "out", notice };
   });
+  const [atHome, setAtHome] = useState(isHome);
   const [accountOpen, setAccountOpen] = useState(() => window.location.hash === "#/conta");
 
   useEffect(() => {
-    const onHash = () => setAccountOpen(window.location.hash === "#/conta");
+    const onHash = () => {
+      setAccountOpen(window.location.hash === "#/conta");
+      setAtHome(isHome());
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -340,6 +326,8 @@ export default function LoginGate({ children }) {
   const leave = useCallback(() => {
     logout();
     setAccountOpen(false);
+    window.location.hash = "#/entrar"; // quem sai cai no login, não na página de divulgação
+    setAtHome(false);
     setState({ status: "out" });
   }, []);
   const closeAccount = useCallback(() => {
@@ -412,11 +400,19 @@ export default function LoginGate({ children }) {
       </Message>
     );
   }
+  // Sem sessão: a página inicial é só informação; o login tem o endereço dele. Um aviso
+  // (sessão encerrada, link vencido) sempre aparece no login.
+  if (atHome && !state.notice) return <LandingPage />;
   return (
     <LoginForm
+      onHome={() => setState({ status: "out" })}
       notice={state.notice}
       onEnter={(hash) => {
         if (hash) window.location.hash = hash;
+        else if (window.location.hash.startsWith("#/entrar")) {
+          window.history.replaceState(null, "", "#/"); // já entrou: o endereço passa a ser o do editor
+          setAtHome(true);
+        }
         setState({ status: "checking" });
       }}
     />

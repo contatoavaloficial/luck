@@ -74,7 +74,7 @@ horizontal; a rolagem vertical da página continua livre. Sem rolagem horizontal
 
 ## Componentes criados
 
-- `src/showcase/LoginExperience.jsx`: layout da tela, catálogo, controles, camada da abertura,
+- `src/showcase/LandingPage.jsx`: layout da tela, catálogo, controles, camada da abertura,
   fallback sem WebGL, botão "Entrar" do celular. Não importa three.js (aparece na hora).
 - `src/showcase/ShowcaseScene.jsx`: carregado sob demanda. Um único `<Canvas>`: luzes próprias,
   linha do tempo, giro, mouse/arraste/roda, troca de modelo (apaga a luz, troca, acende).
@@ -85,15 +85,17 @@ horizontal; a rolagem vertical da página continua livre. Sem rolagem horizontal
 
 ## Arquivos modificados
 
-- `src/Login.jsx`: o formulário passou a ficar dentro de `<LoginExperience>`; o logo pequeno que
-  ficava dentro do cartão foi para o topo do painel. Nada da lógica de entrar mudou.
+- `src/Login.jsx`: desde 22/12/2026 o login é uma página própria (`#/entrar`), separada da página
+  inicial (`#/`, `LandingPage`), que só tem informação e o menu do topo com "Entrar". Rotas do
+  sistema sem sessão (ex.: `#/aprovacoes`) e avisos de sessão encerrada também abrem o login.
+  Quem já está logado continua caindo direto no editor em `#/`. "Sair" leva para `#/entrar`.
 
 Nenhum arquivo do editor, da página do cliente (`ClientView`, `ApprovalPage`, `MockupStage`,
 `Viewer`), do banco (`supabase/`) ou das APIs (`api/`) foi alterado.
 
 ## Isolamento da página do cliente
 
-- A seleção da vitrine é um `useState` dentro de `LoginExperience`: não vai para URL, banco,
+- A seleção da vitrine é um `useState` dentro de `LandingPage`: não vai para URL, banco,
   `localStorage` nem para outro componente.
 - `App.jsx` decide a página do cliente (`?p=`, `?m=`, `?view=client`) **antes** de chegar ao login,
   então a vitrine nem é montada nesses links.
@@ -174,7 +176,7 @@ Responsividade
 ## O que mudou
 | Arquivo | Mudança |
 | --- | --- |
-| `src/showcase/LoginExperience.jsx` | Estado local `color` (não salvo), paleta abaixo da camisa, selo de demonstração, chamada "Experimente o AVAL", logo do peito clara/escura conforme a cor. |
+| `src/showcase/LandingPage.jsx` | Estado local `color` (não salvo), paleta abaixo da camisa, selo de demonstração, chamada "Experimente o AVAL", logo do peito clara/escura conforme a cor. |
 | `src/showcase/ShowcaseScene.jsx` | Canvas em tela cheia; enquadramento por `setViewOffset` no espaço livre medido do CSS (`.lx-frame`, paleta e controles); cor aplicada só ao tecido, gola/acabamentos mantêm a cor própria; transição de cor de 320 ms sem tocar em câmera, giro ou abertura. |
 | `src/showcase/showcase.css` | Layout reescrito em camadas: 3D fixo atrás, painéis de vidro na frente; regras para notebook baixo, tablet e celular. No celular a camisa fica no topo e rola com a página. |
 | `src/CSS/auth-glass.css` (novo) | Visual de vidro das telas de autenticação. Importado em `Login.jsx` e `Signup.jsx` (1 linha cada). |
