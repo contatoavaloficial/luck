@@ -7,7 +7,7 @@ import BrandMark, { BrandTagline } from "./Brand.jsx";
 import { COMPANY } from "./config.js";
 import { getToken, sendLoginCode, verifyLoginCode } from "./auth.js";
 import PageScroll from "./PageScroll.jsx";
-import { Terms } from "./Signup.jsx";
+import Terms from "./Terms.jsx";
 import "./CSS/auth-glass.css";
 import { trackOnce } from "./pixel.js";
 import { track as trackUse, visitorId } from "./track.js";

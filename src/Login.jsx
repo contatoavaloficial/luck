@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { COMPANY } from "./config.js";
 import {
   callRpc,
@@ -18,8 +18,9 @@ import PageScroll from "./PageScroll.jsx";
 import { track } from "./track.js";
 import "./CSS/auth-glass.css";
 import BrandMark, { BrandTagline } from "./Brand.jsx";
-import LandingPage from "./showcase/LandingPage.jsx";
 import { TrialPage } from "./Trial.jsx";
+
+const LandingPage = lazy(() => import("./showcase/LandingPage.jsx"));
 
 function ErrorNotice({ text }) {
   if (!text) return null;
@@ -402,7 +403,13 @@ export default function LoginGate({ children }) {
   }
   // Sem sessão: a página inicial é só informação; o login tem o endereço dele. Um aviso
   // (sessão encerrada, link vencido) sempre aparece no login.
-  if (atHome && !state.notice) return <LandingPage />;
+  if (atHome && !state.notice) {
+    return (
+      <Suspense fallback={null}>
+        <LandingPage />
+      </Suspense>
+    );
+  }
   return (
     <LoginForm
       onHome={() => setState({ status: "out" })}

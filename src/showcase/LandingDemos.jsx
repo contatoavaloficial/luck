@@ -1,23 +1,192 @@
 import { useEffect, useRef, useState } from "react";
-import "@fontsource/anton/400.css";
+import Icon from "./Icon.jsx";
+import Shirt3D, { useNear } from "./Shirt3D.jsx";
+import { DEFAULT_SHOWCASE_ID, SHOWCASE_MODELS, findShowcaseModel } from "./catalog.js";
 
 /*
  * Demonstrações interativas da página inicial. Tudo é local: nada é salvo nem enviado.
- *   StudioDemo    camadas de uma arte de exemplo (ilustra o AI Studio; não chama a IA)
- *   ApprovalDemo  o link do cliente de um lado e o aviso que chega na gráfica do outro
- *   ScreensTabs   telas reais do painel
+ *   StudioDemo    camisa 3D de verdade: modelo, cor, arte, nome e número
+ *   ApprovalDemo  o link do cliente de um lado e o que a gráfica vê do outro
+ *   LayersDemo    camadas de uma arte de exemplo (ilustra a IA em desenvolvimento; não chama a IA)
  */
 
 const IMG = `${import.meta.env.BASE_URL || "/"}landing/`;
 
-/* ---------- AI Studio ---------- */
+/* ---------- Aval Studio ---------- */
+
+const FABRICS = [
+  ["Azul-marinho", "#1b2a63"],
+  ["Laranja", "#e8641b"],
+  ["Vermelho", "#c8102e"],
+  ["Verde", "#0b7a45"],
+  ["Amarelo", "#f2c230"],
+  ["Preto", "#161616"],
+  ["Branco", "#f1f1ee"],
+];
+const PRESETS = [
+  ["time", "Time"],
+  ["corrida", "Evento"],
+  ["empresa", "Empresa"],
+  ["lisa", "Sem arte"],
+];
+
+/** Espera a pessoa parar de digitar: cada mudança redesenha a arte no tecido. */
+function useSettled(value, ms = 260) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+export function StudioDemo({ device }) {
+  const [modelId, setModelId] = useState(DEFAULT_SHOWCASE_ID);
+  const [color, setColor] = useState(FABRICS[0][1]);
+  const [preset, setPreset] = useState("time");
+  const [player, setPlayer] = useState("RAFAEL");
+  const [number, setNumber] = useState("10");
+  const [view, setView] = useState("spin");
+  const [asked, setAsked] = useState(false); // economia de dados: só baixa o 3D se a pessoa pedir
+  const boxRef = useRef(null);
+  const frameRef = useRef(null);
+  const sceneRef = useRef(null);
+  const near = useNear(boxRef, "250px");
+  const seen = useRef(false);
+  if (near) seen.current = true;
+  const active = (device.saveData ? asked : true) && (device.coarse ? near : seen.current);
+  const model = findShowcaseModel(modelId);
+  const art = { preset, player: useSettled(player), number: useSettled(number) };
+
+  const show = (next) => {
+    setView(next);
+    if (next === "spin") sceneRef.current?.setAuto(true);
+    else sceneRef.current?.view(next === "front" ? 0 : next === "back" ? Math.PI : -Math.PI / 2);
+  };
+
+  return (
+    <section id="studio" ref={boxRef} className="ld-section ld-studio" aria-labelledby="studio-title">
+      <div className="ld-wrap ld-head">
+        <h2 id="studio-title" className="ld-title">
+          Crie uniformes. Apresente cada detalhe.
+        </h2>
+        <p className="ld-lead">
+          No Aval Studio você escolhe o modelo, pinta cada parte e aplica a arte. Esta camisa é 3D de verdade: mude o que quiser e gire.
+        </p>
+      </div>
+      <div className="ld-studio-stage">
+        <div className="ld-studio-canvas">
+          <Shirt3D ref={sceneRef} device={device} active={active} model={model} color={color} art={art} frameRef={frameRef} still={`${IMG}camisa-time.webp`} />
+          {device.saveData && !asked && (
+            <button type="button" className="ld-btn ld-studio-load" onClick={() => setAsked(true)}>
+              Carregar a camisa em 3D
+            </button>
+          )}
+        </div>
+        <div className="ld-wrap ld-studio-grid">
+          <fieldset className="ld-models">
+            <legend>Modelo</legend>
+            {SHOWCASE_MODELS.map((item) => (
+              <button key={item.id} type="button" aria-pressed={item.id === modelId} onClick={() => setModelId(item.id)}>
+                <img src={item.thumb} alt="" width="56" height="56" loading="lazy" decoding="async" />
+                <span>
+                  {item.name.replace("Camiseta ", "").replace("Camisa ", "")}
+                  <small>{item.style === "lakers" ? "Esportiva" : item.gender === "fem" ? "Feminina" : "Masculina"}</small>
+                </span>
+              </button>
+            ))}
+          </fieldset>
+          <div ref={frameRef} className="ld-studio-frame" aria-hidden="true" />
+          <div className="ld-controls">
+            <fieldset>
+              <legend>Cor do tecido</legend>
+              <div className="ld-swatches">
+                {FABRICS.map(([label, hex]) => (
+                  <button key={hex} type="button" aria-label={label} title={label} aria-pressed={color === hex} style={{ "--swatch": hex }} onClick={() => setColor(hex)} />
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Arte</legend>
+              <div className="ld-seg is-wrap">
+                {PRESETS.map(([id, label]) => (
+                  <button key={id} type="button" aria-pressed={preset === id} onClick={() => setPreset(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            {preset === "time" && (
+              <div className="ld-fields">
+                <label>
+                  Nome nas costas
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={player}
+                    onFocus={() => show("back")}
+                    onChange={(event) => setPlayer(event.target.value.toUpperCase())}
+                  />
+                </label>
+                <label>
+                  Número
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    value={number}
+                    onFocus={() => show("back")}
+                    onChange={(event) => setNumber(event.target.value.replace(/\D/g, ""))}
+                  />
+                </label>
+              </div>
+            )}
+            <fieldset>
+              <legend>Vista</legend>
+              <div className="ld-seg is-wrap">
+                {[
+                  ["front", "Frente"],
+                  ["back", "Costas"],
+                  ["side", "Lateral"],
+                  ["spin", "Girar"],
+                ].map(([id, label]) => (
+                  <button key={id} type="button" aria-pressed={view === id} onClick={() => show(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+        </div>
+      </div>
+      <div className="ld-wrap">
+        <dl className="ld-facts">
+          <div>
+            <dt>Suas artes</dt>
+            <dd>PNG, JPG, WEBP e SVG na frente, nas costas e nas mangas, com tamanho, posição e giro.</dd>
+          </div>
+          <div>
+            <dt>Cenário e luz</dt>
+            <dd>Ambientes prontos para apresentar a camisa, com imagem para baixar.</dd>
+          </div>
+          <div>
+            <dt>Pronto para produzir</dt>
+            <dd>Medidas da sua gráfica, folha de produção em PDF e peças para impressão.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Aval Intelligence ---------- */
 
 const LAYERS = [
-  ["numero", "Número", "fa-font"],
-  ["nome", "Nome do time", "fa-font"],
-  ["patrocinio", "Patrocínio", "fa-font"],
-  ["escudo", "Escudo", "fa-shield-halved"],
-  ["fundo", "Fundo", "fa-image"],
+  ["numero", "Número"],
+  ["nome", "Nome do time"],
+  ["patrocinio", "Patrocínio"],
+  ["escudo", "Escudo"],
+  ["fundo", "Fundo"],
 ];
 const ART_COLORS = [
   ["Laranja", "#e8641b"],
@@ -26,7 +195,7 @@ const ART_COLORS = [
   ["Vermelho", "#c8102e"],
 ];
 
-export function StudioDemo() {
+export function LayersDemo() {
   const [hidden, setHidden] = useState([]);
   const [number, setNumber] = useState("10");
   const [team, setTeam] = useState("TIGRES DA VILA");
@@ -34,22 +203,18 @@ export function StudioDemo() {
   const on = (id) => !hidden.includes(id);
   const toggle = (id) => setHidden((list) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]));
   return (
-    <div className="ld-studio">
-      <div className="ld-studio-panel">
-        <h3>Camadas</h3>
+    <div className="ld-layersdemo">
         <ul className="ld-layers">
-          {LAYERS.map(([id, label, icon]) => (
+          {LAYERS.map(([id, label]) => (
             <li key={id}>
               <button type="button" aria-pressed={on(id)} aria-label={`${label}: ${on(id) ? "esconder" : "mostrar"}`} onClick={() => toggle(id)}>
-                <i className={`fa-solid ${icon}`} aria-hidden="true" />
                 <span>{label}</span>
-                <i className={`fa-solid ${on(id) ? "fa-eye" : "fa-eye-slash"}`} aria-hidden="true" />
+                <Icon name={on(id) ? "eye" : "eyeOff"} />
               </button>
             </li>
           ))}
         </ul>
-      </div>
-      <svg className="ld-studio-art" viewBox="0 0 600 760" role="img" aria-label={`Arte de exemplo: ${team}, número ${number}`}>
+      <svg className="ld-layers-art" viewBox="0 0 600 760" role="img" aria-label={`Arte de exemplo: ${team}, número ${number}`}>
         {on("fundo") && (
           <>
             <rect width="600" height="760" fill={color} />
@@ -84,25 +249,20 @@ export function StudioDemo() {
           )}
         </g>
       </svg>
-      <div className="ld-studio-panel">
-        <h3>Editar</h3>
-        <label className="ld-input">
-          Número
-          <input type="text" inputMode="numeric" maxLength={2} value={number} onChange={(event) => setNumber(event.target.value.replace(/\D/g, ""))} />
-        </label>
-        <label className="ld-input">
+      <div className="ld-layers-edit">
+        <label>
           Nome do time
           <input type="text" maxLength={18} value={team} onChange={(event) => setTeam(event.target.value.toUpperCase())} />
         </label>
-        <div className="ld-input" role="group" aria-label="Cor do fundo">
-          Cor do fundo
-          <span className="ld-swatches">
-            {ART_COLORS.map(([label, hex]) => (
-              <button key={hex} type="button" aria-label={label} title={label} aria-pressed={color === hex} style={{ background: hex }} onClick={() => setColor(hex)} />
-            ))}
-          </span>
+        <label>
+          Número
+          <input type="text" inputMode="numeric" maxLength={2} value={number} onChange={(event) => setNumber(event.target.value.replace(/\D/g, ""))} />
+        </label>
+        <div className="ld-swatches" role="group" aria-label="Cor do fundo">
+          {ART_COLORS.map(([label, hex]) => (
+            <button key={hex} type="button" aria-label={label} title={label} aria-pressed={color === hex} style={{ "--swatch": hex }} onClick={() => setColor(hex)} />
+          ))}
         </div>
-        <p className="ld-note">Demonstração com uma arte de exemplo. O AI Studio está em fase de testes.</p>
       </div>
     </div>
   );
@@ -182,16 +342,16 @@ function SpinShirt() {
         }}
       />
       <small>
-        <i className="fa-solid fa-arrows-left-right" aria-hidden="true" /> Arraste para girar
+        <Icon name="drag" /> Arraste para girar
       </small>
     </div>
   );
 }
 
 const STATUS = {
-  wait: { icon: "fa-clock", title: "Aguardando resposta", text: "O link foi enviado. Responda como cliente para ver o que muda aqui." },
-  ok: { icon: "fa-circle-check", title: "Aprovado pelo cliente", text: "A resposta fica registrada na versão 01 e o pedido entra na fila de produção." },
-  change: { icon: "fa-pen", title: "Alteração solicitada", text: "Você corrige no editor e envia a versão 02 no mesmo link." },
+  wait: { icon: "clock", title: "Aguardando resposta", text: "Toque em Aprovar ou Alterar no celular do cliente." },
+  ok: { icon: "circleCheck", title: "Aprovado pelo cliente", text: "A resposta fica registrada na versão 01 e o pedido entra na fila de produção." },
+  change: { icon: "pen", title: "Alteração solicitada", text: "Você corrige no editor e envia a versão 02 no mesmo link." },
 };
 
 export function ApprovalDemo() {
@@ -247,66 +407,41 @@ export function ApprovalDemo() {
         ) : (
           <div className="ld-phone-actions">
             <button type="button" className="ld-btn ld-btn-main" onClick={() => setAnswer("ok")}>
-              <i className="fa-solid fa-check" aria-hidden="true" /> Aprovar
+              <Icon name="check" /> Aprovar
             </button>
             <button type="button" className="ld-btn" onClick={() => setWriting(true)}>
-              <i className="fa-solid fa-pen" aria-hidden="true" /> Alterar
+              <Icon name="pen" /> Alterar
             </button>
           </div>
         )}
       </div>
       <div className="ld-approval-side">
-        <h3>O que aparece na sua gráfica</h3>
         <div className={`ld-status is-${answer}`} aria-live="polite">
-          <i className={`fa-solid ${status.icon}`} aria-hidden="true" />
+          <Icon name={status.icon} />
           <div>
+            <small>Aviso no painel da gráfica</small>
             <strong>{status.title}</strong>
             {answer === "change" && <q>{message}</q>}
             <p>{status.text}</p>
           </div>
         </div>
-        <ul className="ld-checks">
-          <li>
-            <i className="fa-solid fa-bell" aria-hidden="true" /> Aviso com som no painel quando o cliente responde
-          </li>
-          <li>
-            <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" /> Histórico com data, versão e quem respondeu
-          </li>
-          <li>
-            <i className="fa-solid fa-link" aria-hidden="true" /> O mesmo link vale para todas as versões
-          </li>
-          <li>
-            <i className="fa-solid fa-lock" aria-hidden="true" /> O cliente não mexe na sua arte: ele só aprova ou pede
-          </li>
-        </ul>
+        <img
+          className="ld-shot"
+          src={`${IMG}aprovacoes.webp`}
+          alt="Painel de Aprovações da gráfica, com seis projetos e a situação de cada um"
+          width="1280"
+          height="800"
+          loading="lazy"
+          decoding="async"
+        />
       </div>
-    </div>
-  );
-}
-
-/* ---------- Telas do painel ---------- */
-
-const SCREENS = [
-  ["aprovacoes", "Aprovações", "Veja quem aprovou, quem pediu alteração e quem ainda não respondeu."],
-  ["producao", "Produção", "Leve o pedido aprovado da fila até a entrega, com responsável e prazo."],
-  ["inicio", "Visão geral", "Os números da gráfica e os últimos projetos em uma tela."],
-];
-
-export function ScreensTabs() {
-  const [current, setCurrent] = useState(0);
-  const [id, label, text] = SCREENS[current];
-  return (
-    <div>
-      <div className="ld-cycle" role="group" aria-label="Telas do painel">
-        {SCREENS.map(([key, name], index) => (
-          <button key={key} type="button" aria-pressed={index === current} className={index === current ? "is-on" : ""} onClick={() => setCurrent(index)}>
-            {name}
-          </button>
-        ))}
-      </div>
-      <p className="ld-screen-text">{text}</p>
-      <img key={id} className="ld-screen is-panel" src={`${IMG}${id}.webp`} alt={`Tela ${label} da Aval, com pedidos de exemplo`} width="1280" height="800" loading="lazy" decoding="async" />
-      <p className="ld-note">Tela real do sistema, com uma gráfica e pedidos de exemplo.</p>
+      <ol className="ld-steps">
+        <li>A gráfica prepara o modelo</li>
+        <li>Compartilha o link</li>
+        <li>O cliente vê em 3D</li>
+        <li>Aprova ou pede ajuste</li>
+        <li>O histórico fica no projeto</li>
+      </ol>
     </div>
   );
 }

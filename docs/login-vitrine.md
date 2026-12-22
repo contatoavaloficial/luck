@@ -1,3 +1,57 @@
+# Página inicial da Aval (`#/`)
+
+Vale desde o redesign de 22/12/2026 (briefing "Projeto de redesign, landing page Aval Group"). O
+histórico das versões anteriores, com abertura de 7 s e login junto, está no fim deste arquivo.
+
+## Como a página carrega
+- Visitante sem sessão em `#/`: `src/main.jsx` carrega só a página inicial. O resto do sistema é
+  buscado 6 s depois ou quando a pessoa clica para outra rota (`#/entrar`, `#/teste`, `#/assinar`).
+- Com sessão, link de cliente ou aviso de link de e-mail: `App.jsx` abre direto, como antes.
+- O 3D espera a primeira pintura. Com economia de dados aparece a foto e o botão "Ver em 3D"; sem WebGL, a foto.
+
+## Direção visual
+Estúdio fotográfico escuro (#090D0B) alternado com seções claras (#E8EEEB); o uniforme é a parte
+colorida; verde #00D879 só em ações e no fechamento. Montserrat nos títulos, Inter no texto.
+
+## Seções e arquivos
+| Seção | id | Arquivo |
+| --- | --- | --- |
+| Menu e abertura | `topo` | `LandingPage.jsx` |
+| Problema, antes e com a Aval | `problema` | `LandingSections.jsx` |
+| Aval Studio (3D que o visitante mexe) | `studio` | `LandingDemos.jsx` (`StudioDemo`) |
+| Aval Showcase (telas reais) | `showcase` | `LandingSections.jsx` |
+| Aval Flow (aprovação simulada) | `flow` | `LandingDemos.jsx` (`ApprovalDemo`) |
+| Módulos e Intelligence | `plataforma` | `LandingSections.jsx`, `LayersDemo` |
+| Para quem é | `para-quem` | `LandingSections.jsx` |
+| Começar, planos, perguntas, fim, rodapé | `como-comecar`, `planos`, `perguntas` | `LandingSections.jsx` |
+
+`Shirt3D.jsx` junta cena 3D, foto e carregamento; `arts.js` desenha as artes fictícias; `Icon.jsx`
+são os ícones em SVG; `src/Terms.jsx` são os termos usados no rodapé, no cadastro e no teste.
+
+## Regras
+- Só entra o que está no ar. Intelligence (AI Studio) está marcada "Em desenvolvimento": ao abrir para
+  todos (`studio_config.open_to_all`), trocar a etiqueta e o texto em `LandingSections.jsx`.
+- Planos, preços, limites, vagas e prazo vêm do banco (`list_plans`), nunca escritos na página.
+- O suporte por WhatsApp é de assinantes. O contato público é o comercial.
+- O texto de compartilhamento do `index.html` é neutro porque o link de aprovação do cliente usa o mesmo.
+- Nada das demonstrações é salvo.
+
+## Refazer as imagens
+1. `node scripts/telas-pagina-inicial.mjs` (telas do sistema com gráfica fictícia).
+2. `node scripts/camisas-pagina-inicial.mjs <endereço> <pasta>` (camisas recortadas).
+3. `python3 scripts/telas-pagina-inicial-webp.py <pasta>` para cada pasta.
+
+## Testes
+`npm run test:inicial` (preparo no topo de `scripts/pagina-inicial.mjs`).
+
+## Falta
+- Texto da política de privacidade e dados da empresa (razão social, CNPJ) para o rodapé.
+- Medir o 3D em celulares reais.
+
+---
+
+# Histórico
+
 # Tela de login: apresentação cinematográfica e vitrine 3D
 
 Acompanhamento da nova tela de entrada da Aval (pedido do Cauã, 04/12/2026).
@@ -79,7 +133,7 @@ horizontal; a rolagem vertical da página continua livre. Sem rolagem horizontal
 - `src/showcase/ShowcaseScene.jsx`: carregado sob demanda. Um único `<Canvas>`: luzes próprias,
   linha do tempo, giro, mouse/arraste/roda, troca de modelo (apaga a luz, troca, acende).
 - `src/showcase/catalog.js`: lista de modelos a partir de `config.js`.
-- `src/showcase/showcase.css`: estilos com prefixo `.lx-`/`.sc-`.
+- `src/showcase/landing.css` (antes `showcase.css`): estilos com prefixo `.lx-`/`.sc-`.
 - `public/showcase/*.webp`: miniaturas escuras tiradas do próprio 3D (7 arquivos, ~3 KB cada).
 - `scripts/vitrine-miniaturas.cjs`: refaz as miniaturas se um modelo mudar.
 
@@ -226,24 +280,3 @@ Regras de autenticação, cadastro, recuperação de senha, permissões, banco, 
 - Preta na polo, regata e manga longa feminina: visíveis.
 - Celular (iPhone 13): preta e branca.
 - Fluxos (43/43) e página do cliente (4 capturas, 0 pixels diferentes) repetidos sem falhas.
-
-## Parte comercial (17/12/2026)
-
-Abaixo da primeira tela fica `src/showcase/LandingSections.jsx` (+ `landing.css`): como funciona,
-simulação do cliente (marcada como simulação, nada é salvo), seção do Showcase com miniaturas reais,
-benefícios, planos lidos de `list_plans` (mensal/anual com equivalente mensal; regras do Fundador
-vêm do banco: `available_until` e `spots_left`) e perguntas frequentes. "Conhecer os planos" rola até
-`#planos` sem mudar o endereço (o `#` é das rotas). Ao rolar para essa parte, a camisa para de girar.
-
-## Página inicial por ferramenta (22/12/2026)
-
-Abaixo da primeira tela, uma seção por ferramenta: resumo, Editor 3D, AI Studio, aprovação, vitrine e
-WhatsApp, pedidos e produção, planos, perguntas e contato (`LandingSections.jsx`). As partes interativas
-ficam em `LandingDemos.jsx` e são só locais: nada é salvo, enviado ou processado por IA.
-
-- **AI Studio aparece como "Em breve"**, porque ainda está fechado para clientes. No lançamento, tire o
-  `SOON_TAG`, o aviso da demonstração e ajuste a pergunta do FAQ.
-- O contato do rodapé é comercial (antes de assinar). O suporte no WhatsApp continua só para assinantes.
-- Imagens em `public/landing/`, com gráfica e artes fictícias. Para refazer depois de mudar o visual:
-  `node scripts/telas-pagina-inicial.mjs /tmp/telas` (cerca de 5 min) e
-  `python3 scripts/telas-pagina-inicial-webp.py /tmp/telas`.

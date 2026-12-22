@@ -19,6 +19,7 @@
     "test:notif": "node supabase/tests/notificacoes.test.mjs",
     "test:ambientes": "node scripts/ambientes.test.mjs",
     "test:guia": "node scripts/guia-primeiros-passos.mjs",
+    "test:inicial": "node scripts/pagina-inicial.mjs",
     "test:telas": "node scripts/telas-responsivas.mjs",
     "test:vitrine": "node supabase/tests/vitrine.test.mjs",
     "test:studio": "node supabase/tests/studio.test.mjs && node supabase/tests/studio-api.test.mjs",

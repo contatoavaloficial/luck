@@ -67,6 +67,8 @@ let linkNotice = "";
     window.location.hash = "";
   }
 })();
+/** Há um aviso de link vencido esperando o login? (só consulta) */
+export const hasLinkNotice = () => Boolean(linkNotice);
 export const takeLinkNotice = () => {
   const notice = linkNotice;
   linkNotice = "";

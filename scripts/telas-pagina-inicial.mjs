@@ -97,6 +97,11 @@ const ARTS = {
     <path d="M250 92c14 50 14 90 2 130 24-38 28-84 14-130zM293 84c14 58 14 104 0 152 28-46 32-100 18-152zM338 92c12 46 10 82-4 116 26-32 32-72 20-116z" fill="#141414"/>
     <text x="300" y="392" font-size="84" fill="#141414">TIGRES DA VILA</text><text x="300" y="640" font-size="260" fill="#fff">10</text><text x="300" y="712" font-size="42" fill="#141414" letter-spacing="4">PADARIA CENTRAL</text>`,
   costas: `<text x="300" y="150" font-size="104" fill="#141414" letter-spacing="4">RAFAEL</text><text x="300" y="560" font-size="430" fill="#fff">10</text>`,
+  costas7: `<text x="300" y="150" font-size="104" fill="#141414" letter-spacing="4">RAFAEL</text><text x="300" y="560" font-size="430" fill="#fff">7</text>`,
+  falcoes: `<text x="300" y="330" font-size="118" fill="#fff" letter-spacing="3">FALCÕES</text><text x="300" y="640" font-size="300" fill="#ffc400">23</text>`,
+  cafe: `<circle cx="430" cy="250" r="44" fill="#f4ead8"/><text x="430" y="272" font-size="58" fill="#1f3b2d">C</text><text x="430" y="326" font-size="24" fill="#f4ead8" letter-spacing="2">CAFÉ CENTRAL</text>`,
+  pedal: `<path d="M90 330h420M90 352h420" stroke="#141414" stroke-width="8"/><text x="300" y="300" font-size="120" fill="#141414">ROTA 7</text><text x="300" y="440" font-size="64" fill="#141414" letter-spacing="8">PEDAL CLUBE</text>`,
+  logo: `<rect width="600" height="760" fill="#f4efe6"/><path d="M130 250h340l-60 90v230H190V340z" fill="#e8641b"/><text x="300" y="500" font-size="170" fill="#f4efe6">M</text>`,
   corrida: `<text x="300" y="250" font-size="96" fill="#fff">CORRIDA</text><text x="300" y="345" font-size="84" fill="#ffc400">DA CIDADE</text><rect x="110" y="378" width="380" height="8" fill="#fff"/><text x="300" y="560" font-size="180" fill="#fff">10 KM</text><text x="300" y="630" font-size="46" fill="#ffc400" letter-spacing="6">EDIÇÃO 2027</text>`,
   escola: `<circle cx="300" cy="190" r="110" fill="#fff"/><text x="300" y="235" font-size="120" fill="#c8102e">E</text><text x="300" y="420" font-size="92" fill="#fff">INTERCLASSE</text><text x="300" y="560" font-size="130" fill="#fff">2027</text>`,
 };
@@ -111,10 +116,22 @@ const ARTS = {
   await page.close();
 }
 
+// [projeto, cliente, arte, cor, resposta, gênero, modelo]
 const PROJECTS = [
-  ["Interclasse 2027", "Escola Esperança", "escola", "#c8102e", "changes"],
-  ["Corrida da Cidade", "Associação dos Corredores", "corrida", "#16213a", "approve"],
-  ["Uniforme Tigres 2027", "Tigres da Vila", "tigres", "#e8641b", "approve"],
+  ["Rota 7 Pedal", "Pedal Clube Rota 7", "pedal", "#f2c230", null, "Masculino", "Mangas compridas"],
+  ["Uniforme Café Central", "Café Central", "cafe", "#1f3b2d", "approve", "Feminino", "Gola polo"],
+  ["Falcões 2027", "Basquete Falcões", "falcoes", "#1b2a63", "approve", "Masculino", "Basquete"],
+  ["Interclasse 2027", "Escola Esperança", "escola", "#c8102e", "changes", "Masculino", "Com manga"],
+  ["Corrida da Cidade", "Associação dos Corredores", "corrida", "#16213a", "approve", "Masculino", "Com manga"],
+  ["Uniforme Tigres 2027", "Tigres da Vila", "tigres", "#e8641b", "approve", "Masculino", "Com manga"],
+];
+const SHOWCASE = [
+  ["Rota 7 Pedal", "Rota 7 Pedal Clube", "Ciclismo"],
+  ["Uniforme Café Central", "Polo Café Central", "Empresas"],
+  ["Interclasse 2027", "Interclasse Escolar", "Escolas"],
+  ["Falcões 2027", "Falcões Basquete", "Esporte"],
+  ["Corrida da Cidade", "Corrida 10 KM", "Esporte"],
+  ["Uniforme Tigres 2027", "Tigres da Vila", "Esporte"],
 ];
 
 try {
@@ -135,12 +152,16 @@ try {
   await page.click("text=Agora não, vou explorar sozinho");
 
   const links = [];
-  for (const [project, client, art, color] of PROJECTS) {
+  for (const [project, client, art, color, , gender, style] of PROJECTS) {
     await page.goto(`${SITE}/#/`);
     await page.reload();
     await page.waitForSelector(".topbar", { timeout: 30000 });
     await wait(page, 2000);
     if (await page.locator("button", { hasText: "Descartar" }).count()) await page.locator("button", { hasText: "Descartar" }).first().click();
+    await page.locator(".tab", { hasText: "Modelo" }).first().click();
+    await page.locator("button", { hasText: new RegExp(`^\\s*${gender}\\s*$`) }).first().click();
+    await page.locator(".model-card", { hasText: style }).first().click();
+    await wait(page, 1500);
     await page.locator(".tab", { hasText: "Cores" }).first().click();
     const total = await page.locator(".color-hex").count();
     for (let i = 0; i < Math.min(4, total); i += 1) {
@@ -158,7 +179,7 @@ try {
     const vertical = page.locator(".art-adjust input[type=range]").nth(2);
     if (await vertical.count()) await vertical.fill("-0.05");
     if (art === "tigres") {
-      await page.locator(".art-card", { hasText: "Costas" }).filter({ hasText: "Sem arte" }).first().locator("input[type=file]").first().setInputFiles(join(OUT, "arte-costas.png"));
+      await page.locator(".art-card", { hasText: "Costas" }).filter({ hasText: "Sem arte" }).first().locator("input[type=file]").first().setInputFiles(join(OUT, "arte-costas7.png"));
       await wait(page, 1200);
       if (await page.locator(".art-preview .btn-primary").count()) await page.locator(".art-preview .btn-primary").first().click();
       await wait(page, 800);
@@ -168,10 +189,6 @@ try {
     // botão de vista embaixo da camisa ("Duplicar em: Frente" copiaria a arte das costas)
     await page.locator(".viewbar button:visible", { hasText: "Frente" }).first().click();
     await wait(page, 1800);
-    if (art === "tigres") {
-      await page.fill(".topbar .project-name >> visible=true", project);
-      await snap(page, "editor");
-    }
     await page.locator("[data-tour='enviar']:visible").first().click();
     await page.waitForSelector("#send-client");
     await page.fill("#send-client", client);
@@ -181,10 +198,45 @@ try {
     links.push(await page.locator("input[aria-label='Link de aprovação']").inputValue());
   }
 
+  // Resposta do cliente pelo link, no celular
+  const answer = async (link, name, change) => {
+    const client = await newPage({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+    await client.goto(link);
+    await client.waitForSelector("text=Aprovar projeto", { timeout: 30000 });
+    await client.locator("button", { hasText: change ? "Solicitar alteração" : "Aprovar projeto" }).first().click();
+    await client.fill("#answer-name", name);
+    if (change) await client.locator(".modal textarea").fill(change);
+    await client.locator(".modal button[type=submit]").click();
+    await wait(client, 1500);
+    await client.context().close();
+  };
+
+  // Tigres: o cliente pede uma alteração e a gráfica manda a versão 02 no mesmo link
+  await answer(links.at(-1), "Rafael", "Trocar o número das costas para 10.");
+  await page.goto(`${SITE}/#/aprovacoes`);
+  await page.locator(".order-row", { hasText: "Tigres" }).first().click();
+  await page.locator(".btn", { hasText: "Criar nova versão" }).first().click();
+  await wait(page, 2500);
+  await page.locator(".tab", { hasText: "Artes" }).first().click();
+  await page.locator(".art-card").nth(1).locator("input[type=file]").first().setInputFiles(join(OUT, "arte-costas.png"));
+  await wait(page, 1200);
+  if (await page.locator(".art-preview .btn-primary").count()) await page.locator(".art-preview .btn-primary").first().click();
+  await wait(page, 800);
+  const backSize = page.locator(".art-card").nth(1).locator("input[type=range]").first();
+  if (await backSize.count()) await backSize.fill("0.72");
+  await page.locator(".viewbar button:visible", { hasText: "Frente" }).first().click();
+  await wait(page, 1800);
+  await snap(page, "editor");
+  await page.locator("[data-tour='enviar']:visible").first().click();
+  if (await page.locator("#send-note").count()) await page.fill("#send-note", "Número das costas trocado para 10.");
+  await page.locator(".modal button[type=submit]").click();
+  await page.waitForSelector(".order-box", { timeout: 60000 });
+  await wait(page, 1500);
+
   // Camisa em 24 ângulos (fundo transparente), pela página que o cliente abre
   {
     const client = await newPage({ width: 900, height: 900 });
-    await client.goto(links[2]);
+    await client.goto(links.at(-1));
     await client.waitForSelector("text=Aprovar projeto", { timeout: 30000 });
     await wait(client, 2500);
     await client.locator("button", { hasText: "Frente" }).first().click();
@@ -213,17 +265,17 @@ try {
     await client.context().close();
   }
 
-  for (const [index, [, clientName, , , action]] of PROJECTS.entries()) {
-    const client = await newPage({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
-    await client.goto(links[index]);
-    await client.waitForSelector("text=Aprovar projeto", { timeout: 30000 });
-    await client.locator("button", { hasText: action === "approve" ? "Aprovar projeto" : "Solicitar alteração" }).first().click();
-    await client.fill("#answer-name", clientName);
-    if (action !== "approve") await client.locator(".modal textarea").fill("Trocar o ano para 2028 e aumentar o escudo.");
-    await client.locator(".modal button[type=submit]").click();
-    await wait(client, 1500);
-    await client.context().close();
+  for (const [index, [, name, , , action]] of PROJECTS.entries()) {
+    if (action) await answer(links[index], index === PROJECTS.length - 1 ? "Rafael" : name, action === "changes" && "Trocar o ano para 2028 e aumentar o escudo.");
   }
+
+  // Projeto com as duas versões e o histórico
+  await page.goto(`${SITE}/#/aprovacoes`);
+  await page.reload();
+  await page.locator(".order-row", { hasText: "Tigres" }).first().click();
+  await page.waitForSelector(".detail-grid");
+  await wait(page, 2500);
+  await snap(page, "projeto");
 
   // Produção
   await page.locator(".rail-item", { hasText: "Produção" }).click();
@@ -240,21 +292,32 @@ try {
   await wait(page, 1500);
   await snap(page, "producao");
 
+  // Logo da gráfica (aparece na vitrine e na página do cliente)
+  await page.goto(`${SITE}/#/configuracoes`);
+  await page.locator(".logo-row input[type=file], input[type=file][accept*='webp']").first().setInputFiles(join(OUT, "arte-logo.png"));
+  await wait(page, 2500);
+
   // Vitrine: criada pela tela e publicada com os projetos
   await page.goto(`${SITE}/#/vitrine`);
   await page.waitForSelector(".vt-setup", { timeout: 20000 });
   await page.fill("#vt-phone", "(93) 99123-4567");
   await page.locator("button", { hasText: "Criar minha vitrine" }).click();
   await page.waitForSelector(".vt-status", { timeout: 20000 });
-  for (const [project, title, category] of [["Interclasse 2027", "Interclasse Escolar", "Escolas"], ["Corrida da Cidade", "Corrida 10 KM", "Corrida"], ["Uniforme Tigres 2027", "Tigres da Vila", "Futebol"]]) {
+  const used = new Set();
+  for (const [project, title, category] of SHOWCASE) {
     await page.goto(`${SITE}/#/vitrine/modelos`);
     await page.locator("button", { hasText: "Adicionar modelo" }).first().click();
     await page.waitForSelector(".vt-project", { timeout: 20000 });
     await page.locator(".vt-project", { hasText: project }).click();
     await wait(page, 400);
     await page.fill("#vt-title", title);
-    await page.locator(".modal input[aria-label='Nova categoria']").fill(category);
-    await page.locator(".modal button", { hasText: "Criar" }).click();
+    if (!used.has(category)) {
+      await page.locator(".modal input[aria-label='Nova categoria']").fill(category);
+      await page.locator(".modal button", { hasText: "Criar" }).click();
+      used.add(category);
+    } else {
+      await page.locator("#vt-cat").selectOption({ label: category });
+    }
     await wait(page, 700);
     await page.locator(".modal button[type=submit]").click();
     await wait(page, 1500);
@@ -269,7 +332,18 @@ try {
   await page.waitForSelector(".vt-status");
   await page.locator("button", { hasText: "Publicar vitrine" }).click();
   await wait(page, 1500);
+  await snap(page, "vitrine-painel");
   const url = await page.inputValue("input[aria-label='Link da vitrine']");
+  const desk = await newPage(DESK);
+  await desk.goto(url);
+  await desk.waitForSelector(".sv-card", { timeout: 30000 });
+  await wait(desk, 1500);
+  await snap(desk, "vitrine-computador");
+  await desk.locator(".sv-card", { hasText: "Tigres" }).click();
+  await desk.waitForSelector(".sv-stage canvas", { timeout: 60000 });
+  await wait(desk, 4000);
+  await snap(desk, "vitrine-modelo-computador");
+  await desk.context().close();
   const visitor = await newPage({ width: 390, height: 780 }, { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await visitor.goto(url);
   await visitor.waitForSelector(".sv-card", { timeout: 30000 });
