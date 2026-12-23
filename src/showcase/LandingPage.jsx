@@ -31,13 +31,37 @@ const NAV = [
   ["perguntas", "FAQ"],
 ];
 
-const HERO_COLORS = [
-  ["Laranja", "#e8641b"],
-  ["Preto", "#161616"],
-  ["Branco", "#f1f1ee"],
-  ["Azul", "#1f56c8"],
-  ["Verde", "#0b7a45"],
-  ["Vinho", "#7d1531"],
+/** Uniformes da abertura (times fictícios; as artes estão em arts.js). */
+const KITS = [
+  {
+    id: "goleiro",
+    label: "Goleiro",
+    color: "#cdde52",
+    trim: "#1f5a3c",
+    art: { preset: "goleiro", player: "RAFAEL", number: "1" },
+    name: "Uniforme de goleiro 2027",
+    team: "Tigres da Vila · Versão 02",
+    swatch: "linear-gradient(135deg, #cdde52 50%, #1f5a3c 50%)",
+  },
+  {
+    id: "listrada",
+    label: "Rubro-negra",
+    color: "#c3142d",
+    trim: "#151515",
+    art: { preset: "listrada", player: "BRUNO", number: "9" },
+    name: "Uniforme rubro-negro 2027",
+    team: "Trovão FC · Versão 01",
+    swatch: "repeating-linear-gradient(#c3142d 0 6px, #151515 6px 12px)",
+  },
+  {
+    id: "time",
+    label: "Laranja",
+    color: "#e8641b",
+    art: { preset: "time" },
+    name: "Uniforme Tigres 2027",
+    team: "Tigres da Vila · Versão 02",
+    swatch: "#e8641b",
+  },
 ];
 
 function LandingNav() {
@@ -102,13 +126,13 @@ function LandingNav() {
 }
 
 /** O link de aprovação em miniatura: responder aqui mostra o que a gráfica recebe. */
-function HeroApproval() {
+function HeroApproval({ kit }) {
   const [answer, setAnswer] = useState(null);
   return (
     <div className="lx-approval" role="group" aria-label="Exemplo de aprovação">
       <p className="lx-approval-head">
-        <strong>Uniforme Tigres 2027</strong>
-        <span>Tigres da Vila · Versão 02</span>
+        <strong>{kit.name}</strong>
+        <span>{kit.team}</span>
       </p>
       {answer ? (
         <p className={`lx-approval-answer is-${answer}`} role="status">
@@ -136,7 +160,7 @@ function HeroApproval() {
 }
 
 function Hero({ device }) {
-  const [color, setColor] = useState(HERO_COLORS[0][1]);
+  const [kit, setKit] = useState(KITS[0]);
   const [view, setView] = useState("spin"); // spin | front | back
   const [started, setStarted] = useState(false);
   const sceneRef = useRef(null);
@@ -179,15 +203,16 @@ function Hero({ device }) {
           device={device}
           active={active}
           model={findShowcaseModel(DEFAULT_SHOWCASE_ID)}
-          color={color}
-          art={{ preset: "time" }}
+          color={kit.color}
+          trim={kit.trim}
+          art={kit.art}
           duo={duo}
           frameRef={frameRef}
-          still={`${BASE}landing/camisa-time.webp`}
+          still={`${BASE}landing/camisa-${kit.id}.webp`}
         />
         {!started && device.saveData && (
           <div className="sc-still">
-            <img src={`${BASE}landing/camisa-time.webp`} alt="" width="760" height="760" />
+            <img src={`${BASE}landing/camisa-${kit.id}.webp`} alt="" width="760" height="760" />
             <button type="button" className="ld-btn" onClick={() => setStarted(true)}>
               Ver em 3D
             </button>
@@ -226,13 +251,15 @@ function Hero({ device }) {
               </button>
             ))}
           </span>
-          <span className="ld-swatches" role="group" aria-label="Cor da camisa">
-            {HERO_COLORS.map(([label, hex]) => (
-              <button key={hex} type="button" aria-label={label} title={label} aria-pressed={color === hex} style={{ "--swatch": hex }} onClick={() => setColor(hex)} />
+          <span className="ld-seg lx-kits" role="group" aria-label="Uniforme">
+            {KITS.map((item) => (
+              <button key={item.id} type="button" aria-pressed={kit.id === item.id} style={{ "--swatch": item.swatch }} onClick={() => setKit(item)}>
+                {item.label}
+              </button>
             ))}
           </span>
         </div>
-        <HeroApproval />
+        <HeroApproval key={kit.id} kit={kit} />
       </div>
     </section>
   );

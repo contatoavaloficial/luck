@@ -1,6 +1,7 @@
 // Artes de exemplo da página inicial, desenhadas no navegador (times e empresas fictícios).
 // Têm a mesma proporção e o mesmo encaixe das artes do editor: PNG transparente sobre o tecido.
 import "@fontsource/anton/400.css";
+import "@fontsource-variable/montserrat/wght-italic.css";
 
 const W = 600;
 const H = 760;
@@ -81,10 +82,154 @@ const DRAW = {
   },
 };
 
+/*
+ * Uniformes completos da abertura: a arte cobre a peça inteira (frente, costas e mangas).
+ * Times e patrocinadores são fictícios; não usar marcas de terceiros aqui.
+ */
+const FULL_H = 818;
+const SLEEVE = 600;
+
+const LIME = "#cdde52";
+const LIME_DARK = "#b9ca41";
+const PINE = "#1f5a3c";
+const RED = "#c3142d";
+const BLACK = "#151515";
+
+/** Texto itálico pesado, no estilo dos patrocínios de camisa. */
+function sponsor(ctx, value, y, size, color, max = 360) {
+  ctx.font = `italic 900 ${size}px "Montserrat Variable", sans-serif`;
+  ctx.fillStyle = color;
+  ctx.fillText(value, W / 2, y, max);
+}
+
+/** Desenha um escudo (feito em 220 x 260, a partir de x=190, y=20) no ponto e tamanho pedidos. */
+function crest(ctx, x, y, height, [border, field, mark], path) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(height / 245, height / 245);
+  ctx.translate(-300, -142);
+  ctx.fillStyle = border;
+  ctx.fill(new Path2D(SHIELD));
+  ctx.fillStyle = field;
+  ctx.fill(new Path2D(SHIELD_IN));
+  ctx.fillStyle = mark;
+  ctx.fill(new Path2D(path));
+  ctx.restore();
+}
+
+const BOLT = "M322 74 240 172h48l-22 78 94-112h-52z";
+
+/** Faixas em V feitas de linhas que afinam de cima para baixo, tom sobre tom. */
+function chevrons(ctx, height) {
+  ctx.fillStyle = LIME;
+  ctx.fillRect(0, 0, W, height);
+  ctx.strokeStyle = LIME_DARK;
+  for (let band = -3; band * 150 < height; band += 1) {
+    for (let line = 0; line < 9; line += 1) {
+      const y = band * 150 + line * 11;
+      ctx.lineWidth = 8.5 - line * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(-20, y);
+      ctx.lineTo(W / 2, y + 230);
+      ctx.lineTo(W + 20, y);
+      ctx.stroke();
+    }
+  }
+}
+
+/** Listras horizontais que ficam mais finas em direção à barra. */
+function hoops(ctx, height, first = 92) {
+  ctx.fillStyle = BLACK;
+  ctx.fillRect(0, 0, W, height);
+  ctx.fillStyle = RED;
+  let size = first;
+  for (let y = 0; y < height; ) {
+    ctx.fillRect(0, y, W, size);
+    y += size * 2;
+    size = Math.max(26, size * 0.86);
+  }
+}
+
+const FULL = {
+  goleiro: {
+    front(ctx) {
+      chevrons(ctx, FULL_H);
+      crest(ctx, 436, 232, 92, [PINE, "#ffffff", PINE], CLAWS);
+      ctx.font = "34px Anton, sans-serif";
+      ctx.fillStyle = PINE;
+      ctx.fillText("GOLEIRO", 164, 244);
+      sponsor(ctx, "PADARIA", 356, 34, PINE);
+      sponsor(ctx, "central", 432, 104, PINE);
+    },
+    back(ctx, { player, number }) {
+      chevrons(ctx, FULL_H);
+      text(ctx, player, 178, 66, PINE, 300);
+      text(ctx, number, 470, 300, PINE);
+      sponsor(ctx, "tigres da vila", 540, 34, PINE);
+    },
+    sleeve(ctx) {
+      ctx.fillStyle = LIME;
+      ctx.fillRect(0, 0, W, SLEEVE);
+    },
+  },
+  listrada: {
+    front(ctx) {
+      hoops(ctx, FULL_H);
+      crest(ctx, 436, 232, 96, ["#ffffff", BLACK, "#ffc400"], BOLT);
+      ctx.font = "34px Anton, sans-serif";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("TROVÃO", 164, 244);
+      sponsor(ctx, "sua marca", 420, 82, "#ffffff", 350);
+    },
+    back(ctx, { player, number }) {
+      hoops(ctx, FULL_H);
+      text(ctx, player, 178, 66, "#ffffff", 300);
+      ctx.strokeStyle = BLACK;
+      ctx.lineWidth = 16;
+      ctx.lineJoin = "round";
+      ctx.font = "300px Anton, sans-serif";
+      ctx.strokeText(number, W / 2, 480);
+      text(ctx, number, 480, 300, "#ffffff");
+    },
+    sleeve(ctx) {
+      hoops(ctx, SLEEVE, 92);
+    },
+  },
+};
+
+async function fullArts(preset, player, number) {
+  const key = ["uniforme", preset, player, number].join("|");
+  if (cache.has(key)) return cache.get(key);
+  await Promise.all([
+    document.fonts?.load("40px Anton"),
+    document.fonts?.load('italic 900 40px "Montserrat Variable"'),
+  ]).catch(() => {});
+  const make = (side, draw, height) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = W * SCALE;
+    canvas.height = height * SCALE;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(SCALE, SCALE);
+    ctx.textAlign = "center";
+    draw(ctx, { player, number });
+    return { id: `${key}|${side}`, img: canvas, zoom: 1, ox: 0, oy: 0 };
+  };
+  const drawing = FULL[preset];
+  const arts = {
+    Frente: make("front", drawing.front, FULL_H),
+    Verso: make("back", drawing.back, FULL_H),
+    "Manga esq.": make("sleeve", drawing.sleeve, SLEEVE),
+  };
+  arts["Manga dir."] = arts["Manga esq."];
+  cache.set(key, arts);
+  return arts;
+}
+
 const cache = new Map();
 
-/** { Frente, Verso } no formato que o TShirtModel recebe. */
+/** { Frente, Verso } (e mangas, nos uniformes completos) no formato que o TShirtModel recebe. */
 export async function demoArts({ preset, fabric, team = "TIGRES DA VILA", player = "RAFAEL", number = "10", zoom = 0.72 }) {
+  if (FULL[preset]) return fullArts(preset, player, number);
   const drawing = DRAW[preset];
   if (!drawing) return {};
   const [ink, num] = inks(fabric);

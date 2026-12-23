@@ -44,4 +44,24 @@ const shoot = async ([name, model, color, art, view]) => {
   await page.close();
 };
 for (let i = 0; i < SHOTS.length; i += 3) await Promise.all(SHOTS.slice(i, i + 3).map(shoot));
+
+// Uniformes completos da abertura (com menos de 1000 px de largura aparece uma camisa só)
+const shootKit = async ([name, label]) => {
+  const page = await browser.newPage({ viewport: { width: 980, height: 1100 }, deviceScaleFactor: 1.5, reducedMotion: "reduce" });
+  await page.route("**/rest/v1/**", (route) => route.abort());
+  await page.goto(site);
+  await page.locator(".lx-kits button", { hasText: label }).click();
+  await page.locator(".lx-tools button", { hasText: "Frente" }).click();
+  await page.waitForSelector(".lx-stage canvas", { timeout: 60000 });
+  await page.waitForFunction(() => !document.querySelector(".lx-stage .sc-loading"), null, { timeout: 60000 });
+  await page.waitForTimeout(9000);
+  await page.locator(".lx-stage").screenshot({
+    path: join(out, `camisa-${name}.png`),
+    omitBackground: true,
+    style: "html,body,.lx,.lx-hero{background:transparent!important}.sc-studio,.lx-nav,.lx-hero-in{opacity:0!important}",
+  });
+  console.log("ok", name);
+  await page.close();
+};
+await Promise.all([["goleiro", "Goleiro"], ["listrada", "Rubro-negra"]].map(shootKit));
 await browser.close();

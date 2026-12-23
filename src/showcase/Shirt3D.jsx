@@ -76,7 +76,7 @@ export function useNear(ref, margin = "300px") {
   return near;
 }
 
-const Shirt3D = forwardRef(function Shirt3D({ device, active, model, color, art, duo = false, frameRef, still }, ref) {
+const Shirt3D = forwardRef(function Shirt3D({ device, active, model, color, trim, art, duo = false, frameRef, still }, ref) {
   const [webgl] = useState(hasWebGL);
   const [arts, setArts] = useState(null);
   const [status, setStatus] = useState("loading"); // loading | ready | error
@@ -111,6 +111,7 @@ const Shirt3D = forwardRef(function Shirt3D({ device, active, model, color, art,
               ref={ref}
               model={model}
               color={color}
+              trim={trim}
               arts={arts}
               duo={duo}
               motion={device.motion}

@@ -78,8 +78,9 @@ async function desktop() {
   await page.waitForSelector(".lx-stage canvas", { timeout: 60000 });
   await page.locator(".lx-tools button", { hasText: "Costas" }).click();
   ok("vista Costas fica marcada", (await page.locator(".lx-tools button", { hasText: "Costas" }).getAttribute("aria-pressed")) === "true");
-  await page.locator(".lx-tools [aria-label=Azul]").click();
-  ok("cor muda na camisa de abertura", (await page.locator(".lx-tools [aria-label=Azul]").getAttribute("aria-pressed")) === "true");
+  const kit = page.locator(".lx-kits button", { hasText: "Rubro-negra" });
+  await kit.click();
+  ok("uniforme muda na abertura", (await kit.getAttribute("aria-pressed")) === "true" && (await page.locator(".lx-approval").innerText()).includes("rubro-negro"));
   await page.locator(".lx-approval button", { hasText: "Aprovar" }).click();
   ok("demonstração de aprovação responde", await page.locator(".lx-approval").getByText("Aprovado pelo cliente").isVisible());
 

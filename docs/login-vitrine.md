@@ -35,6 +35,8 @@ são os ícones em SVG; `src/Terms.jsx` são os termos usados no rodapé, no cad
 - O suporte por WhatsApp é de assinantes. O contato público é o comercial.
 - O texto de compartilhamento do `index.html` é neutro porque o link de aprovação do cliente usa o mesmo.
 - Nada das demonstrações é salvo.
+- Uniformes da abertura: lista `KITS` em `LandingPage.jsx`, artes em `FULL` de `arts.js` (cobrem frente, costas e
+  mangas). Só times e patrocinadores fictícios, sem marcas de clubes ou fornecedoras.
 
 ## Refazer as imagens
 1. `node scripts/telas-pagina-inicial.mjs` (telas do sistema com gráfica fictícia).

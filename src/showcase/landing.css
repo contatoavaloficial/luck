@@ -253,6 +253,22 @@
   box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--text-1);
 }
 
+.lx-kits button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lx-kits button::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px rgba(128, 138, 133, 0.5);
+}
+
 .ld-tag {
   display: inline-block;
   padding: 4px 11px;

@@ -438,13 +438,13 @@ function studioTone(hex) {
  * e a arte do peito. Gola e acabamentos mantêm a cor própria do modelo.
  */
 const DEMO_TRIM = "#141414";
-function demoColors(color) {
+function demoColors(color, trim = DEMO_TRIM) {
   return {
     Frente: color,
     Verso: color,
     "Manga esq.": color,
     "Manga dir.": color,
-    trim: DEMO_TRIM,
+    trim,
   };
 }
 
@@ -485,6 +485,7 @@ function useColorTransition(target, instant) {
 
 /**
  * model         { gender, style, ... } da vitrine (só leitura)
+ * trim          cor da gola e dos acabamentos (padrão: preto)
  * arts          { Frente, Verso } artes da demonstração (arts.js)
  * duo           mostra uma segunda camisa atrás, sempre meia volta à frente (frente e costas)
  * motion        { ambient, parallax } (desligados com prefers-reduced-motion)
@@ -492,7 +493,7 @@ function useColorTransition(target, instant) {
  * onLoading     (carregando, erro)
  */
 const ShowcaseScene = forwardRef(function ShowcaseScene(
-  { model, color = "#f1f1ee", arts, duo = false, motion, quality, coarse, frameRef, onLoading },
+  { model, color = "#f1f1ee", trim, arts, duo = false, motion, quality, coarse, frameRef, onLoading },
   ref,
 ) {
   const wrapRef = useRef(null);
@@ -522,7 +523,7 @@ const ShowcaseScene = forwardRef(function ShowcaseScene(
   const knitMap = useMemo(() => makeKnitNormalMap(), []);
   const floorMap = useMemo(() => makeFloorTexture(), []);
   const shownColor = useColorTransition(color, motion?.ambient === false);
-  const colors = useMemo(() => demoColors(shownColor), [shownColor]);
+  const colors = useMemo(() => demoColors(shownColor, trim), [shownColor, trim]);
   const insetsRef = useRef({ ...NO_INSETS });
   // Estúdio adaptativo: fundo (variáveis CSS) + metas das luzes. Desligado = luz padrão.
   const studioRef = useRef(null);
