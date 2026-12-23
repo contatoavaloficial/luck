@@ -186,13 +186,13 @@ function Showcase() {
       lead="Organize seus modelos, compartilhe seu catálogo e permita que seus clientes descubram seus uniformes em 3D."
     >
       <div className="ld-stagepair">
-        <Shot name="vitrine-computador" alt="Vitrine pública da Malharia Exemplo, com logo, categorias e seis uniformes" />
+        <Shot name="vitrine-computador" alt="Vitrine pública da Malharia Exemplo, com logo, categorias e oito uniformes" />
         <Shot name="vitrine-modelo-celular" phone alt="Uniforme aberto em 3D no celular, com os botões Quero uma dessa e Fazer uma encomenda" />
         <p className="ld-wa">
           <Icon name="whatsapp" />
           <span>
             <small>Mensagem que chega no WhatsApp da gráfica</small>
-            Olá! Encontrei o modelo Tigres da Vila na vitrine de vocês e gostaria de saber mais sobre ele.
+            Olá! Encontrei o modelo Tigres da Vila Titular na vitrine de vocês e gostaria de saber mais sobre ele.
           </span>
         </p>
       </div>

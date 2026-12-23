@@ -80,16 +80,15 @@ const Shirt3D = forwardRef(function Shirt3D({ device, active, model, color, trim
   const [webgl] = useState(hasWebGL);
   const [arts, setArts] = useState(null);
   const [status, setStatus] = useState("loading"); // loading | ready | error
-  const { preset, team, player, number } = art;
-  const zoom = model.style === "lakers" ? 0.6 : 0.72; // a regata tem a frente mais estreita
+  const { preset, player, number } = art;
 
   useEffect(() => {
     let alive = true;
-    demoArts({ preset, fabric: color, team, player, number, zoom }).then((next) => alive && setArts(next));
+    demoArts({ preset, fabric: color, style: model.style, player, number }).then((next) => alive && setArts(next));
     return () => {
       alive = false;
     };
-  }, [preset, team, player, number, color, zoom]);
+  }, [preset, player, number, color, model.style]);
 
   const handleLoading = useCallback((loading, error) => setStatus(error ? "error" : loading ? "loading" : "ready"), []);
   const photo = useMemo(

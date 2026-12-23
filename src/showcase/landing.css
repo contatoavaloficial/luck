@@ -269,6 +269,11 @@
   box-shadow: 0 0 0 1px rgba(128, 138, 133, 0.5);
 }
 
+.ld-seg.is-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .ld-tag {
   display: inline-block;
   padding: 4px 11px;

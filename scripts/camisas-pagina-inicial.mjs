@@ -11,19 +11,19 @@ const [site, out = "capturas-inicial"] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-// [arquivo, modelo (posição na lista), cor, arte, vista]
+// [arquivo, modelo (posição na lista), cor, arte, vista, nome, número]
 const SHOTS = [
   ["time", 0, "Laranja", "Time", "Frente"],
   ["time-costas", 0, "Laranja", "Time", "Costas"],
   ["corrida", 0, "Azul-marinho", "Evento", "Frente"],
   ["empresa", 4, "Verde", "Empresa", "Frente"],
-  ["basquete", 6, "Vermelho", "Time", "Frente"],
-  ["longa", 2, "Amarelo", "Evento", "Frente"],
+  ["basquete", 6, "Azul-marinho", "Time", "Frente", "LUCAS", "23"],
+  ["longa", 2, "Amarelo", "Ciclismo", "Frente"],
   ["final", 0, "Preto", "Time", "Frente"],
 ];
 
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const shoot = async ([name, model, color, art, view]) => {
+const shoot = async ([name, model, color, art, view, player, number]) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1.5, reducedMotion: "reduce" });
   await page.route("**/rest/v1/**", (route) => route.abort()); // planos não aparecem na foto
   await page.goto(site);
@@ -31,6 +31,8 @@ const shoot = async ([name, model, color, art, view]) => {
   await page.locator(".ld-models button").nth(model).click();
   await page.locator(`.ld-controls button[aria-label='${color}']`).click();
   await page.locator(".ld-controls button", { hasText: art }).first().click();
+  if (player) await page.locator(".ld-fields input").first().fill(player);
+  if (number) await page.locator(".ld-fields input").nth(1).fill(number);
   await page.locator(".ld-controls button", { hasText: view }).click();
   await page.waitForSelector(".ld-studio-canvas canvas", { timeout: 60000 });
   await page.waitForFunction(() => !document.querySelector(".ld-studio-canvas .sc-loading"), null, { timeout: 60000 });

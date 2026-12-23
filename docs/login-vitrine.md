@@ -25,7 +25,7 @@ colorida; verde #00D879 só em ações e no fechamento. Montserrat nos títulos,
 | Para quem é | `para-quem` | `LandingSections.jsx` |
 | Começar, planos, perguntas, fim, rodapé | `como-comecar`, `planos`, `perguntas` | `LandingSections.jsx` |
 
-`Shirt3D.jsx` junta cena 3D, foto e carregamento; `arts.js` desenha as artes fictícias; `Icon.jsx`
+`Shirt3D.jsx` junta cena 3D, foto e carregamento; `kits.js` desenha os uniformes fictícios e `arts.js` entrega ao 3D; `Icon.jsx`
 são os ícones em SVG; `src/Terms.jsx` são os termos usados no rodapé, no cadastro e no teste.
 
 ## Regras
@@ -35,8 +35,8 @@ são os ícones em SVG; `src/Terms.jsx` são os termos usados no rodapé, no cad
 - O suporte por WhatsApp é de assinantes. O contato público é o comercial.
 - O texto de compartilhamento do `index.html` é neutro porque o link de aprovação do cliente usa o mesmo.
 - Nada das demonstrações é salvo.
-- Uniformes da abertura: lista `KITS` em `LandingPage.jsx`, artes em `FULL` de `arts.js` (cobrem frente, costas e
-  mangas). Só times e patrocinadores fictícios, sem marcas de clubes ou fornecedoras.
+- Uniformes da abertura: lista `KITS` em `LandingPage.jsx`, artes em `src/showcase/kits.js` (cobrem frente,
+  costas e mangas; as capturas do sistema usam as mesmas). Só times e patrocinadores fictícios, sem marcas de clubes ou fornecedoras.
 
 ## Refazer as imagens
 1. `node scripts/telas-pagina-inicial.mjs` (telas do sistema com gráfica fictícia).

@@ -57,10 +57,11 @@ const KITS = [
     id: "time",
     label: "Laranja",
     color: "#e8641b",
+    trim: "#ffffff",
     art: { preset: "time" },
     name: "Uniforme Tigres 2027",
     team: "Tigres da Vila · Versão 02",
-    swatch: "#e8641b",
+    swatch: "linear-gradient(135deg, #e8641b 60%, #151515 60%)",
   },
 ];
 

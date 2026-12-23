@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon.jsx";
 import Shirt3D, { useNear } from "./Shirt3D.jsx";
+import { kitTrim } from "./kits.js";
 import { DEFAULT_SHOWCASE_ID, SHOWCASE_MODELS, findShowcaseModel } from "./catalog.js";
 
 /*
@@ -26,6 +27,8 @@ const FABRICS = [
 const PRESETS = [
   ["time", "Time"],
   ["corrida", "Evento"],
+  ["escola", "Escola"],
+  ["pedal", "Ciclismo"],
   ["empresa", "Empresa"],
   ["lisa", "Sem arte"],
 ];
@@ -56,7 +59,9 @@ export function StudioDemo({ device }) {
   if (near) seen.current = true;
   const active = (device.saveData ? asked : true) && (device.coarse ? near : seen.current);
   const model = findShowcaseModel(modelId);
-  const art = { preset, player: useSettled(player), number: useSettled(number) };
+  const kit = preset === "time" && model.style === "lakers" ? "basquete" : preset;
+  const named = preset === "time" || preset === "escola";
+  const art = { preset: kit, player: useSettled(player), number: useSettled(number) };
 
   const show = (next) => {
     setView(next);
@@ -76,7 +81,7 @@ export function StudioDemo({ device }) {
       </div>
       <div className="ld-studio-stage">
         <div className="ld-studio-canvas">
-          <Shirt3D ref={sceneRef} device={device} active={active} model={model} color={color} art={art} frameRef={frameRef} still={`${IMG}camisa-time.webp`} />
+          <Shirt3D ref={sceneRef} device={device} active={active} model={model} color={color} trim={kitTrim(kit, color)} art={art} frameRef={frameRef} still={`${IMG}camisa-time.webp`} />
           {device.saveData && !asked && (
             <button type="button" className="ld-btn ld-studio-load" onClick={() => setAsked(true)}>
               Carregar a camisa em 3D
@@ -108,7 +113,7 @@ export function StudioDemo({ device }) {
             </fieldset>
             <fieldset>
               <legend>Arte</legend>
-              <div className="ld-seg is-wrap">
+              <div className="ld-seg is-wrap is-grid">
                 {PRESETS.map(([id, label]) => (
                   <button key={id} type="button" aria-pressed={preset === id} onClick={() => setPreset(id)}>
                     {label}
@@ -116,7 +121,7 @@ export function StudioDemo({ device }) {
                 ))}
               </div>
             </fieldset>
-            {preset === "time" && (
+            {named && (
               <div className="ld-fields">
                 <label>
                   Nome nas costas
@@ -195,6 +200,10 @@ const ART_COLORS = [
   ["Vermelho", "#c8102e"],
 ];
 
+// Garra que entra pela lateral da arte, repetida dos dois lados.
+const STRIPE = "M0 0Q130 8 270 62 120 46 0 38z";
+const STRIPES = [-20, 26, 74, 120, 168, 214, 262, 308, 356, 402, 450, 496, 544, 590, 638, 684, 732];
+
 export function LayersDemo() {
   const [hidden, setHidden] = useState([]);
   const [number, setNumber] = useState("10");
@@ -218,33 +227,42 @@ export function LayersDemo() {
         {on("fundo") && (
           <>
             <rect width="600" height="760" fill={color} />
-            <path d="M0 560 600 330v90L0 650zM0 700 600 470v36L0 736z" fill="#000" opacity=".13" />
+            <g opacity=".17">
+              {STRIPES.map((y, i) => (
+                <path key={y} d={STRIPE} transform={i % 2 ? `translate(600 ${y}) scale(-1 1)` : `translate(0 ${y})`} />
+              ))}
+            </g>
+            <g opacity=".85" fill="#151515">
+              {STRIPES.map((y, i) => (
+                <path key={y} d={STRIPE} transform={i % 2 ? `translate(600 ${y + 42}) scale(-.36 .62)` : `translate(0 ${y + 42}) scale(.36 .62)`} />
+              ))}
+            </g>
           </>
         )}
         {on("escudo") && (
-          <>
-            <path d="M300 40 410 80v95c0 75-52 118-110 145-58-27-110-70-110-145V80z" fill="#141414" />
-            <path d="M300 66 387 98v77c0 58-39 92-87 116-48-24-87-58-87-116V98z" fill="#fff" />
+          <g transform="translate(300 142) scale(.72)">
+            <path d="M0-122 110-82v95c0 75-52 118-110 145-58-27-110-70-110-145v-95z" fill="#fff" />
+            <path d="M0-96 87-64v77c0 58-39 92-87 116-48-24-87-58-87-116v-77z" fill="#151515" />
             <path
-              d="M250 112c14 50 14 90 2 130 24-38 28-84 14-130zM293 104c14 58 14 104 0 152 28-46 32-100 18-152zM338 112c12 46 10 82-4 116 26-32 32-72 20-116z"
-              fill="#141414"
+              d="M-50-50c14 50 14 90 2 130 24-38 28-84 14-130zM-7-58c14 58 14 104 0 152 28-46 32-100 18-152zM38-50c12 46 10 82-4 116 26-32 32-72 20-116z"
+              fill="#fff"
             />
-          </>
+          </g>
         )}
-        <g fontFamily="Anton, sans-serif" textAnchor="middle">
+        <g textAnchor="middle" fill="#fff">
           {on("nome") && team && (
-            <text x="300" y="412" fontSize="84" fill="#141414" {...(team.length > 13 ? { textLength: 500, lengthAdjust: "spacingAndGlyphs" } : {})}>
+            <text x="300" y="330" fontFamily="Anton, sans-serif" fontSize="62" letterSpacing="3" {...(team.length > 14 ? { textLength: 420, lengthAdjust: "spacingAndGlyphs" } : {})}>
               {team}
             </text>
           )}
           {on("numero") && (
-            <text x="300" y="652" fontSize="250" fill="#fff">
+            <text x="300" y="604" fontFamily="Anton, sans-serif" fontSize="270">
               {number}
             </text>
           )}
           {on("patrocinio") && (
-            <text x="300" y="722" fontSize="42" fill="#141414" letterSpacing="4">
-              PADARIA CENTRAL
+            <text x="300" y="688" fontFamily="'Montserrat Variable', sans-serif" fontStyle="italic" fontWeight="900" fontSize="50">
+              padaria central
             </text>
           )}
         </g>
@@ -428,7 +446,7 @@ export function ApprovalDemo() {
         <img
           className="ld-shot"
           src={`${IMG}aprovacoes.webp`}
-          alt="Painel de Aprovações da gráfica, com seis projetos e a situação de cada um"
+          alt="Painel de Aprovações da gráfica, com oito projetos e a situação de cada um"
           width="1280"
           height="800"
           loading="lazy"
